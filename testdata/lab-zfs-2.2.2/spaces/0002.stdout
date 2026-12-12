@@ -1,3 +1,0 @@
-NAME                                               SIZE       ALLOC         FREE  CKPOINT  EXPANDSZ   FRAG    CAP  DEDUP    HEALTH  ALTROOT
-lab pool                                     1006632960    10716672    995916288        -         -      0      1   1.00    ONLINE  -
-  /var/lib/ncdu-zfs-lab/space.img           1073741824  10716672  995916288        -         -      0      1      -    ONLINE

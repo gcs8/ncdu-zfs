@@ -53,17 +53,37 @@ func TestVdevPoolNames(t *testing.T) {
 	}
 }
 
+func TestVdevClassOrPool(t *testing.T) {
+	for _, class := range []string{"cache", "special"} {
+		data := "NAME SIZE ALLOC FREE HEALTH ALTROOT\n" + class + " 80 40 40 ONLINE -\n  first 80 40 40 ONLINE\n" +
+			"tank 80 40 40 ONLINE -\n" + class + " - - - -\n  second 80 40 40 ONLINE\n"
+		trees, err := ParseVdevs([]byte(data), []*model.Pool{{Name: class}, {Name: "tank"}})
+		if err != nil || len(trees[class]) != 1 || trees[class][0].Name != "first" ||
+			len(trees["tank"]) != 1 || trees["tank"][0].Class != class {
+			t.Errorf("class %s confused with pool: %v", class, err)
+		}
+	}
+	for _, unknown := range []string{"cache", "tank new"} {
+		data := "NAME SIZE ALLOC FREE HEALTH ALTROOT\ntank 80 40 40 ONLINE -\n" + unknown + " 20 10 10 ONLINE -\n"
+		if _, err := ParseVdevs([]byte(data), []*model.Pool{{Name: "tank"}}); err == nil {
+			t.Errorf("accepted unknown pool %q", unknown)
+		}
+	}
+}
+
 func TestSnapshotGraph(t *testing.T) {
-	props, err := ParseProperties([]byte("tank/a\torigin\ttank@base\t-\n" +
-		"tank/a\tquantastor:name\tpool\tinherited from tank\n" +
-		"tank/a\torg.truenas:description\tfirst\r\nsecond\tline\tinherited from tank\r\n" +
-		"tank/a\tused\t-\t-\r\n"))
+	const note = "first\tlocal\nsecond\tline\n" +
+		"other\tused\tlocal\t1\ntank/a\tbad prop\tlocal\t2\ntank/a\tused\tinherited from other\t3"
+	props, err := ParseProperties([]byte("tank/a\torigin\t-\ttank@base\n"+
+		"tank/a\tquantastor:name\tinherited from tank\tpool\n"+
+		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"+
+		"tank/a\tused\t-\t-\r\n"), map[string]bool{"tank": true, "tank/a": true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := props["tank/a"]
 	if _, ok := p["absent"]; ok ||
-		p["used"].Value != "-" || p["org.truenas:description"].Value != "first\nsecond\tline" ||
+		p["used"].Value != "-" || p["org.truenas:description"].Value != note ||
 		p.Number("used") != nil ||
 		p["quantastor:name"].Source != "inherited from tank" {
 		t.Fatal("property information lost")

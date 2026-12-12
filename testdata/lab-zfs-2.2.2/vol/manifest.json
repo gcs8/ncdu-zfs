@@ -2,54 +2,21 @@
   {
     "argv": [
       "zfs",
-      "version"
+      "list",
+      "-H",
+      "-o",
+      "name",
+      "-t",
+      "filesystem,volume",
+      "-d",
+      "0",
+      "tank/vol-thin"
     ],
-    "timestamp": "2026-12-12T05:47:24.035438386Z",
-    "duration_ns": 7392558,
+    "timestamp": "2026-12-12T07:15:46.852603081Z",
+    "duration_ns": 22821449,
     "exit": 0,
     "stdout": "0000.stdout",
     "stderr": "0000.stderr"
-  },
-  {
-    "argv": [
-      "zpool",
-      "list",
-      "-Hp",
-      "-o",
-      "name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"
-    ],
-    "timestamp": "2026-12-12T05:47:24.043918318Z",
-    "duration_ns": 24863889,
-    "exit": 0,
-    "stdout": "0001.stdout",
-    "stderr": "0001.stderr"
-  },
-  {
-    "argv": [
-      "zpool",
-      "list",
-      "-vp"
-    ],
-    "timestamp": "2026-12-12T05:47:24.07003776Z",
-    "duration_ns": 24421812,
-    "exit": 0,
-    "stdout": "0002.stdout",
-    "stderr": "0002.stderr"
-  },
-  {
-    "argv": [
-      "zpool",
-      "get",
-      "-Hp",
-      "-o",
-      "name,property,value,source",
-      "all"
-    ],
-    "timestamp": "2026-12-12T05:47:24.095608355Z",
-    "duration_ns": 23046189,
-    "exit": 0,
-    "stdout": "0003.stdout",
-    "stderr": "0003.stderr"
   },
   {
     "argv": [
@@ -57,13 +24,14 @@
       "get",
       "-Hp",
       "-o",
-      "name,property,value,source",
+      "name,property,source,value",
       "-t",
       "filesystem,volume",
-      "all"
+      "all",
+      "tank/vol-thin"
     ],
-    "timestamp": "2026-12-12T05:47:24.119560111Z",
-    "duration_ns": 55538549,
+    "timestamp": "2026-12-12T07:15:46.877046037Z",
+    "duration_ns": 22876724,
     "exit": 0,
     "stdout": "0004.stdout",
     "stderr": "0004.stderr"
@@ -75,43 +43,19 @@
       "-Hp",
       "-t",
       "snapshot",
+      "-d",
+      "1",
       "-s",
       "createtxg",
       "-o",
-      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
+      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy",
+      "tank/vol-thin"
     ],
-    "timestamp": "2026-12-12T05:47:24.177878289Z",
-    "duration_ns": 190023678,
+    "timestamp": "2026-12-12T07:15:46.901193352Z",
+    "duration_ns": 37090774,
     "exit": 0,
     "stdout": "0005.stdout",
     "stderr": "0005.stderr"
-  },
-  {
-    "argv": [
-      "zfs",
-      "list",
-      "-Hp",
-      "-t",
-      "bookmark",
-      "-o",
-      "name,guid,createtxg,creation"
-    ],
-    "timestamp": "2026-12-12T05:47:24.369401699Z",
-    "duration_ns": 49047982,
-    "exit": 0,
-    "stdout": "0006.stdout",
-    "stderr": "0006.stderr"
-  },
-  {
-    "argv": [
-      "cat",
-      "/proc/spl/kstat/zfs/arcstats"
-    ],
-    "timestamp": "2026-12-12T05:47:24.419585814Z",
-    "duration_ns": 2069090,
-    "exit": 0,
-    "stdout": "0007.stdout",
-    "stderr": "0007.stderr"
   },
   {
     "argv": [
@@ -120,8 +64,8 @@
       "-nvp",
       "tank/vol-thin@before%before"
     ],
-    "timestamp": "2026-12-12T05:47:24.422769053Z",
-    "duration_ns": 51487932,
+    "timestamp": "2026-12-12T07:15:46.939433359Z",
+    "duration_ns": 52212779,
     "exit": 0,
     "stdout": "0008.stdout",
     "stderr": "0008.stderr"
@@ -133,8 +77,8 @@
       "-nvp",
       "tank/vol-thin@before%after"
     ],
-    "timestamp": "2026-12-12T05:47:24.474746226Z",
-    "duration_ns": 52152939,
+    "timestamp": "2026-12-12T07:15:46.992406484Z",
+    "duration_ns": 45789686,
     "exit": 0,
     "stdout": "0009.stdout",
     "stderr": "0009.stderr"

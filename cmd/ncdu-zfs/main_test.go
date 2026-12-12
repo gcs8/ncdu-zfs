@@ -7,13 +7,16 @@ import (
 	"testing"
 
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
 func TestReplay(t *testing.T) {
+	const fixtures = "../../testdata/lab-zfs-2.2.2/"
 	invoke := func(dir string, result any, args ...string) {
 		t.Helper()
 		var b bytes.Buffer
-		args = append([]string{"--replay", "../../testdata/lab-zfs-2.2.2/" + dir}, args...)
+		args = append([]string{"--replay", fixtures + dir}, args...)
 		if err := run(t.Context(), args, &b); err != nil {
 			t.Fatal(err)
 		}
@@ -34,19 +37,14 @@ func TestReplay(t *testing.T) {
 		r.Datasets[2].Display != "lab-share" {
 		t.Fatal(r.Datasets)
 	}
-	checkSavings := func(dir string, want int64) {
-		t.Helper()
-		invoke(dir, &r, "report", "--json", "tank")
-		if len(r.Datasets) == 0 || r.Datasets[0].Name != "tank" {
-			t.Fatal(r.Datasets)
-		}
-		if c := r.Datasets[0].Compression; c.Saved == nil || *c.Saved != want || c.Overhead != nil {
-			t.Errorf("%s: expected %d bytes saved on tank, got %+v", dir, want, c)
-		}
+	invoke("report", &r, "report", "--json", "tank")
+	if len(r.Datasets) == 0 || r.Datasets[0].Name != "tank" {
+		t.Fatal(r.Datasets)
 	}
-	checkSavings("report", 38014848)
-	checkSavings("resv", 37647232)
-	invoke("resv", &r, "report", "--json", "tank/resv")
+	if c := r.Datasets[0].Compression; c.Saved == nil || *c.Saved != 37614464 || c.Overhead != nil {
+		t.Errorf("tank includes unused descendant reservation: %+v", c)
+	}
+	invoke("report", &r, "report", "--json", "tank/resv")
 	if len(r.Datasets) != 2 || r.Datasets[0].Name != "tank/resv" ||
 		r.Datasets[0].Compression.Physical == nil || *r.Datasets[0].Compression.Physical != 21164032 ||
 		r.Datasets[1].Compression.Physical == nil || *r.Datasets[1].Compression.Physical != 21065728 {
@@ -58,9 +56,32 @@ func TestReplay(t *testing.T) {
 			Classes map[string]int64 `json:"allocated_by_class"`
 		}
 	}
-	invoke("spaces", &lab, "report", "--json", "lab pool")
+	invoke("report", &lab, "report", "--json", "lab pool")
 	if len(lab.Pools) != 1 || lab.Pools[0].Name != "lab pool" || lab.Pools[0].Classes["normal"] != 10716672 {
 		t.Errorf("lab pool vdev allocation: %+v", lab.Pools)
+	}
+	// Reports summarize properties, so check the raw value in both inventories.
+	collector := func(dir string) zfs.Collector {
+		t.Helper()
+		replay, err := runner.NewReplay(fixtures+dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return zfs.Collector{Runner: replay}
+	}
+	inv, err := collector("report").Collect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "tank/home/alice"
+	alice, err := collector("alice").Dataset(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const note = "first\tlocal\nsecond"
+	if inv.Datasets[name] == nil || inv.Datasets[name].Props["app:notes"].Value != note ||
+		alice.Props["app:notes"].Value != note {
+		t.Fatal("multiline app:notes lost in full or targeted collection")
 	}
 	var spaces analyze.Curve
 	invoke("spaces", &spaces, "snapshots", "--json", "lab pool/My Data")

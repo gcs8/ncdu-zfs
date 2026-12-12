@@ -1,1010 +1,1446 @@
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	type	filesystem	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	creation	1797054366	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	used	101924864	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	available	1777123328	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	referenced	98304	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	compressratio	1.00	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	mounted	yes	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	quota	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	reservation	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	recordsize	131072	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	mountpoint	/qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	sharenfs	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	checksum	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	compression	lz4	local
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	atime	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	devices	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	exec	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	setuid	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	readonly	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	zoned	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	snapdir	hidden	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	aclmode	discard	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	aclinherit	restricted	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	createtxg	1	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	canmount	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	xattr	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	copies	1	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	version	5	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	utf8only	off	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	normalization	none	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	casesensitivity	sensitive	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	vscan	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	nbmand	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	sharesmb	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	refquota	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	refreservation	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	guid	9623294294653474508	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	primarycache	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	secondarycache	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	usedbysnapshots	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	usedbydataset	98304	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	usedbychildren	101826560	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	usedbyrefreservation	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	logbias	latency	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	objsetid	54	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	dedup	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	mlslabel	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	sync	standard	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	dnodesize	legacy	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	refcompressratio	1.00	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	written	98304	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	logicalused	101166080	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	logicalreferenced	43008	-
+lab pool	type	-	filesystem
+lab pool	creation	-	1797056191
+lab pool	used	-	10712576
+lab pool	available	-	861702656
+lab pool	referenced	-	24576
+lab pool	compressratio	-	1.00
+lab pool	mounted	-	yes
+lab pool	quota	default	0
+lab pool	reservation	default	0
+lab pool	recordsize	default	131072
+lab pool	mountpoint	default	/lab pool
+lab pool	sharenfs	default	off
+lab pool	checksum	default	on
+lab pool	compression	local	lz4
+lab pool	atime	default	on
+lab pool	devices	default	on
+lab pool	exec	default	on
+lab pool	setuid	default	on
+lab pool	readonly	default	off
+lab pool	zoned	default	off
+lab pool	snapdir	default	hidden
+lab pool	aclmode	default	discard
+lab pool	aclinherit	default	restricted
+lab pool	createtxg	-	1
+lab pool	canmount	default	on
+lab pool	xattr	default	on
+lab pool	copies	default	1
+lab pool	version	-	5
+lab pool	utf8only	-	off
+lab pool	normalization	-	none
+lab pool	casesensitivity	-	sensitive
+lab pool	vscan	default	off
+lab pool	nbmand	default	off
+lab pool	sharesmb	default	off
+lab pool	refquota	default	0
+lab pool	refreservation	default	0
+lab pool	guid	-	14980524157851986102
+lab pool	primarycache	default	all
+lab pool	secondarycache	default	all
+lab pool	usedbysnapshots	-	0
+lab pool	usedbydataset	-	24576
+lab pool	usedbychildren	-	10688000
+lab pool	usedbyrefreservation	-	0
+lab pool	logbias	default	latency
+lab pool	objsetid	-	54
+lab pool	dedup	default	off
+lab pool	mlslabel	default	none
+lab pool	sync	default	standard
+lab pool	dnodesize	default	legacy
+lab pool	refcompressratio	-	1.00
+lab pool	written	-	24576
+lab pool	logicalused	-	10573312
+lab pool	logicalreferenced	-	12288
+lab pool	volmode	default	default
+lab pool	filesystem_limit	default	none
+lab pool	snapshot_limit	default	none
+lab pool	filesystem_count	default	none
+lab pool	snapshot_count	default	none
+lab pool	snapdev	default	hidden
+lab pool	acltype	default	off
+lab pool	context	default	none
+lab pool	fscontext	default	none
+lab pool	defcontext	default	none
+lab pool	rootcontext	default	none
+lab pool	relatime	default	on
+lab pool	redundant_metadata	default	all
+lab pool	overlay	default	on
+lab pool	encryption	default	off
+lab pool	keylocation	default	none
+lab pool	keyformat	default	none
+lab pool	pbkdf2iters	default	0
+lab pool	special_small_blocks	default	0
+lab pool/My Data	type	-	filesystem
+lab pool/My Data	creation	-	1797056200
+lab pool/My Data	used	-	10532864
+lab pool/My Data	available	-	861702656
+lab pool/My Data	referenced	-	24576
+lab pool/My Data	compressratio	-	1.00
+lab pool/My Data	mounted	-	yes
+lab pool/My Data	quota	default	0
+lab pool/My Data	reservation	default	0
+lab pool/My Data	recordsize	default	131072
+lab pool/My Data	mountpoint	default	/lab pool/My Data
+lab pool/My Data	sharenfs	default	off
+lab pool/My Data	checksum	default	on
+lab pool/My Data	compression	inherited from lab pool	lz4
+lab pool/My Data	atime	default	on
+lab pool/My Data	devices	default	on
+lab pool/My Data	exec	default	on
+lab pool/My Data	setuid	default	on
+lab pool/My Data	readonly	default	off
+lab pool/My Data	zoned	default	off
+lab pool/My Data	snapdir	default	hidden
+lab pool/My Data	aclmode	default	discard
+lab pool/My Data	aclinherit	default	restricted
+lab pool/My Data	createtxg	-	10
+lab pool/My Data	canmount	default	on
+lab pool/My Data	xattr	default	on
+lab pool/My Data	copies	default	1
+lab pool/My Data	version	-	5
+lab pool/My Data	utf8only	-	off
+lab pool/My Data	normalization	-	none
+lab pool/My Data	casesensitivity	-	sensitive
+lab pool/My Data	vscan	default	off
+lab pool/My Data	nbmand	default	off
+lab pool/My Data	sharesmb	default	off
+lab pool/My Data	refquota	default	0
+lab pool/My Data	refreservation	default	0
+lab pool/My Data	guid	-	8866081527718735675
+lab pool/My Data	primarycache	default	all
+lab pool/My Data	secondarycache	default	all
+lab pool/My Data	usedbysnapshots	-	10508288
+lab pool/My Data	usedbydataset	-	24576
+lab pool/My Data	usedbychildren	-	0
+lab pool/My Data	usedbyrefreservation	-	0
+lab pool/My Data	logbias	default	latency
+lab pool/My Data	objsetid	-	259
+lab pool/My Data	dedup	default	off
+lab pool/My Data	mlslabel	default	none
+lab pool/My Data	sync	default	standard
+lab pool/My Data	dnodesize	default	legacy
+lab pool/My Data	refcompressratio	-	1.00
+lab pool/My Data	written	-	0
+lab pool/My Data	logicalused	-	10509312
+lab pool/My Data	logicalreferenced	-	12288
+lab pool/My Data	volmode	default	default
+lab pool/My Data	filesystem_limit	default	none
+lab pool/My Data	snapshot_limit	default	none
+lab pool/My Data	filesystem_count	default	none
+lab pool/My Data	snapshot_count	default	none
+lab pool/My Data	snapdev	default	hidden
+lab pool/My Data	acltype	default	off
+lab pool/My Data	context	default	none
+lab pool/My Data	fscontext	default	none
+lab pool/My Data	defcontext	default	none
+lab pool/My Data	rootcontext	default	none
+lab pool/My Data	relatime	default	on
+lab pool/My Data	redundant_metadata	default	all
+lab pool/My Data	overlay	default	on
+lab pool/My Data	encryption	default	off
+lab pool/My Data	keylocation	default	none
+lab pool/My Data	keyformat	default	none
+lab pool/My Data	pbkdf2iters	default	0
+lab pool/My Data	special_small_blocks	default	0
+lab pool/My Data	snapshots_changed	-	1797056201
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	type	-	filesystem
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	creation	-	1797054366
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	used	-	101924864
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	available	-	1777123328
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	referenced	-	98304
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	compressratio	-	1.00
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	mounted	-	yes
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	quota	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	reservation	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	recordsize	default	131072
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	mountpoint	default	/qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	sharenfs	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	checksum	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	compression	local	lz4
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	atime	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	devices	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	exec	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	setuid	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	readonly	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	zoned	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	snapdir	default	hidden
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	aclmode	default	discard
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	aclinherit	default	restricted
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	createtxg	-	1
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	canmount	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	xattr	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	copies	default	1
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	version	-	5
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	utf8only	-	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	normalization	-	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	casesensitivity	-	sensitive
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	vscan	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	nbmand	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	sharesmb	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	refquota	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	refreservation	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	guid	-	9623294294653474508
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	primarycache	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	secondarycache	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	usedbysnapshots	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	usedbydataset	-	98304
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	usedbychildren	-	101826560
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	usedbyrefreservation	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	logbias	default	latency
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	objsetid	-	54
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	dedup	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	mlslabel	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	sync	default	standard
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	dnodesize	default	legacy
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	refcompressratio	-	1.00
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	written	-	98304
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	logicalused	-	101166080
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	logicalreferenced	-	43008
 qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	volmode	default	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	filesystem_limit	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	snapshot_limit	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	filesystem_count	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	snapshot_count	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	snapdev	hidden	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	acltype	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	context	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	fscontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	defcontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	rootcontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	relatime	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	redundant_metadata	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	overlay	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	encryption	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	keylocation	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	keyformat	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	pbkdf2iters	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	special_small_blocks	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	quantastor:name	Lab-HA-Pool	local
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	type	volume	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	creation	1797054366	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	used	67534848	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	available	1777123328	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	referenced	67534848	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	compressratio	1.00	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	reservation	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	volsize	1073741824	local
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	volblocksize	16384	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	checksum	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	compression	lz4	inherited from qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	readonly	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	createtxg	9	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	copies	1	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	refreservation	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	guid	678804691020391280	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	primarycache	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	secondarycache	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	usedbysnapshots	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	usedbydataset	67534848	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	usedbychildren	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	usedbyrefreservation	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	logbias	latency	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	objsetid	266	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	dedup	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	mlslabel	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	sync	standard	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	refcompressratio	1.00	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	written	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	logicalused	67321856	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	logicalreferenced	67321856	-
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	filesystem_limit	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	snapshot_limit	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	filesystem_count	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	snapshot_count	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	snapdev	default	hidden
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	acltype	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	context	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	fscontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	defcontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	rootcontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	relatime	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	redundant_metadata	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	overlay	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	encryption	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	keylocation	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	keyformat	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	pbkdf2iters	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	special_small_blocks	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	quantastor:name	local	Lab-HA-Pool
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	type	-	volume
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	creation	-	1797054366
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	used	-	67534848
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	available	-	1777123328
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	referenced	-	67534848
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	compressratio	-	1.00
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	reservation	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	volsize	local	1073741824
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	volblocksize	default	16384
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	checksum	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	compression	inherited from qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	lz4
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	readonly	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	createtxg	-	9
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	copies	default	1
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	refreservation	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	guid	-	678804691020391280
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	primarycache	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	secondarycache	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	usedbysnapshots	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	usedbydataset	-	67534848
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	usedbychildren	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	usedbyrefreservation	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	logbias	default	latency
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	objsetid	-	266
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	dedup	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	mlslabel	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	sync	default	standard
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	refcompressratio	-	1.00
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	written	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	logicalused	-	67321856
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	logicalreferenced	-	67321856
 qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	volmode	default	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	snapshot_limit	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	snapshot_count	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	snapdev	hidden	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	context	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	fscontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	defcontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	rootcontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	redundant_metadata	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	encryption	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	keylocation	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	keyformat	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	pbkdf2iters	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	snapshots_changed	1797054367	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	quantastor:name	Lab-HA-Pool	inherited from qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	quantastor:volname	Lab-ESXi-Boot	local
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	quantastor:devdescriptor	7d2c1e401111	local
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	type	filesystem	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	creation	1797054366	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	used	33677312	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	available	1777123328	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	referenced	33677312	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	compressratio	1.00	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	mounted	yes	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	quota	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	reservation	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	recordsize	131072	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	mountpoint	/qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	sharenfs	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	checksum	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	compression	lz4	inherited from qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	atime	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	devices	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	exec	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	setuid	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	readonly	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	zoned	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapdir	hidden	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	aclmode	discard	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	aclinherit	restricted	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	createtxg	11	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	canmount	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	xattr	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	copies	1	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	version	5	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	utf8only	off	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	normalization	none	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	casesensitivity	sensitive	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	vscan	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	nbmand	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	sharesmb	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	refquota	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	refreservation	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	guid	7589115780516475543	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	primarycache	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	secondarycache	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	usedbysnapshots	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	usedbydataset	33677312	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	usedbychildren	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	usedbyrefreservation	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	logbias	latency	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	objsetid	274	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	dedup	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	mlslabel	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	sync	standard	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	dnodesize	legacy	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	refcompressratio	1.00	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	written	0	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	logicalused	33609728	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	logicalreferenced	33609728	-
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	snapshot_limit	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	snapshot_count	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	snapdev	default	hidden
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	context	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	fscontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	defcontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	rootcontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	redundant_metadata	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	encryption	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	keylocation	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	keyformat	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	pbkdf2iters	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	snapshots_changed	-	1797054367
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	quantastor:name	inherited from qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	Lab-HA-Pool
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	quantastor:volname	local	Lab-ESXi-Boot
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/7d2c1e40-1111-2222-3333-444455556666	quantastor:devdescriptor	local	7d2c1e401111
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	type	-	filesystem
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	creation	-	1797054366
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	used	-	33677312
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	available	-	1777123328
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	referenced	-	33677312
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	compressratio	-	1.00
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	mounted	-	yes
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	quota	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	reservation	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	recordsize	default	131072
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	mountpoint	default	/qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	sharenfs	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	checksum	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	compression	inherited from qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	lz4
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	atime	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	devices	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	exec	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	setuid	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	readonly	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	zoned	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapdir	default	hidden
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	aclmode	default	discard
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	aclinherit	default	restricted
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	createtxg	-	11
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	canmount	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	xattr	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	copies	default	1
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	version	-	5
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	utf8only	-	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	normalization	-	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	casesensitivity	-	sensitive
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	vscan	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	nbmand	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	sharesmb	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	refquota	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	refreservation	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	guid	-	7589115780516475543
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	primarycache	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	secondarycache	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	usedbysnapshots	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	usedbydataset	-	33677312
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	usedbychildren	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	usedbyrefreservation	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	logbias	default	latency
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	objsetid	-	274
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	dedup	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	mlslabel	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	sync	default	standard
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	dnodesize	default	legacy
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	refcompressratio	-	1.00
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	written	-	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	logicalused	-	33609728
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	logicalreferenced	-	33609728
 qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	volmode	default	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	filesystem_limit	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapshot_limit	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	filesystem_count	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapshot_count	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapdev	hidden	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	acltype	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	context	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	fscontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	defcontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	rootcontext	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	relatime	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	redundant_metadata	all	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	overlay	on	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	encryption	off	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	keylocation	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	keyformat	none	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	pbkdf2iters	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	special_small_blocks	0	default
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapshots_changed	1797054367	-
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	quantastor:name	Lab-HA-Pool	inherited from qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f
-qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	quantastor:sharename	lab-share	local
-tank	type	filesystem	-
-tank	creation	1797054022	-
-tank	used	4391980672	-
-tank	available	28526293376	-
-tank	referenced	131072	-
-tank	compressratio	1.05	-
-tank	mounted	yes	-
-tank	quota	0	default
-tank	reservation	0	default
-tank	recordsize	131072	default
-tank	mountpoint	/tank	default
-tank	sharenfs	off	default
-tank	checksum	on	default
-tank	compression	lz4	local
-tank	atime	off	local
-tank	devices	on	default
-tank	exec	on	default
-tank	setuid	on	default
-tank	readonly	off	default
-tank	zoned	off	default
-tank	snapdir	hidden	default
-tank	aclmode	discard	default
-tank	aclinherit	restricted	default
-tank	createtxg	1	-
-tank	canmount	on	default
-tank	xattr	sa	local
-tank	copies	1	default
-tank	version	5	-
-tank	utf8only	off	-
-tank	normalization	none	-
-tank	casesensitivity	sensitive	-
-tank	vscan	off	default
-tank	nbmand	off	default
-tank	sharesmb	off	default
-tank	refquota	0	default
-tank	refreservation	0	default
-tank	guid	14387015420381682050	-
-tank	primarycache	all	default
-tank	secondarycache	all	default
-tank	usedbysnapshots	0	-
-tank	usedbydataset	131072	-
-tank	usedbychildren	4391849600	-
-tank	usedbyrefreservation	0	-
-tank	logbias	latency	default
-tank	objsetid	54	-
-tank	dedup	off	default
-tank	mlslabel	none	default
-tank	sync	standard	default
-tank	dnodesize	legacy	default
-tank	refcompressratio	1.00	-
-tank	written	131072	-
-tank	logicalused	3337436672	-
-tank	logicalreferenced	55808	-
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	filesystem_limit	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapshot_limit	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	filesystem_count	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapshot_count	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapdev	default	hidden
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	acltype	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	context	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	fscontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	defcontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	rootcontext	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	relatime	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	redundant_metadata	default	all
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	overlay	default	on
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	encryption	default	off
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	keylocation	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	keyformat	default	none
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	pbkdf2iters	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	special_small_blocks	default	0
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	snapshots_changed	-	1797054367
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	quantastor:name	inherited from qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f	Lab-HA-Pool
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f/9a8b7c6d-aaaa-bbbb-cccc-ddddeeeeffff	quantastor:sharename	local	lab-share
+tank	type	-	filesystem
+tank	creation	-	1797054022
+tank	used	-	4759606912
+tank	available	-	28158667136
+tank	referenced	-	131072
+tank	compressratio	-	1.05
+tank	mounted	-	yes
+tank	quota	default	0
+tank	reservation	default	0
+tank	recordsize	default	131072
+tank	mountpoint	default	/tank
+tank	sharenfs	default	off
+tank	checksum	default	on
+tank	compression	local	lz4
+tank	atime	local	off
+tank	devices	default	on
+tank	exec	default	on
+tank	setuid	default	on
+tank	readonly	default	off
+tank	zoned	default	off
+tank	snapdir	default	hidden
+tank	aclmode	default	discard
+tank	aclinherit	default	restricted
+tank	createtxg	-	1
+tank	canmount	default	on
+tank	xattr	local	sa
+tank	copies	default	1
+tank	version	-	5
+tank	utf8only	-	off
+tank	normalization	-	none
+tank	casesensitivity	-	sensitive
+tank	vscan	default	off
+tank	nbmand	default	off
+tank	sharesmb	default	off
+tank	refquota	default	0
+tank	refreservation	default	0
+tank	guid	-	14387015420381682050
+tank	primarycache	default	all
+tank	secondarycache	default	all
+tank	usedbysnapshots	-	0
+tank	usedbydataset	-	131072
+tank	usedbychildren	-	4759475840
+tank	usedbyrefreservation	-	0
+tank	logbias	default	latency
+tank	objsetid	-	54
+tank	dedup	default	off
+tank	mlslabel	default	none
+tank	sync	default	standard
+tank	dnodesize	default	legacy
+tank	refcompressratio	-	1.00
+tank	written	-	131072
+tank	logicalused	-	3411155456
+tank	logicalreferenced	-	56320
 tank	volmode	default	default
-tank	filesystem_limit	none	default
-tank	snapshot_limit	none	default
-tank	filesystem_count	none	default
-tank	snapshot_count	none	default
-tank	snapdev	hidden	default
-tank	acltype	off	default
-tank	context	none	default
-tank	fscontext	none	default
-tank	defcontext	none	default
-tank	rootcontext	none	default
-tank	relatime	on	default
-tank	redundant_metadata	all	default
-tank	overlay	on	default
-tank	encryption	off	default
-tank	keylocation	none	default
-tank	keyformat	none	default
-tank	pbkdf2iters	0	default
-tank	special_small_blocks	0	default
-tank/churn	type	filesystem	-
-tank/churn	creation	1797054039	-
-tank/churn	used	940867584	-
-tank/churn	available	28526293376	-
-tank/churn	referenced	126836736	-
-tank/churn	compressratio	1.00	-
-tank/churn	mounted	yes	-
-tank/churn	quota	0	default
-tank/churn	reservation	0	default
-tank/churn	recordsize	131072	default
-tank/churn	mountpoint	/tank/churn	default
-tank/churn	sharenfs	off	default
-tank/churn	checksum	on	default
-tank/churn	compression	lz4	inherited from tank
-tank/churn	atime	off	inherited from tank
-tank/churn	devices	on	default
-tank/churn	exec	on	default
-tank/churn	setuid	on	default
-tank/churn	readonly	off	default
-tank/churn	zoned	off	default
-tank/churn	snapdir	hidden	default
-tank/churn	aclmode	discard	default
-tank/churn	aclinherit	restricted	default
-tank/churn	createtxg	59	-
-tank/churn	canmount	on	default
-tank/churn	xattr	sa	inherited from tank
-tank/churn	copies	1	default
-tank/churn	version	5	-
-tank/churn	utf8only	off	-
-tank/churn	normalization	none	-
-tank/churn	casesensitivity	sensitive	-
-tank/churn	vscan	off	default
-tank/churn	nbmand	off	default
-tank/churn	sharesmb	off	default
-tank/churn	refquota	0	default
-tank/churn	refreservation	0	default
-tank/churn	guid	1430957218455393465	-
-tank/churn	primarycache	all	default
-tank/churn	secondarycache	all	default
-tank/churn	usedbysnapshots	814030848	-
-tank/churn	usedbydataset	126836736	-
-tank/churn	usedbychildren	0	-
-tank/churn	usedbyrefreservation	0	-
-tank/churn	logbias	latency	default
-tank/churn	objsetid	121	-
-tank/churn	dedup	off	default
-tank/churn	mlslabel	none	default
-tank/churn	sync	standard	default
-tank/churn	dnodesize	legacy	default
-tank/churn	refcompressratio	1.00	-
-tank/churn	written	73728	-
-tank/churn	logicalused	936356864	-
-tank/churn	logicalreferenced	126388224	-
+tank	filesystem_limit	default	none
+tank	snapshot_limit	default	none
+tank	filesystem_count	default	none
+tank	snapshot_count	default	none
+tank	snapdev	default	hidden
+tank	acltype	default	off
+tank	context	default	none
+tank	fscontext	default	none
+tank	defcontext	default	none
+tank	rootcontext	default	none
+tank	relatime	default	on
+tank	redundant_metadata	default	all
+tank	overlay	default	on
+tank	encryption	default	off
+tank	keylocation	default	none
+tank	keyformat	default	none
+tank	pbkdf2iters	default	0
+tank	special_small_blocks	default	0
+tank/Media Files	type	-	filesystem
+tank/Media Files	creation	-	1797056191
+tank/Media Files	used	-	52746240
+tank/Media Files	available	-	28158667136
+tank/Media Files	referenced	-	98304
+tank/Media Files	compressratio	-	1.00
+tank/Media Files	mounted	-	yes
+tank/Media Files	quota	default	0
+tank/Media Files	reservation	default	0
+tank/Media Files	recordsize	default	131072
+tank/Media Files	mountpoint	default	/tank/Media Files
+tank/Media Files	sharenfs	default	off
+tank/Media Files	checksum	default	on
+tank/Media Files	compression	inherited from tank	lz4
+tank/Media Files	atime	inherited from tank	off
+tank/Media Files	devices	default	on
+tank/Media Files	exec	default	on
+tank/Media Files	setuid	default	on
+tank/Media Files	readonly	default	off
+tank/Media Files	zoned	default	off
+tank/Media Files	snapdir	default	hidden
+tank/Media Files	aclmode	default	discard
+tank/Media Files	aclinherit	default	restricted
+tank/Media Files	createtxg	-	985
+tank/Media Files	canmount	default	on
+tank/Media Files	xattr	inherited from tank	sa
+tank/Media Files	copies	default	1
+tank/Media Files	version	-	5
+tank/Media Files	utf8only	-	off
+tank/Media Files	normalization	-	none
+tank/Media Files	casesensitivity	-	sensitive
+tank/Media Files	vscan	default	off
+tank/Media Files	nbmand	default	off
+tank/Media Files	sharesmb	default	off
+tank/Media Files	refquota	default	0
+tank/Media Files	refreservation	default	0
+tank/Media Files	guid	-	11250923943461914108
+tank/Media Files	primarycache	default	all
+tank/Media Files	secondarycache	default	all
+tank/Media Files	usedbysnapshots	-	0
+tank/Media Files	usedbydataset	-	98304
+tank/Media Files	usedbychildren	-	52647936
+tank/Media Files	usedbyrefreservation	-	0
+tank/Media Files	logbias	default	latency
+tank/Media Files	objsetid	-	984
+tank/Media Files	dedup	default	off
+tank/Media Files	mlslabel	default	none
+tank/Media Files	sync	default	standard
+tank/Media Files	dnodesize	default	legacy
+tank/Media Files	refcompressratio	-	1.00
+tank/Media Files	written	-	98304
+tank/Media Files	logicalused	-	52600832
+tank/Media Files	logicalreferenced	-	43008
+tank/Media Files	volmode	default	default
+tank/Media Files	filesystem_limit	default	none
+tank/Media Files	snapshot_limit	default	none
+tank/Media Files	filesystem_count	default	none
+tank/Media Files	snapshot_count	default	none
+tank/Media Files	snapdev	default	hidden
+tank/Media Files	acltype	default	off
+tank/Media Files	context	default	none
+tank/Media Files	fscontext	default	none
+tank/Media Files	defcontext	default	none
+tank/Media Files	rootcontext	default	none
+tank/Media Files	relatime	default	on
+tank/Media Files	redundant_metadata	default	all
+tank/Media Files	overlay	default	on
+tank/Media Files	encryption	default	off
+tank/Media Files	keylocation	default	none
+tank/Media Files	keyformat	default	none
+tank/Media Files	pbkdf2iters	default	0
+tank/Media Files	special_small_blocks	default	0
+tank/Media Files/TV Shows	type	-	filesystem
+tank/Media Files/TV Shows	creation	-	1797056191
+tank/Media Files/TV Shows	used	-	52647936
+tank/Media Files/TV Shows	available	-	28158667136
+tank/Media Files/TV Shows	referenced	-	98304
+tank/Media Files/TV Shows	compressratio	-	1.00
+tank/Media Files/TV Shows	mounted	-	yes
+tank/Media Files/TV Shows	quota	default	0
+tank/Media Files/TV Shows	reservation	default	0
+tank/Media Files/TV Shows	recordsize	default	131072
+tank/Media Files/TV Shows	mountpoint	default	/tank/Media Files/TV Shows
+tank/Media Files/TV Shows	sharenfs	default	off
+tank/Media Files/TV Shows	checksum	default	on
+tank/Media Files/TV Shows	compression	inherited from tank	lz4
+tank/Media Files/TV Shows	atime	inherited from tank	off
+tank/Media Files/TV Shows	devices	default	on
+tank/Media Files/TV Shows	exec	default	on
+tank/Media Files/TV Shows	setuid	default	on
+tank/Media Files/TV Shows	readonly	default	off
+tank/Media Files/TV Shows	zoned	default	off
+tank/Media Files/TV Shows	snapdir	default	hidden
+tank/Media Files/TV Shows	aclmode	default	discard
+tank/Media Files/TV Shows	aclinherit	default	restricted
+tank/Media Files/TV Shows	createtxg	-	986
+tank/Media Files/TV Shows	canmount	default	on
+tank/Media Files/TV Shows	xattr	inherited from tank	sa
+tank/Media Files/TV Shows	copies	default	1
+tank/Media Files/TV Shows	version	-	5
+tank/Media Files/TV Shows	utf8only	-	off
+tank/Media Files/TV Shows	normalization	-	none
+tank/Media Files/TV Shows	casesensitivity	-	sensitive
+tank/Media Files/TV Shows	vscan	default	off
+tank/Media Files/TV Shows	nbmand	default	off
+tank/Media Files/TV Shows	sharesmb	default	off
+tank/Media Files/TV Shows	refquota	default	0
+tank/Media Files/TV Shows	refreservation	default	0
+tank/Media Files/TV Shows	guid	-	10257823267450829708
+tank/Media Files/TV Shows	primarycache	default	all
+tank/Media Files/TV Shows	secondarycache	default	all
+tank/Media Files/TV Shows	usedbysnapshots	-	52549632
+tank/Media Files/TV Shows	usedbydataset	-	98304
+tank/Media Files/TV Shows	usedbychildren	-	0
+tank/Media Files/TV Shows	usedbyrefreservation	-	0
+tank/Media Files/TV Shows	logbias	default	latency
+tank/Media Files/TV Shows	objsetid	-	748
+tank/Media Files/TV Shows	dedup	default	off
+tank/Media Files/TV Shows	mlslabel	default	none
+tank/Media Files/TV Shows	sync	default	standard
+tank/Media Files/TV Shows	dnodesize	default	legacy
+tank/Media Files/TV Shows	refcompressratio	-	1.00
+tank/Media Files/TV Shows	written	-	0
+tank/Media Files/TV Shows	logicalused	-	52557824
+tank/Media Files/TV Shows	logicalreferenced	-	43008
+tank/Media Files/TV Shows	volmode	default	default
+tank/Media Files/TV Shows	filesystem_limit	default	none
+tank/Media Files/TV Shows	snapshot_limit	default	none
+tank/Media Files/TV Shows	filesystem_count	default	none
+tank/Media Files/TV Shows	snapshot_count	default	none
+tank/Media Files/TV Shows	snapdev	default	hidden
+tank/Media Files/TV Shows	acltype	default	off
+tank/Media Files/TV Shows	context	default	none
+tank/Media Files/TV Shows	fscontext	default	none
+tank/Media Files/TV Shows	defcontext	default	none
+tank/Media Files/TV Shows	rootcontext	default	none
+tank/Media Files/TV Shows	relatime	default	on
+tank/Media Files/TV Shows	redundant_metadata	default	all
+tank/Media Files/TV Shows	overlay	default	on
+tank/Media Files/TV Shows	encryption	default	off
+tank/Media Files/TV Shows	keylocation	default	none
+tank/Media Files/TV Shows	keyformat	default	none
+tank/Media Files/TV Shows	pbkdf2iters	default	0
+tank/Media Files/TV Shows	special_small_blocks	default	0
+tank/Media Files/TV Shows	snapshots_changed	-	1797056192
+tank/churn	type	-	filesystem
+tank/churn	creation	-	1797054039
+tank/churn	used	-	940867584
+tank/churn	available	-	28158667136
+tank/churn	referenced	-	126836736
+tank/churn	compressratio	-	1.00
+tank/churn	mounted	-	yes
+tank/churn	quota	default	0
+tank/churn	reservation	default	0
+tank/churn	recordsize	default	131072
+tank/churn	mountpoint	default	/tank/churn
+tank/churn	sharenfs	default	off
+tank/churn	checksum	default	on
+tank/churn	compression	inherited from tank	lz4
+tank/churn	atime	inherited from tank	off
+tank/churn	devices	default	on
+tank/churn	exec	default	on
+tank/churn	setuid	default	on
+tank/churn	readonly	default	off
+tank/churn	zoned	default	off
+tank/churn	snapdir	default	hidden
+tank/churn	aclmode	default	discard
+tank/churn	aclinherit	default	restricted
+tank/churn	createtxg	-	59
+tank/churn	canmount	default	on
+tank/churn	xattr	inherited from tank	sa
+tank/churn	copies	default	1
+tank/churn	version	-	5
+tank/churn	utf8only	-	off
+tank/churn	normalization	-	none
+tank/churn	casesensitivity	-	sensitive
+tank/churn	vscan	default	off
+tank/churn	nbmand	default	off
+tank/churn	sharesmb	default	off
+tank/churn	refquota	default	0
+tank/churn	refreservation	default	0
+tank/churn	guid	-	1430957218455393465
+tank/churn	primarycache	default	all
+tank/churn	secondarycache	default	all
+tank/churn	usedbysnapshots	-	814030848
+tank/churn	usedbydataset	-	126836736
+tank/churn	usedbychildren	-	0
+tank/churn	usedbyrefreservation	-	0
+tank/churn	logbias	default	latency
+tank/churn	objsetid	-	121
+tank/churn	dedup	default	off
+tank/churn	mlslabel	default	none
+tank/churn	sync	default	standard
+tank/churn	dnodesize	default	legacy
+tank/churn	refcompressratio	-	1.00
+tank/churn	written	-	73728
+tank/churn	logicalused	-	936356864
+tank/churn	logicalreferenced	-	126388224
 tank/churn	volmode	default	default
-tank/churn	filesystem_limit	none	default
-tank/churn	snapshot_limit	none	default
-tank/churn	filesystem_count	none	default
-tank/churn	snapshot_count	none	default
-tank/churn	snapdev	hidden	default
-tank/churn	acltype	off	default
-tank/churn	context	none	default
-tank/churn	fscontext	none	default
-tank/churn	defcontext	none	default
-tank/churn	rootcontext	none	default
-tank/churn	relatime	on	default
-tank/churn	redundant_metadata	all	default
-tank/churn	overlay	on	default
-tank/churn	encryption	off	default
-tank/churn	keylocation	none	default
-tank/churn	keyformat	none	default
-tank/churn	pbkdf2iters	0	default
-tank/churn	special_small_blocks	0	default
-tank/churn	snapshots_changed	1797054063	-
-tank/clone-s2	type	filesystem	-
-tank/clone-s2	creation	1797054031	-
-tank/clone-s2	used	8192	-
-tank/clone-s2	available	28526293376	-
-tank/clone-s2	referenced	314585088	-
-tank/clone-s2	compressratio	1.00	-
-tank/clone-s2	mounted	yes	-
-tank/clone-s2	origin	tank/snaptest@s2	-
-tank/clone-s2	quota	0	default
-tank/clone-s2	reservation	0	default
-tank/clone-s2	recordsize	131072	default
-tank/clone-s2	mountpoint	/tank/clone-s2	default
-tank/clone-s2	sharenfs	off	default
-tank/clone-s2	checksum	on	default
-tank/clone-s2	compression	lz4	inherited from tank
-tank/clone-s2	atime	off	inherited from tank
-tank/clone-s2	devices	on	default
-tank/clone-s2	exec	on	default
-tank/clone-s2	setuid	on	default
-tank/clone-s2	readonly	off	default
-tank/clone-s2	zoned	off	default
-tank/clone-s2	snapdir	hidden	default
-tank/clone-s2	aclmode	discard	default
-tank/clone-s2	aclinherit	restricted	default
-tank/clone-s2	createtxg	33	-
-tank/clone-s2	canmount	on	default
-tank/clone-s2	xattr	sa	inherited from tank
-tank/clone-s2	copies	1	default
-tank/clone-s2	version	5	-
-tank/clone-s2	utf8only	off	-
-tank/clone-s2	normalization	none	-
-tank/clone-s2	casesensitivity	sensitive	-
-tank/clone-s2	vscan	off	default
-tank/clone-s2	nbmand	off	default
-tank/clone-s2	sharesmb	off	default
-tank/clone-s2	refquota	0	default
-tank/clone-s2	refreservation	0	default
-tank/clone-s2	guid	13561109321049395637	-
-tank/clone-s2	primarycache	all	default
-tank/clone-s2	secondarycache	all	default
-tank/clone-s2	usedbysnapshots	0	-
-tank/clone-s2	usedbydataset	8192	-
-tank/clone-s2	usedbychildren	0	-
-tank/clone-s2	usedbyrefreservation	0	-
-tank/clone-s2	logbias	latency	default
-tank/clone-s2	objsetid	269	-
-tank/clone-s2	dedup	off	default
-tank/clone-s2	mlslabel	none	default
-tank/clone-s2	sync	standard	default
-tank/clone-s2	dnodesize	legacy	default
-tank/clone-s2	refcompressratio	1.00	-
-tank/clone-s2	written	8192	-
-tank/clone-s2	logicalused	4096	-
-tank/clone-s2	logicalreferenced	314726400	-
+tank/churn	filesystem_limit	default	none
+tank/churn	snapshot_limit	default	none
+tank/churn	filesystem_count	default	none
+tank/churn	snapshot_count	default	none
+tank/churn	snapdev	default	hidden
+tank/churn	acltype	default	off
+tank/churn	context	default	none
+tank/churn	fscontext	default	none
+tank/churn	defcontext	default	none
+tank/churn	rootcontext	default	none
+tank/churn	relatime	default	on
+tank/churn	redundant_metadata	default	all
+tank/churn	overlay	default	on
+tank/churn	encryption	default	off
+tank/churn	keylocation	default	none
+tank/churn	keyformat	default	none
+tank/churn	pbkdf2iters	default	0
+tank/churn	special_small_blocks	default	0
+tank/churn	snapshots_changed	-	1797054063
+tank/clone-s2	type	-	filesystem
+tank/clone-s2	creation	-	1797054031
+tank/clone-s2	used	-	8192
+tank/clone-s2	available	-	28158667136
+tank/clone-s2	referenced	-	314585088
+tank/clone-s2	compressratio	-	1.00
+tank/clone-s2	mounted	-	yes
+tank/clone-s2	origin	-	tank/snaptest@s2
+tank/clone-s2	quota	default	0
+tank/clone-s2	reservation	default	0
+tank/clone-s2	recordsize	default	131072
+tank/clone-s2	mountpoint	default	/tank/clone-s2
+tank/clone-s2	sharenfs	default	off
+tank/clone-s2	checksum	default	on
+tank/clone-s2	compression	inherited from tank	lz4
+tank/clone-s2	atime	inherited from tank	off
+tank/clone-s2	devices	default	on
+tank/clone-s2	exec	default	on
+tank/clone-s2	setuid	default	on
+tank/clone-s2	readonly	default	off
+tank/clone-s2	zoned	default	off
+tank/clone-s2	snapdir	default	hidden
+tank/clone-s2	aclmode	default	discard
+tank/clone-s2	aclinherit	default	restricted
+tank/clone-s2	createtxg	-	33
+tank/clone-s2	canmount	default	on
+tank/clone-s2	xattr	inherited from tank	sa
+tank/clone-s2	copies	default	1
+tank/clone-s2	version	-	5
+tank/clone-s2	utf8only	-	off
+tank/clone-s2	normalization	-	none
+tank/clone-s2	casesensitivity	-	sensitive
+tank/clone-s2	vscan	default	off
+tank/clone-s2	nbmand	default	off
+tank/clone-s2	sharesmb	default	off
+tank/clone-s2	refquota	default	0
+tank/clone-s2	refreservation	default	0
+tank/clone-s2	guid	-	13561109321049395637
+tank/clone-s2	primarycache	default	all
+tank/clone-s2	secondarycache	default	all
+tank/clone-s2	usedbysnapshots	-	0
+tank/clone-s2	usedbydataset	-	8192
+tank/clone-s2	usedbychildren	-	0
+tank/clone-s2	usedbyrefreservation	-	0
+tank/clone-s2	logbias	default	latency
+tank/clone-s2	objsetid	-	269
+tank/clone-s2	dedup	default	off
+tank/clone-s2	mlslabel	default	none
+tank/clone-s2	sync	default	standard
+tank/clone-s2	dnodesize	default	legacy
+tank/clone-s2	refcompressratio	-	1.00
+tank/clone-s2	written	-	8192
+tank/clone-s2	logicalused	-	4096
+tank/clone-s2	logicalreferenced	-	314726400
 tank/clone-s2	volmode	default	default
-tank/clone-s2	filesystem_limit	none	default
-tank/clone-s2	snapshot_limit	none	default
-tank/clone-s2	filesystem_count	none	default
-tank/clone-s2	snapshot_count	none	default
-tank/clone-s2	snapdev	hidden	default
-tank/clone-s2	acltype	off	default
-tank/clone-s2	context	none	default
-tank/clone-s2	fscontext	none	default
-tank/clone-s2	defcontext	none	default
-tank/clone-s2	rootcontext	none	default
-tank/clone-s2	relatime	on	default
-tank/clone-s2	redundant_metadata	all	default
-tank/clone-s2	overlay	on	default
-tank/clone-s2	encryption	off	default
-tank/clone-s2	keylocation	none	default
-tank/clone-s2	keyformat	none	default
-tank/clone-s2	pbkdf2iters	0	default
-tank/clone-s2	special_small_blocks	0	default
-tank/home	type	filesystem	-
-tank/home	creation	1797054364	-
-tank/home	used	168026112	-
-tank/home	available	28526293376	-
-tank/home	referenced	106496	-
-tank/home	compressratio	1.00	-
-tank/home	mounted	yes	-
-tank/home	quota	0	default
-tank/home	reservation	0	default
-tank/home	recordsize	131072	default
-tank/home	mountpoint	/tank/home	default
-tank/home	sharenfs	off	default
-tank/home	checksum	on	default
-tank/home	compression	lz4	inherited from tank
-tank/home	atime	off	inherited from tank
-tank/home	devices	on	default
-tank/home	exec	on	default
-tank/home	setuid	on	default
-tank/home	readonly	off	default
-tank/home	zoned	off	default
-tank/home	snapdir	hidden	default
-tank/home	aclmode	discard	default
-tank/home	aclinherit	restricted	default
-tank/home	createtxg	621	-
-tank/home	canmount	on	default
-tank/home	xattr	sa	inherited from tank
-tank/home	copies	1	default
-tank/home	version	5	-
-tank/home	utf8only	off	-
-tank/home	normalization	none	-
-tank/home	casesensitivity	sensitive	-
-tank/home	vscan	off	default
-tank/home	nbmand	off	default
-tank/home	sharesmb	off	default
-tank/home	refquota	0	default
-tank/home	refreservation	0	default
-tank/home	guid	573667250350773923	-
-tank/home	primarycache	all	default
-tank/home	secondarycache	all	default
-tank/home	usedbysnapshots	0	-
-tank/home	usedbydataset	106496	-
-tank/home	usedbychildren	167919616	-
-tank/home	usedbyrefreservation	0	-
-tank/home	logbias	latency	default
-tank/home	objsetid	739	-
-tank/home	dedup	off	default
-tank/home	mlslabel	none	default
-tank/home	sync	standard	default
-tank/home	dnodesize	legacy	default
-tank/home	refcompressratio	1.00	-
-tank/home	written	106496	-
-tank/home	logicalused	167962624	-
-tank/home	logicalreferenced	47104	-
+tank/clone-s2	filesystem_limit	default	none
+tank/clone-s2	snapshot_limit	default	none
+tank/clone-s2	filesystem_count	default	none
+tank/clone-s2	snapshot_count	default	none
+tank/clone-s2	snapdev	default	hidden
+tank/clone-s2	acltype	default	off
+tank/clone-s2	context	default	none
+tank/clone-s2	fscontext	default	none
+tank/clone-s2	defcontext	default	none
+tank/clone-s2	rootcontext	default	none
+tank/clone-s2	relatime	default	on
+tank/clone-s2	redundant_metadata	default	all
+tank/clone-s2	overlay	default	on
+tank/clone-s2	encryption	default	off
+tank/clone-s2	keylocation	default	none
+tank/clone-s2	keyformat	default	none
+tank/clone-s2	pbkdf2iters	default	0
+tank/clone-s2	special_small_blocks	default	0
+tank/home	type	-	filesystem
+tank/home	creation	-	1797054364
+tank/home	used	-	168026112
+tank/home	available	-	28158667136
+tank/home	referenced	-	106496
+tank/home	compressratio	-	1.00
+tank/home	mounted	-	yes
+tank/home	quota	default	0
+tank/home	reservation	default	0
+tank/home	recordsize	default	131072
+tank/home	mountpoint	default	/tank/home
+tank/home	sharenfs	default	off
+tank/home	checksum	default	on
+tank/home	compression	inherited from tank	lz4
+tank/home	atime	inherited from tank	off
+tank/home	devices	default	on
+tank/home	exec	default	on
+tank/home	setuid	default	on
+tank/home	readonly	default	off
+tank/home	zoned	default	off
+tank/home	snapdir	default	hidden
+tank/home	aclmode	default	discard
+tank/home	aclinherit	default	restricted
+tank/home	createtxg	-	621
+tank/home	canmount	default	on
+tank/home	xattr	inherited from tank	sa
+tank/home	copies	default	1
+tank/home	version	-	5
+tank/home	utf8only	-	off
+tank/home	normalization	-	none
+tank/home	casesensitivity	-	sensitive
+tank/home	vscan	default	off
+tank/home	nbmand	default	off
+tank/home	sharesmb	default	off
+tank/home	refquota	default	0
+tank/home	refreservation	default	0
+tank/home	guid	-	573667250350773923
+tank/home	primarycache	default	all
+tank/home	secondarycache	default	all
+tank/home	usedbysnapshots	-	0
+tank/home	usedbydataset	-	106496
+tank/home	usedbychildren	-	167919616
+tank/home	usedbyrefreservation	-	0
+tank/home	logbias	default	latency
+tank/home	objsetid	-	739
+tank/home	dedup	default	off
+tank/home	mlslabel	default	none
+tank/home	sync	default	standard
+tank/home	dnodesize	default	legacy
+tank/home	refcompressratio	-	1.00
+tank/home	written	-	106496
+tank/home	logicalused	-	167962624
+tank/home	logicalreferenced	-	47104
 tank/home	volmode	default	default
-tank/home	filesystem_limit	none	default
-tank/home	snapshot_limit	none	default
-tank/home	filesystem_count	none	default
-tank/home	snapshot_count	none	default
-tank/home	snapdev	hidden	default
-tank/home	acltype	off	default
-tank/home	context	none	default
-tank/home	fscontext	none	default
-tank/home	defcontext	none	default
-tank/home	rootcontext	none	default
-tank/home	relatime	on	default
-tank/home	redundant_metadata	all	default
-tank/home	overlay	on	default
-tank/home	encryption	off	default
-tank/home	keylocation	none	default
-tank/home	keyformat	none	default
-tank/home	pbkdf2iters	0	default
-tank/home	special_small_blocks	0	default
-tank/home/alice	type	filesystem	-
-tank/home/alice	creation	1797054364	-
-tank/home/alice	used	125886464	-
-tank/home/alice	available	28526293376	-
-tank/home/alice	referenced	125886464	-
-tank/home/alice	compressratio	1.00	-
-tank/home/alice	mounted	yes	-
-tank/home/alice	quota	0	default
-tank/home/alice	reservation	0	default
-tank/home/alice	recordsize	131072	default
-tank/home/alice	mountpoint	/tank/home/alice	default
-tank/home/alice	sharenfs	off	default
-tank/home/alice	checksum	on	default
-tank/home/alice	compression	lz4	inherited from tank
-tank/home/alice	atime	off	inherited from tank
-tank/home/alice	devices	on	default
-tank/home/alice	exec	on	default
-tank/home/alice	setuid	on	default
-tank/home/alice	readonly	off	default
-tank/home/alice	zoned	off	default
-tank/home/alice	snapdir	hidden	default
-tank/home/alice	aclmode	discard	default
-tank/home/alice	aclinherit	restricted	default
-tank/home/alice	createtxg	622	-
-tank/home/alice	canmount	on	default
-tank/home/alice	xattr	sa	inherited from tank
-tank/home/alice	copies	1	default
-tank/home/alice	version	5	-
-tank/home/alice	utf8only	off	-
-tank/home/alice	normalization	none	-
-tank/home/alice	casesensitivity	sensitive	-
-tank/home/alice	vscan	off	default
-tank/home/alice	nbmand	off	default
-tank/home/alice	sharesmb	off	default
-tank/home/alice	refquota	0	default
-tank/home/alice	refreservation	0	default
-tank/home/alice	guid	2291453720842230413	-
-tank/home/alice	primarycache	all	default
-tank/home/alice	secondarycache	all	default
-tank/home/alice	usedbysnapshots	0	-
-tank/home/alice	usedbydataset	125886464	-
-tank/home/alice	usedbychildren	0	-
-tank/home/alice	usedbyrefreservation	0	-
-tank/home/alice	logbias	latency	default
-tank/home/alice	objsetid	976	-
-tank/home/alice	dedup	off	default
-tank/home/alice	mlslabel	none	default
-tank/home/alice	sync	standard	default
-tank/home/alice	dnodesize	legacy	default
-tank/home/alice	refcompressratio	1.00	-
-tank/home/alice	written	125886464	-
-tank/home/alice	logicalused	125913088	-
-tank/home/alice	logicalreferenced	125913088	-
+tank/home	filesystem_limit	default	none
+tank/home	snapshot_limit	default	none
+tank/home	filesystem_count	default	none
+tank/home	snapshot_count	default	none
+tank/home	snapdev	default	hidden
+tank/home	acltype	default	off
+tank/home	context	default	none
+tank/home	fscontext	default	none
+tank/home	defcontext	default	none
+tank/home	rootcontext	default	none
+tank/home	relatime	default	on
+tank/home	redundant_metadata	default	all
+tank/home	overlay	default	on
+tank/home	encryption	default	off
+tank/home	keylocation	default	none
+tank/home	keyformat	default	none
+tank/home	pbkdf2iters	default	0
+tank/home	special_small_blocks	default	0
+tank/home/alice	type	-	filesystem
+tank/home/alice	creation	-	1797054364
+tank/home/alice	used	-	125886464
+tank/home/alice	available	-	28158667136
+tank/home/alice	referenced	-	125886464
+tank/home/alice	compressratio	-	1.00
+tank/home/alice	mounted	-	yes
+tank/home/alice	quota	default	0
+tank/home/alice	reservation	default	0
+tank/home/alice	recordsize	default	131072
+tank/home/alice	mountpoint	default	/tank/home/alice
+tank/home/alice	sharenfs	default	off
+tank/home/alice	checksum	default	on
+tank/home/alice	compression	inherited from tank	lz4
+tank/home/alice	atime	inherited from tank	off
+tank/home/alice	devices	default	on
+tank/home/alice	exec	default	on
+tank/home/alice	setuid	default	on
+tank/home/alice	readonly	default	off
+tank/home/alice	zoned	default	off
+tank/home/alice	snapdir	default	hidden
+tank/home/alice	aclmode	default	discard
+tank/home/alice	aclinherit	default	restricted
+tank/home/alice	createtxg	-	622
+tank/home/alice	canmount	default	on
+tank/home/alice	xattr	inherited from tank	sa
+tank/home/alice	copies	default	1
+tank/home/alice	version	-	5
+tank/home/alice	utf8only	-	off
+tank/home/alice	normalization	-	none
+tank/home/alice	casesensitivity	-	sensitive
+tank/home/alice	vscan	default	off
+tank/home/alice	nbmand	default	off
+tank/home/alice	sharesmb	default	off
+tank/home/alice	refquota	default	0
+tank/home/alice	refreservation	default	0
+tank/home/alice	guid	-	2291453720842230413
+tank/home/alice	primarycache	default	all
+tank/home/alice	secondarycache	default	all
+tank/home/alice	usedbysnapshots	-	0
+tank/home/alice	usedbydataset	-	125886464
+tank/home/alice	usedbychildren	-	0
+tank/home/alice	usedbyrefreservation	-	0
+tank/home/alice	logbias	default	latency
+tank/home/alice	objsetid	-	976
+tank/home/alice	dedup	default	off
+tank/home/alice	mlslabel	default	none
+tank/home/alice	sync	default	standard
+tank/home/alice	dnodesize	default	legacy
+tank/home/alice	refcompressratio	-	1.00
+tank/home/alice	written	-	125886464
+tank/home/alice	logicalused	-	125913088
+tank/home/alice	logicalreferenced	-	125913088
 tank/home/alice	volmode	default	default
-tank/home/alice	filesystem_limit	none	default
-tank/home/alice	snapshot_limit	none	default
-tank/home/alice	filesystem_count	none	default
-tank/home/alice	snapshot_count	none	default
-tank/home/alice	snapdev	hidden	default
-tank/home/alice	acltype	off	default
-tank/home/alice	context	none	default
-tank/home/alice	fscontext	none	default
-tank/home/alice	defcontext	none	default
-tank/home/alice	rootcontext	none	default
-tank/home/alice	relatime	on	default
-tank/home/alice	redundant_metadata	all	default
-tank/home/alice	overlay	on	default
-tank/home/alice	encryption	off	default
-tank/home/alice	keylocation	none	default
-tank/home/alice	keyformat	none	default
-tank/home/alice	pbkdf2iters	0	default
-tank/home/alice	special_small_blocks	0	default
-tank/home/bob	type	filesystem	-
-tank/home/bob	creation	1797054364	-
-tank/home/bob	used	42033152	-
-tank/home/bob	available	28526293376	-
-tank/home/bob	referenced	42033152	-
-tank/home/bob	compressratio	1.00	-
-tank/home/bob	mounted	yes	-
-tank/home/bob	quota	0	default
-tank/home/bob	reservation	0	default
-tank/home/bob	recordsize	131072	default
-tank/home/bob	mountpoint	/tank/home/bob	default
-tank/home/bob	sharenfs	off	default
-tank/home/bob	checksum	on	default
-tank/home/bob	compression	lz4	inherited from tank
-tank/home/bob	atime	off	inherited from tank
-tank/home/bob	devices	on	default
-tank/home/bob	exec	on	default
-tank/home/bob	setuid	on	default
-tank/home/bob	readonly	off	default
-tank/home/bob	zoned	off	default
-tank/home/bob	snapdir	hidden	default
-tank/home/bob	aclmode	discard	default
-tank/home/bob	aclinherit	restricted	default
-tank/home/bob	createtxg	623	-
-tank/home/bob	canmount	on	default
-tank/home/bob	xattr	sa	inherited from tank
-tank/home/bob	copies	1	default
-tank/home/bob	version	5	-
-tank/home/bob	utf8only	off	-
-tank/home/bob	normalization	none	-
-tank/home/bob	casesensitivity	sensitive	-
-tank/home/bob	vscan	off	default
-tank/home/bob	nbmand	off	default
-tank/home/bob	sharesmb	off	default
-tank/home/bob	refquota	0	default
-tank/home/bob	refreservation	0	default
-tank/home/bob	guid	13538251649236150216	-
-tank/home/bob	primarycache	all	default
-tank/home/bob	secondarycache	all	default
-tank/home/bob	usedbysnapshots	0	-
-tank/home/bob	usedbydataset	42033152	-
-tank/home/bob	usedbychildren	0	-
-tank/home/bob	usedbyrefreservation	0	-
-tank/home/bob	logbias	latency	default
-tank/home/bob	objsetid	827	-
-tank/home/bob	dedup	off	default
-tank/home/bob	mlslabel	none	default
-tank/home/bob	sync	standard	default
-tank/home/bob	dnodesize	legacy	default
-tank/home/bob	refcompressratio	1.00	-
-tank/home/bob	written	42033152	-
-tank/home/bob	logicalused	42002432	-
-tank/home/bob	logicalreferenced	42002432	-
+tank/home/alice	filesystem_limit	default	none
+tank/home/alice	snapshot_limit	default	none
+tank/home/alice	filesystem_count	default	none
+tank/home/alice	snapshot_count	default	none
+tank/home/alice	snapdev	default	hidden
+tank/home/alice	acltype	default	off
+tank/home/alice	context	default	none
+tank/home/alice	fscontext	default	none
+tank/home/alice	defcontext	default	none
+tank/home/alice	rootcontext	default	none
+tank/home/alice	relatime	default	on
+tank/home/alice	redundant_metadata	default	all
+tank/home/alice	overlay	default	on
+tank/home/alice	encryption	default	off
+tank/home/alice	keylocation	default	none
+tank/home/alice	keyformat	default	none
+tank/home/alice	pbkdf2iters	default	0
+tank/home/alice	special_small_blocks	default	0
+tank/home/alice	app:notes	local	first	local
+second
+tank/home/bob	type	-	filesystem
+tank/home/bob	creation	-	1797054364
+tank/home/bob	used	-	42033152
+tank/home/bob	available	-	28158667136
+tank/home/bob	referenced	-	42033152
+tank/home/bob	compressratio	-	1.00
+tank/home/bob	mounted	-	yes
+tank/home/bob	quota	default	0
+tank/home/bob	reservation	default	0
+tank/home/bob	recordsize	default	131072
+tank/home/bob	mountpoint	default	/tank/home/bob
+tank/home/bob	sharenfs	default	off
+tank/home/bob	checksum	default	on
+tank/home/bob	compression	inherited from tank	lz4
+tank/home/bob	atime	inherited from tank	off
+tank/home/bob	devices	default	on
+tank/home/bob	exec	default	on
+tank/home/bob	setuid	default	on
+tank/home/bob	readonly	default	off
+tank/home/bob	zoned	default	off
+tank/home/bob	snapdir	default	hidden
+tank/home/bob	aclmode	default	discard
+tank/home/bob	aclinherit	default	restricted
+tank/home/bob	createtxg	-	623
+tank/home/bob	canmount	default	on
+tank/home/bob	xattr	inherited from tank	sa
+tank/home/bob	copies	default	1
+tank/home/bob	version	-	5
+tank/home/bob	utf8only	-	off
+tank/home/bob	normalization	-	none
+tank/home/bob	casesensitivity	-	sensitive
+tank/home/bob	vscan	default	off
+tank/home/bob	nbmand	default	off
+tank/home/bob	sharesmb	default	off
+tank/home/bob	refquota	default	0
+tank/home/bob	refreservation	default	0
+tank/home/bob	guid	-	13538251649236150216
+tank/home/bob	primarycache	default	all
+tank/home/bob	secondarycache	default	all
+tank/home/bob	usedbysnapshots	-	0
+tank/home/bob	usedbydataset	-	42033152
+tank/home/bob	usedbychildren	-	0
+tank/home/bob	usedbyrefreservation	-	0
+tank/home/bob	logbias	default	latency
+tank/home/bob	objsetid	-	827
+tank/home/bob	dedup	default	off
+tank/home/bob	mlslabel	default	none
+tank/home/bob	sync	default	standard
+tank/home/bob	dnodesize	default	legacy
+tank/home/bob	refcompressratio	-	1.00
+tank/home/bob	written	-	42033152
+tank/home/bob	logicalused	-	42002432
+tank/home/bob	logicalreferenced	-	42002432
 tank/home/bob	volmode	default	default
-tank/home/bob	filesystem_limit	none	default
-tank/home/bob	snapshot_limit	none	default
-tank/home/bob	filesystem_count	none	default
-tank/home/bob	snapshot_count	none	default
-tank/home/bob	snapdev	hidden	default
-tank/home/bob	acltype	off	default
-tank/home/bob	context	none	default
-tank/home/bob	fscontext	none	default
-tank/home/bob	defcontext	none	default
-tank/home/bob	rootcontext	none	default
-tank/home/bob	relatime	on	default
-tank/home/bob	redundant_metadata	all	default
-tank/home/bob	overlay	on	default
-tank/home/bob	encryption	off	default
-tank/home/bob	keylocation	none	default
-tank/home/bob	keyformat	none	default
-tank/home/bob	pbkdf2iters	0	default
-tank/home/bob	special_small_blocks	0	default
-tank/home/bob	org.truenas:description	Bob's home	local
-tank/logs	type	filesystem	-
-tank/logs	creation	1797054063	-
-tank/logs	used	5041792	-
-tank/logs	available	28526293376	-
-tank/logs	referenced	5041792	-
-tank/logs	compressratio	37.48	-
-tank/logs	mounted	yes	-
-tank/logs	quota	0	default
-tank/logs	reservation	0	default
-tank/logs	recordsize	1048576	local
-tank/logs	mountpoint	/tank/logs	default
-tank/logs	sharenfs	off	default
-tank/logs	checksum	on	default
-tank/logs	compression	zstd	local
-tank/logs	atime	off	inherited from tank
-tank/logs	devices	on	default
-tank/logs	exec	on	default
-tank/logs	setuid	on	default
-tank/logs	readonly	off	default
-tank/logs	zoned	off	default
-tank/logs	snapdir	hidden	default
-tank/logs	aclmode	discard	default
-tank/logs	aclinherit	restricted	default
-tank/logs	createtxg	542	-
-tank/logs	canmount	on	default
-tank/logs	xattr	sa	inherited from tank
-tank/logs	copies	1	default
-tank/logs	version	5	-
-tank/logs	utf8only	off	-
-tank/logs	normalization	none	-
-tank/logs	casesensitivity	sensitive	-
-tank/logs	vscan	off	default
-tank/logs	nbmand	off	default
-tank/logs	sharesmb	off	default
-tank/logs	refquota	0	default
-tank/logs	refreservation	0	default
-tank/logs	guid	4477266941621283443	-
-tank/logs	primarycache	all	default
-tank/logs	secondarycache	all	default
-tank/logs	usedbysnapshots	0	-
-tank/logs	usedbydataset	5041792	-
-tank/logs	usedbychildren	0	-
-tank/logs	usedbyrefreservation	0	-
-tank/logs	logbias	latency	default
-tank/logs	objsetid	709	-
-tank/logs	dedup	off	default
-tank/logs	mlslabel	none	default
-tank/logs	sync	standard	default
-tank/logs	dnodesize	legacy	default
-tank/logs	refcompressratio	37.48	-
-tank/logs	written	5041792	-
-tank/logs	logicalused	167994368	-
-tank/logs	logicalreferenced	167994368	-
+tank/home/bob	filesystem_limit	default	none
+tank/home/bob	snapshot_limit	default	none
+tank/home/bob	filesystem_count	default	none
+tank/home/bob	snapshot_count	default	none
+tank/home/bob	snapdev	default	hidden
+tank/home/bob	acltype	default	off
+tank/home/bob	context	default	none
+tank/home/bob	fscontext	default	none
+tank/home/bob	defcontext	default	none
+tank/home/bob	rootcontext	default	none
+tank/home/bob	relatime	default	on
+tank/home/bob	redundant_metadata	default	all
+tank/home/bob	overlay	default	on
+tank/home/bob	encryption	default	off
+tank/home/bob	keylocation	default	none
+tank/home/bob	keyformat	default	none
+tank/home/bob	pbkdf2iters	default	0
+tank/home/bob	special_small_blocks	default	0
+tank/home/bob	org.truenas:description	local	Bob's home
+tank/logs	type	-	filesystem
+tank/logs	creation	-	1797054063
+tank/logs	used	-	5041792
+tank/logs	available	-	28158667136
+tank/logs	referenced	-	5041792
+tank/logs	compressratio	-	37.48
+tank/logs	mounted	-	yes
+tank/logs	quota	default	0
+tank/logs	reservation	default	0
+tank/logs	recordsize	local	1048576
+tank/logs	mountpoint	default	/tank/logs
+tank/logs	sharenfs	default	off
+tank/logs	checksum	default	on
+tank/logs	compression	local	zstd
+tank/logs	atime	inherited from tank	off
+tank/logs	devices	default	on
+tank/logs	exec	default	on
+tank/logs	setuid	default	on
+tank/logs	readonly	default	off
+tank/logs	zoned	default	off
+tank/logs	snapdir	default	hidden
+tank/logs	aclmode	default	discard
+tank/logs	aclinherit	default	restricted
+tank/logs	createtxg	-	542
+tank/logs	canmount	default	on
+tank/logs	xattr	inherited from tank	sa
+tank/logs	copies	default	1
+tank/logs	version	-	5
+tank/logs	utf8only	-	off
+tank/logs	normalization	-	none
+tank/logs	casesensitivity	-	sensitive
+tank/logs	vscan	default	off
+tank/logs	nbmand	default	off
+tank/logs	sharesmb	default	off
+tank/logs	refquota	default	0
+tank/logs	refreservation	default	0
+tank/logs	guid	-	4477266941621283443
+tank/logs	primarycache	default	all
+tank/logs	secondarycache	default	all
+tank/logs	usedbysnapshots	-	0
+tank/logs	usedbydataset	-	5041792
+tank/logs	usedbychildren	-	0
+tank/logs	usedbyrefreservation	-	0
+tank/logs	logbias	default	latency
+tank/logs	objsetid	-	709
+tank/logs	dedup	default	off
+tank/logs	mlslabel	default	none
+tank/logs	sync	default	standard
+tank/logs	dnodesize	default	legacy
+tank/logs	refcompressratio	-	37.48
+tank/logs	written	-	5041792
+tank/logs	logicalused	-	167994368
+tank/logs	logicalreferenced	-	167994368
 tank/logs	volmode	default	default
-tank/logs	filesystem_limit	none	default
-tank/logs	snapshot_limit	none	default
-tank/logs	filesystem_count	none	default
-tank/logs	snapshot_count	none	default
-tank/logs	snapdev	hidden	default
-tank/logs	acltype	off	default
-tank/logs	context	none	default
-tank/logs	fscontext	none	default
-tank/logs	defcontext	none	default
-tank/logs	rootcontext	none	default
-tank/logs	relatime	on	default
-tank/logs	redundant_metadata	all	default
-tank/logs	overlay	on	default
-tank/logs	encryption	off	default
-tank/logs	keylocation	none	default
-tank/logs	keyformat	none	default
-tank/logs	pbkdf2iters	0	default
-tank/logs	special_small_blocks	0	default
-tank/small	type	filesystem	-
-tank/small	creation	1797054069	-
-tank/small	used	286973952	-
-tank/small	available	28526293376	-
-tank/small	referenced	286973952	-
-tank/small	compressratio	1.00	-
-tank/small	mounted	yes	-
-tank/small	quota	0	default
-tank/small	reservation	0	default
-tank/small	recordsize	65536	local
-tank/small	mountpoint	/tank/small	default
-tank/small	sharenfs	off	default
-tank/small	checksum	on	default
-tank/small	compression	lz4	inherited from tank
-tank/small	atime	off	inherited from tank
-tank/small	devices	on	default
-tank/small	exec	on	default
-tank/small	setuid	on	default
-tank/small	readonly	off	default
-tank/small	zoned	off	default
-tank/small	snapdir	hidden	default
-tank/small	aclmode	discard	default
-tank/small	aclinherit	restricted	default
-tank/small	createtxg	546	-
-tank/small	canmount	on	default
-tank/small	xattr	sa	inherited from tank
-tank/small	copies	1	default
-tank/small	version	5	-
-tank/small	utf8only	off	-
-tank/small	normalization	none	-
-tank/small	casesensitivity	sensitive	-
-tank/small	vscan	off	default
-tank/small	nbmand	off	default
-tank/small	sharesmb	off	default
-tank/small	refquota	0	default
-tank/small	refreservation	0	default
-tank/small	guid	1831238703452726888	-
-tank/small	primarycache	all	default
-tank/small	secondarycache	all	default
-tank/small	usedbysnapshots	0	-
-tank/small	usedbydataset	286973952	-
-tank/small	usedbychildren	0	-
-tank/small	usedbyrefreservation	0	-
-tank/small	logbias	latency	default
-tank/small	objsetid	951	-
-tank/small	dedup	off	default
-tank/small	mlslabel	none	default
-tank/small	sync	standard	default
-tank/small	dnodesize	legacy	default
-tank/small	refcompressratio	1.00	-
-tank/small	written	286973952	-
-tank/small	logicalused	173176320	-
-tank/small	logicalreferenced	173176320	-
+tank/logs	filesystem_limit	default	none
+tank/logs	snapshot_limit	default	none
+tank/logs	filesystem_count	default	none
+tank/logs	snapshot_count	default	none
+tank/logs	snapdev	default	hidden
+tank/logs	acltype	default	off
+tank/logs	context	default	none
+tank/logs	fscontext	default	none
+tank/logs	defcontext	default	none
+tank/logs	rootcontext	default	none
+tank/logs	relatime	default	on
+tank/logs	redundant_metadata	default	all
+tank/logs	overlay	default	on
+tank/logs	encryption	default	off
+tank/logs	keylocation	default	none
+tank/logs	keyformat	default	none
+tank/logs	pbkdf2iters	default	0
+tank/logs	special_small_blocks	default	0
+tank/resv	type	-	filesystem
+tank/resv	creation	-	1797057730
+tank/resv	used	-	314671104
+tank/resv	available	-	28158667136
+tank/resv	referenced	-	98304
+tank/resv	compressratio	-	1.00
+tank/resv	mounted	-	yes
+tank/resv	quota	default	0
+tank/resv	reservation	local	209715200
+tank/resv	recordsize	default	131072
+tank/resv	mountpoint	default	/tank/resv
+tank/resv	sharenfs	default	off
+tank/resv	checksum	default	on
+tank/resv	compression	inherited from tank	lz4
+tank/resv	atime	inherited from tank	off
+tank/resv	devices	default	on
+tank/resv	exec	default	on
+tank/resv	setuid	default	on
+tank/resv	readonly	default	off
+tank/resv	zoned	default	off
+tank/resv	snapdir	default	hidden
+tank/resv	aclmode	default	discard
+tank/resv	aclinherit	default	restricted
+tank/resv	createtxg	-	1301
+tank/resv	canmount	default	on
+tank/resv	xattr	inherited from tank	sa
+tank/resv	copies	default	1
+tank/resv	version	-	5
+tank/resv	utf8only	-	off
+tank/resv	normalization	-	none
+tank/resv	casesensitivity	-	sensitive
+tank/resv	vscan	default	off
+tank/resv	nbmand	default	off
+tank/resv	sharesmb	default	off
+tank/resv	refquota	default	0
+tank/resv	refreservation	default	0
+tank/resv	guid	-	10505895460574026469
+tank/resv	primarycache	default	all
+tank/resv	secondarycache	default	all
+tank/resv	usedbysnapshots	-	0
+tank/resv	usedbydataset	-	98304
+tank/resv	usedbychildren	-	314572800
+tank/resv	usedbyrefreservation	-	0
+tank/resv	logbias	default	latency
+tank/resv	objsetid	-	1165
+tank/resv	dedup	default	off
+tank/resv	mlslabel	default	none
+tank/resv	sync	default	standard
+tank/resv	dnodesize	default	legacy
+tank/resv	refcompressratio	-	1.00
+tank/resv	written	-	98304
+tank/resv	logicalused	-	21065728
+tank/resv	logicalreferenced	-	43008
+tank/resv	volmode	default	default
+tank/resv	filesystem_limit	default	none
+tank/resv	snapshot_limit	default	none
+tank/resv	filesystem_count	default	none
+tank/resv	snapshot_count	default	none
+tank/resv	snapdev	default	hidden
+tank/resv	acltype	default	off
+tank/resv	context	default	none
+tank/resv	fscontext	default	none
+tank/resv	defcontext	default	none
+tank/resv	rootcontext	default	none
+tank/resv	relatime	default	on
+tank/resv	redundant_metadata	default	all
+tank/resv	overlay	default	on
+tank/resv	encryption	default	off
+tank/resv	keylocation	default	none
+tank/resv	keyformat	default	none
+tank/resv	pbkdf2iters	default	0
+tank/resv	special_small_blocks	default	0
+tank/resv/inner	type	-	filesystem
+tank/resv/inner	creation	-	1797057731
+tank/resv/inner	used	-	21065728
+tank/resv/inner	available	-	28452174208
+tank/resv/inner	referenced	-	21065728
+tank/resv/inner	compressratio	-	1.00
+tank/resv/inner	mounted	-	yes
+tank/resv/inner	quota	default	0
+tank/resv/inner	reservation	local	314572800
+tank/resv/inner	recordsize	default	131072
+tank/resv/inner	mountpoint	default	/tank/resv/inner
+tank/resv/inner	sharenfs	default	off
+tank/resv/inner	checksum	default	on
+tank/resv/inner	compression	inherited from tank	lz4
+tank/resv/inner	atime	inherited from tank	off
+tank/resv/inner	devices	default	on
+tank/resv/inner	exec	default	on
+tank/resv/inner	setuid	default	on
+tank/resv/inner	readonly	default	off
+tank/resv/inner	zoned	default	off
+tank/resv/inner	snapdir	default	hidden
+tank/resv/inner	aclmode	default	discard
+tank/resv/inner	aclinherit	default	restricted
+tank/resv/inner	createtxg	-	1303
+tank/resv/inner	canmount	default	on
+tank/resv/inner	xattr	inherited from tank	sa
+tank/resv/inner	copies	default	1
+tank/resv/inner	version	-	5
+tank/resv/inner	utf8only	-	off
+tank/resv/inner	normalization	-	none
+tank/resv/inner	casesensitivity	-	sensitive
+tank/resv/inner	vscan	default	off
+tank/resv/inner	nbmand	default	off
+tank/resv/inner	sharesmb	default	off
+tank/resv/inner	refquota	default	0
+tank/resv/inner	refreservation	default	0
+tank/resv/inner	guid	-	14153479547858414026
+tank/resv/inner	primarycache	default	all
+tank/resv/inner	secondarycache	default	all
+tank/resv/inner	usedbysnapshots	-	0
+tank/resv/inner	usedbydataset	-	21065728
+tank/resv/inner	usedbychildren	-	0
+tank/resv/inner	usedbyrefreservation	-	0
+tank/resv/inner	logbias	default	latency
+tank/resv/inner	objsetid	-	837
+tank/resv/inner	dedup	default	off
+tank/resv/inner	mlslabel	default	none
+tank/resv/inner	sync	default	standard
+tank/resv/inner	dnodesize	default	legacy
+tank/resv/inner	refcompressratio	-	1.00
+tank/resv/inner	written	-	21065728
+tank/resv/inner	logicalused	-	21022720
+tank/resv/inner	logicalreferenced	-	21022720
+tank/resv/inner	volmode	default	default
+tank/resv/inner	filesystem_limit	default	none
+tank/resv/inner	snapshot_limit	default	none
+tank/resv/inner	filesystem_count	default	none
+tank/resv/inner	snapshot_count	default	none
+tank/resv/inner	snapdev	default	hidden
+tank/resv/inner	acltype	default	off
+tank/resv/inner	context	default	none
+tank/resv/inner	fscontext	default	none
+tank/resv/inner	defcontext	default	none
+tank/resv/inner	rootcontext	default	none
+tank/resv/inner	relatime	default	on
+tank/resv/inner	redundant_metadata	default	all
+tank/resv/inner	overlay	default	on
+tank/resv/inner	encryption	default	off
+tank/resv/inner	keylocation	default	none
+tank/resv/inner	keyformat	default	none
+tank/resv/inner	pbkdf2iters	default	0
+tank/resv/inner	special_small_blocks	default	0
+tank/small	type	-	filesystem
+tank/small	creation	-	1797054069
+tank/small	used	-	286973952
+tank/small	available	-	28158667136
+tank/small	referenced	-	286973952
+tank/small	compressratio	-	1.00
+tank/small	mounted	-	yes
+tank/small	quota	default	0
+tank/small	reservation	default	0
+tank/small	recordsize	local	65536
+tank/small	mountpoint	default	/tank/small
+tank/small	sharenfs	default	off
+tank/small	checksum	default	on
+tank/small	compression	inherited from tank	lz4
+tank/small	atime	inherited from tank	off
+tank/small	devices	default	on
+tank/small	exec	default	on
+tank/small	setuid	default	on
+tank/small	readonly	default	off
+tank/small	zoned	default	off
+tank/small	snapdir	default	hidden
+tank/small	aclmode	default	discard
+tank/small	aclinherit	default	restricted
+tank/small	createtxg	-	546
+tank/small	canmount	default	on
+tank/small	xattr	inherited from tank	sa
+tank/small	copies	default	1
+tank/small	version	-	5
+tank/small	utf8only	-	off
+tank/small	normalization	-	none
+tank/small	casesensitivity	-	sensitive
+tank/small	vscan	default	off
+tank/small	nbmand	default	off
+tank/small	sharesmb	default	off
+tank/small	refquota	default	0
+tank/small	refreservation	default	0
+tank/small	guid	-	1831238703452726888
+tank/small	primarycache	default	all
+tank/small	secondarycache	default	all
+tank/small	usedbysnapshots	-	0
+tank/small	usedbydataset	-	286973952
+tank/small	usedbychildren	-	0
+tank/small	usedbyrefreservation	-	0
+tank/small	logbias	default	latency
+tank/small	objsetid	-	951
+tank/small	dedup	default	off
+tank/small	mlslabel	default	none
+tank/small	sync	default	standard
+tank/small	dnodesize	default	legacy
+tank/small	refcompressratio	-	1.00
+tank/small	written	-	286973952
+tank/small	logicalused	-	173176320
+tank/small	logicalreferenced	-	173176320
 tank/small	volmode	default	default
-tank/small	filesystem_limit	none	default
-tank/small	snapshot_limit	none	default
-tank/small	filesystem_count	none	default
-tank/small	snapshot_count	none	default
-tank/small	snapdev	hidden	default
-tank/small	acltype	off	default
-tank/small	context	none	default
-tank/small	fscontext	none	default
-tank/small	defcontext	none	default
-tank/small	rootcontext	none	default
-tank/small	relatime	on	default
-tank/small	redundant_metadata	all	default
-tank/small	overlay	on	default
-tank/small	encryption	off	default
-tank/small	keylocation	none	default
-tank/small	keyformat	none	default
-tank/small	pbkdf2iters	0	default
-tank/small	special_small_blocks	16384	local
-tank/snaptest	type	filesystem	-
-tank/snaptest	creation	1797054022	-
-tank/snaptest	used	681760768	-
-tank/snaptest	available	28526293376	-
-tank/snaptest	referenced	52525056	-
-tank/snaptest	compressratio	1.00	-
-tank/snaptest	mounted	yes	-
-tank/snaptest	quota	0	default
-tank/snaptest	reservation	0	default
-tank/snaptest	recordsize	131072	default
-tank/snaptest	mountpoint	/tank/snaptest	default
-tank/snaptest	sharenfs	off	default
-tank/snaptest	checksum	on	default
-tank/snaptest	compression	lz4	inherited from tank
-tank/snaptest	atime	off	inherited from tank
-tank/snaptest	devices	on	default
-tank/snaptest	exec	on	default
-tank/snaptest	setuid	on	default
-tank/snaptest	readonly	off	default
-tank/snaptest	zoned	off	default
-tank/snaptest	snapdir	hidden	default
-tank/snaptest	aclmode	discard	default
-tank/snaptest	aclinherit	restricted	default
-tank/snaptest	createtxg	9	-
-tank/snaptest	canmount	on	default
-tank/snaptest	xattr	sa	inherited from tank
-tank/snaptest	copies	1	default
-tank/snaptest	version	5	-
-tank/snaptest	utf8only	off	-
-tank/snaptest	normalization	none	-
-tank/snaptest	casesensitivity	sensitive	-
-tank/snaptest	vscan	off	default
-tank/snaptest	nbmand	off	default
-tank/snaptest	sharesmb	off	default
-tank/snaptest	refquota	0	default
-tank/snaptest	refreservation	0	default
-tank/snaptest	guid	8143717504339579446	-
-tank/snaptest	primarycache	all	default
-tank/snaptest	secondarycache	all	default
-tank/snaptest	usedbysnapshots	629235712	-
-tank/snaptest	usedbydataset	52525056	-
-tank/snaptest	usedbychildren	0	-
-tank/snaptest	usedbyrefreservation	0	-
-tank/snaptest	logbias	latency	default
-tank/snaptest	objsetid	94	-
-tank/snaptest	dedup	off	default
-tank/snaptest	mlslabel	none	default
-tank/snaptest	sync	standard	default
-tank/snaptest	dnodesize	legacy	default
-tank/snaptest	refcompressratio	1.00	-
-tank/snaptest	written	0	-
-tank/snaptest	logicalused	681994240	-
-tank/snaptest	logicalreferenced	52496384	-
+tank/small	filesystem_limit	default	none
+tank/small	snapshot_limit	default	none
+tank/small	filesystem_count	default	none
+tank/small	snapshot_count	default	none
+tank/small	snapdev	default	hidden
+tank/small	acltype	default	off
+tank/small	context	default	none
+tank/small	fscontext	default	none
+tank/small	defcontext	default	none
+tank/small	rootcontext	default	none
+tank/small	relatime	default	on
+tank/small	redundant_metadata	default	all
+tank/small	overlay	default	on
+tank/small	encryption	default	off
+tank/small	keylocation	default	none
+tank/small	keyformat	default	none
+tank/small	pbkdf2iters	default	0
+tank/small	special_small_blocks	local	16384
+tank/snaptest	type	-	filesystem
+tank/snaptest	creation	-	1797054022
+tank/snaptest	used	-	681760768
+tank/snaptest	available	-	28158667136
+tank/snaptest	referenced	-	52525056
+tank/snaptest	compressratio	-	1.00
+tank/snaptest	mounted	-	yes
+tank/snaptest	quota	default	0
+tank/snaptest	reservation	default	0
+tank/snaptest	recordsize	default	131072
+tank/snaptest	mountpoint	default	/tank/snaptest
+tank/snaptest	sharenfs	default	off
+tank/snaptest	checksum	default	on
+tank/snaptest	compression	inherited from tank	lz4
+tank/snaptest	atime	inherited from tank	off
+tank/snaptest	devices	default	on
+tank/snaptest	exec	default	on
+tank/snaptest	setuid	default	on
+tank/snaptest	readonly	default	off
+tank/snaptest	zoned	default	off
+tank/snaptest	snapdir	default	hidden
+tank/snaptest	aclmode	default	discard
+tank/snaptest	aclinherit	default	restricted
+tank/snaptest	createtxg	-	9
+tank/snaptest	canmount	default	on
+tank/snaptest	xattr	inherited from tank	sa
+tank/snaptest	copies	default	1
+tank/snaptest	version	-	5
+tank/snaptest	utf8only	-	off
+tank/snaptest	normalization	-	none
+tank/snaptest	casesensitivity	-	sensitive
+tank/snaptest	vscan	default	off
+tank/snaptest	nbmand	default	off
+tank/snaptest	sharesmb	default	off
+tank/snaptest	refquota	default	0
+tank/snaptest	refreservation	default	0
+tank/snaptest	guid	-	8143717504339579446
+tank/snaptest	primarycache	default	all
+tank/snaptest	secondarycache	default	all
+tank/snaptest	usedbysnapshots	-	629235712
+tank/snaptest	usedbydataset	-	52525056
+tank/snaptest	usedbychildren	-	0
+tank/snaptest	usedbyrefreservation	-	0
+tank/snaptest	logbias	default	latency
+tank/snaptest	objsetid	-	94
+tank/snaptest	dedup	default	off
+tank/snaptest	mlslabel	default	none
+tank/snaptest	sync	default	standard
+tank/snaptest	dnodesize	default	legacy
+tank/snaptest	refcompressratio	-	1.00
+tank/snaptest	written	-	0
+tank/snaptest	logicalused	-	681994240
+tank/snaptest	logicalreferenced	-	52496384
 tank/snaptest	volmode	default	default
-tank/snaptest	filesystem_limit	none	default
-tank/snaptest	snapshot_limit	none	default
-tank/snaptest	filesystem_count	none	default
-tank/snaptest	snapshot_count	none	default
-tank/snaptest	snapdev	hidden	default
-tank/snaptest	acltype	off	default
-tank/snaptest	context	none	default
-tank/snaptest	fscontext	none	default
-tank/snaptest	defcontext	none	default
-tank/snaptest	rootcontext	none	default
-tank/snaptest	relatime	on	default
-tank/snaptest	redundant_metadata	all	default
-tank/snaptest	overlay	on	default
-tank/snaptest	encryption	off	default
-tank/snaptest	keylocation	none	default
-tank/snaptest	keyformat	none	default
-tank/snaptest	pbkdf2iters	0	default
-tank/snaptest	special_small_blocks	0	default
-tank/snaptest	snapshots_changed	1797054031	-
-tank/snaptest2	type	filesystem	-
-tank/snaptest2	creation	1797054031	-
-tank/snaptest2	used	681752576	-
-tank/snaptest2	available	28526293376	-
-tank/snaptest2	referenced	52516864	-
-tank/snaptest2	compressratio	1.00	-
-tank/snaptest2	mounted	yes	-
-tank/snaptest2	quota	0	default
-tank/snaptest2	reservation	0	default
-tank/snaptest2	recordsize	131072	default
-tank/snaptest2	mountpoint	/tank/snaptest2	default
-tank/snaptest2	sharenfs	off	default
-tank/snaptest2	checksum	on	default
-tank/snaptest2	compression	lz4	inherited from tank
-tank/snaptest2	atime	off	inherited from tank
-tank/snaptest2	devices	on	default
-tank/snaptest2	exec	on	default
-tank/snaptest2	setuid	on	default
-tank/snaptest2	readonly	off	default
-tank/snaptest2	zoned	off	default
-tank/snaptest2	snapdir	hidden	default
-tank/snaptest2	aclmode	discard	default
-tank/snaptest2	aclinherit	restricted	default
-tank/snaptest2	createtxg	34	-
-tank/snaptest2	canmount	on	default
-tank/snaptest2	xattr	sa	inherited from tank
-tank/snaptest2	copies	1	default
-tank/snaptest2	version	5	-
-tank/snaptest2	utf8only	off	-
-tank/snaptest2	normalization	none	-
-tank/snaptest2	casesensitivity	sensitive	-
-tank/snaptest2	vscan	off	default
-tank/snaptest2	nbmand	off	default
-tank/snaptest2	sharesmb	off	default
-tank/snaptest2	refquota	0	default
-tank/snaptest2	refreservation	0	default
-tank/snaptest2	guid	12676429801562176734	-
-tank/snaptest2	primarycache	all	default
-tank/snaptest2	secondarycache	all	default
-tank/snaptest2	usedbysnapshots	629235712	-
-tank/snaptest2	usedbydataset	52516864	-
-tank/snaptest2	usedbychildren	0	-
-tank/snaptest2	usedbyrefreservation	0	-
-tank/snaptest2	logbias	latency	default
-tank/snaptest2	objsetid	281	-
-tank/snaptest2	dedup	off	default
-tank/snaptest2	mlslabel	none	default
-tank/snaptest2	sync	standard	default
-tank/snaptest2	dnodesize	legacy	default
-tank/snaptest2	refcompressratio	1.00	-
-tank/snaptest2	written	0	-
-tank/snaptest2	logicalused	681990144	-
-tank/snaptest2	logicalreferenced	52492288	-
+tank/snaptest	filesystem_limit	default	none
+tank/snaptest	snapshot_limit	default	none
+tank/snaptest	filesystem_count	default	none
+tank/snaptest	snapshot_count	default	none
+tank/snaptest	snapdev	default	hidden
+tank/snaptest	acltype	default	off
+tank/snaptest	context	default	none
+tank/snaptest	fscontext	default	none
+tank/snaptest	defcontext	default	none
+tank/snaptest	rootcontext	default	none
+tank/snaptest	relatime	default	on
+tank/snaptest	redundant_metadata	default	all
+tank/snaptest	overlay	default	on
+tank/snaptest	encryption	default	off
+tank/snaptest	keylocation	default	none
+tank/snaptest	keyformat	default	none
+tank/snaptest	pbkdf2iters	default	0
+tank/snaptest	special_small_blocks	default	0
+tank/snaptest	snapshots_changed	-	1797054031
+tank/snaptest2	type	-	filesystem
+tank/snaptest2	creation	-	1797054031
+tank/snaptest2	used	-	681752576
+tank/snaptest2	available	-	28158667136
+tank/snaptest2	referenced	-	52516864
+tank/snaptest2	compressratio	-	1.00
+tank/snaptest2	mounted	-	yes
+tank/snaptest2	quota	default	0
+tank/snaptest2	reservation	default	0
+tank/snaptest2	recordsize	default	131072
+tank/snaptest2	mountpoint	default	/tank/snaptest2
+tank/snaptest2	sharenfs	default	off
+tank/snaptest2	checksum	default	on
+tank/snaptest2	compression	inherited from tank	lz4
+tank/snaptest2	atime	inherited from tank	off
+tank/snaptest2	devices	default	on
+tank/snaptest2	exec	default	on
+tank/snaptest2	setuid	default	on
+tank/snaptest2	readonly	default	off
+tank/snaptest2	zoned	default	off
+tank/snaptest2	snapdir	default	hidden
+tank/snaptest2	aclmode	default	discard
+tank/snaptest2	aclinherit	default	restricted
+tank/snaptest2	createtxg	-	34
+tank/snaptest2	canmount	default	on
+tank/snaptest2	xattr	inherited from tank	sa
+tank/snaptest2	copies	default	1
+tank/snaptest2	version	-	5
+tank/snaptest2	utf8only	-	off
+tank/snaptest2	normalization	-	none
+tank/snaptest2	casesensitivity	-	sensitive
+tank/snaptest2	vscan	default	off
+tank/snaptest2	nbmand	default	off
+tank/snaptest2	sharesmb	default	off
+tank/snaptest2	refquota	default	0
+tank/snaptest2	refreservation	default	0
+tank/snaptest2	guid	-	12676429801562176734
+tank/snaptest2	primarycache	default	all
+tank/snaptest2	secondarycache	default	all
+tank/snaptest2	usedbysnapshots	-	629235712
+tank/snaptest2	usedbydataset	-	52516864
+tank/snaptest2	usedbychildren	-	0
+tank/snaptest2	usedbyrefreservation	-	0
+tank/snaptest2	logbias	default	latency
+tank/snaptest2	objsetid	-	281
+tank/snaptest2	dedup	default	off
+tank/snaptest2	mlslabel	default	none
+tank/snaptest2	sync	default	standard
+tank/snaptest2	dnodesize	default	legacy
+tank/snaptest2	refcompressratio	-	1.00
+tank/snaptest2	written	-	0
+tank/snaptest2	logicalused	-	681990144
+tank/snaptest2	logicalreferenced	-	52492288
 tank/snaptest2	volmode	default	default
-tank/snaptest2	filesystem_limit	none	default
-tank/snaptest2	snapshot_limit	none	default
-tank/snaptest2	filesystem_count	none	default
-tank/snaptest2	snapshot_count	none	default
-tank/snaptest2	snapdev	hidden	default
-tank/snaptest2	acltype	off	default
-tank/snaptest2	context	none	default
-tank/snaptest2	fscontext	none	default
-tank/snaptest2	defcontext	none	default
-tank/snaptest2	rootcontext	none	default
-tank/snaptest2	relatime	on	default
-tank/snaptest2	redundant_metadata	all	default
-tank/snaptest2	overlay	on	default
-tank/snaptest2	encryption	off	default
-tank/snaptest2	keylocation	none	default
-tank/snaptest2	keyformat	none	default
-tank/snaptest2	pbkdf2iters	0	default
-tank/snaptest2	special_small_blocks	0	default
-tank/snaptest2	snapshots_changed	1797054039	-
-tank/vol-thick	type	volume	-
-tank/vol-thick	creation	1797054285	-
-tank/vol-thick	used	1092616192	-
-tank/vol-thick	available	29618852224	-
-tank/vol-thick	referenced	57344	-
-tank/vol-thick	compressratio	1.00	-
-tank/vol-thick	reservation	0	default
-tank/vol-thick	volsize	1073741824	local
-tank/vol-thick	volblocksize	16384	default
-tank/vol-thick	checksum	on	default
-tank/vol-thick	compression	lz4	inherited from tank
-tank/vol-thick	readonly	off	default
-tank/vol-thick	createtxg	591	-
-tank/vol-thick	copies	1	default
-tank/vol-thick	refreservation	1092616192	local
-tank/vol-thick	guid	9291037388864142752	-
-tank/vol-thick	primarycache	all	default
-tank/vol-thick	secondarycache	all	default
-tank/vol-thick	usedbysnapshots	0	-
-tank/vol-thick	usedbydataset	57344	-
-tank/vol-thick	usedbychildren	0	-
-tank/vol-thick	usedbyrefreservation	1092558848	-
-tank/vol-thick	logbias	latency	default
-tank/vol-thick	objsetid	1149	-
-tank/vol-thick	dedup	off	default
-tank/vol-thick	mlslabel	none	default
-tank/vol-thick	sync	standard	default
-tank/vol-thick	refcompressratio	1.00	-
-tank/vol-thick	written	57344	-
-tank/vol-thick	logicalused	28672	-
-tank/vol-thick	logicalreferenced	28672	-
+tank/snaptest2	filesystem_limit	default	none
+tank/snaptest2	snapshot_limit	default	none
+tank/snaptest2	filesystem_count	default	none
+tank/snaptest2	snapshot_count	default	none
+tank/snaptest2	snapdev	default	hidden
+tank/snaptest2	acltype	default	off
+tank/snaptest2	context	default	none
+tank/snaptest2	fscontext	default	none
+tank/snaptest2	defcontext	default	none
+tank/snaptest2	rootcontext	default	none
+tank/snaptest2	relatime	default	on
+tank/snaptest2	redundant_metadata	default	all
+tank/snaptest2	overlay	default	on
+tank/snaptest2	encryption	default	off
+tank/snaptest2	keylocation	default	none
+tank/snaptest2	keyformat	default	none
+tank/snaptest2	pbkdf2iters	default	0
+tank/snaptest2	special_small_blocks	default	0
+tank/snaptest2	snapshots_changed	-	1797054039
+tank/vol-thick	type	-	volume
+tank/vol-thick	creation	-	1797054285
+tank/vol-thick	used	-	1092616192
+tank/vol-thick	available	-	29251225984
+tank/vol-thick	referenced	-	57344
+tank/vol-thick	compressratio	-	1.00
+tank/vol-thick	reservation	default	0
+tank/vol-thick	volsize	local	1073741824
+tank/vol-thick	volblocksize	default	16384
+tank/vol-thick	checksum	default	on
+tank/vol-thick	compression	inherited from tank	lz4
+tank/vol-thick	readonly	default	off
+tank/vol-thick	createtxg	-	591
+tank/vol-thick	copies	default	1
+tank/vol-thick	refreservation	local	1092616192
+tank/vol-thick	guid	-	9291037388864142752
+tank/vol-thick	primarycache	default	all
+tank/vol-thick	secondarycache	default	all
+tank/vol-thick	usedbysnapshots	-	0
+tank/vol-thick	usedbydataset	-	57344
+tank/vol-thick	usedbychildren	-	0
+tank/vol-thick	usedbyrefreservation	-	1092558848
+tank/vol-thick	logbias	default	latency
+tank/vol-thick	objsetid	-	1149
+tank/vol-thick	dedup	default	off
+tank/vol-thick	mlslabel	default	none
+tank/vol-thick	sync	default	standard
+tank/vol-thick	refcompressratio	-	1.00
+tank/vol-thick	written	-	57344
+tank/vol-thick	logicalused	-	28672
+tank/vol-thick	logicalreferenced	-	28672
 tank/vol-thick	volmode	default	default
-tank/vol-thick	snapshot_limit	none	default
-tank/vol-thick	snapshot_count	none	default
-tank/vol-thick	snapdev	hidden	default
-tank/vol-thick	context	none	default
-tank/vol-thick	fscontext	none	default
-tank/vol-thick	defcontext	none	default
-tank/vol-thick	rootcontext	none	default
-tank/vol-thick	redundant_metadata	all	default
-tank/vol-thick	encryption	off	default
-tank/vol-thick	keylocation	none	default
-tank/vol-thick	keyformat	none	default
-tank/vol-thick	pbkdf2iters	0	default
-tank/vol-thin	type	volume	-
-tank/vol-thin	creation	1797054285	-
-tank/vol-thin	used	526766080	-
-tank/vol-thin	available	28526293376	-
-tank/vol-thin	referenced	316018688	-
-tank/vol-thin	compressratio	1.00	-
-tank/vol-thin	reservation	0	default
-tank/vol-thin	volsize	4294967296	local
-tank/vol-thin	volblocksize	16384	default
-tank/vol-thin	checksum	on	default
-tank/vol-thin	compression	lz4	inherited from tank
-tank/vol-thin	readonly	off	default
-tank/vol-thin	createtxg	590	-
-tank/vol-thin	copies	1	default
-tank/vol-thin	refreservation	0	default
-tank/vol-thin	guid	4627404194259121114	-
-tank/vol-thin	primarycache	all	default
-tank/vol-thin	secondarycache	all	default
-tank/vol-thin	usedbysnapshots	210747392	-
-tank/vol-thin	usedbydataset	316018688	-
-tank/vol-thin	usedbychildren	0	-
-tank/vol-thin	usedbyrefreservation	0	-
-tank/vol-thin	logbias	latency	default
-tank/vol-thin	objsetid	729	-
-tank/vol-thin	dedup	off	default
-tank/vol-thin	mlslabel	none	default
-tank/vol-thin	sync	standard	default
-tank/vol-thin	refcompressratio	1.00	-
-tank/vol-thin	written	0	-
-tank/vol-thin	logicalused	525783040	-
-tank/vol-thin	logicalreferenced	315449344	-
+tank/vol-thick	snapshot_limit	default	none
+tank/vol-thick	snapshot_count	default	none
+tank/vol-thick	snapdev	default	hidden
+tank/vol-thick	context	default	none
+tank/vol-thick	fscontext	default	none
+tank/vol-thick	defcontext	default	none
+tank/vol-thick	rootcontext	default	none
+tank/vol-thick	redundant_metadata	default	all
+tank/vol-thick	encryption	default	off
+tank/vol-thick	keylocation	default	none
+tank/vol-thick	keyformat	default	none
+tank/vol-thick	pbkdf2iters	default	0
+tank/vol-thin	type	-	volume
+tank/vol-thin	creation	-	1797054285
+tank/vol-thin	used	-	526766080
+tank/vol-thin	available	-	28158667136
+tank/vol-thin	referenced	-	316018688
+tank/vol-thin	compressratio	-	1.00
+tank/vol-thin	reservation	default	0
+tank/vol-thin	volsize	local	4294967296
+tank/vol-thin	volblocksize	default	16384
+tank/vol-thin	checksum	default	on
+tank/vol-thin	compression	inherited from tank	lz4
+tank/vol-thin	readonly	default	off
+tank/vol-thin	createtxg	-	590
+tank/vol-thin	copies	default	1
+tank/vol-thin	refreservation	default	0
+tank/vol-thin	guid	-	4627404194259121114
+tank/vol-thin	primarycache	default	all
+tank/vol-thin	secondarycache	default	all
+tank/vol-thin	usedbysnapshots	-	210747392
+tank/vol-thin	usedbydataset	-	316018688
+tank/vol-thin	usedbychildren	-	0
+tank/vol-thin	usedbyrefreservation	-	0
+tank/vol-thin	logbias	default	latency
+tank/vol-thin	objsetid	-	729
+tank/vol-thin	dedup	default	off
+tank/vol-thin	mlslabel	default	none
+tank/vol-thin	sync	default	standard
+tank/vol-thin	refcompressratio	-	1.00
+tank/vol-thin	written	-	0
+tank/vol-thin	logicalused	-	525783040
+tank/vol-thin	logicalreferenced	-	315449344
 tank/vol-thin	volmode	default	default
-tank/vol-thin	snapshot_limit	none	default
-tank/vol-thin	snapshot_count	none	default
-tank/vol-thin	snapdev	hidden	default
-tank/vol-thin	context	none	default
-tank/vol-thin	fscontext	none	default
-tank/vol-thin	defcontext	none	default
-tank/vol-thin	rootcontext	none	default
-tank/vol-thin	redundant_metadata	all	default
-tank/vol-thin	encryption	off	default
-tank/vol-thin	keylocation	none	default
-tank/vol-thin	keyformat	none	default
-tank/vol-thin	pbkdf2iters	0	default
-tank/vol-thin	snapshots_changed	1797054291	-
+tank/vol-thin	snapshot_limit	default	none
+tank/vol-thin	snapshot_count	default	none
+tank/vol-thin	snapdev	default	hidden
+tank/vol-thin	context	default	none
+tank/vol-thin	fscontext	default	none
+tank/vol-thin	defcontext	default	none
+tank/vol-thin	rootcontext	default	none
+tank/vol-thin	redundant_metadata	default	all
+tank/vol-thin	encryption	default	off
+tank/vol-thin	keylocation	default	none
+tank/vol-thin	keyformat	default	none
+tank/vol-thin	pbkdf2iters	default	0
+tank/vol-thin	snapshots_changed	-	1797054291

@@ -2,54 +2,21 @@
   {
     "argv": [
       "zfs",
-      "version"
+      "list",
+      "-H",
+      "-o",
+      "name",
+      "-t",
+      "filesystem,volume",
+      "-d",
+      "0",
+      "tank/churn"
     ],
-    "timestamp": "2026-12-12T05:46:52.953184114Z",
-    "duration_ns": 6835851,
+    "timestamp": "2026-12-12T07:15:47.046874947Z",
+    "duration_ns": 21037525,
     "exit": 0,
     "stdout": "0000.stdout",
     "stderr": "0000.stderr"
-  },
-  {
-    "argv": [
-      "zpool",
-      "list",
-      "-Hp",
-      "-o",
-      "name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"
-    ],
-    "timestamp": "2026-12-12T05:46:52.961891607Z",
-    "duration_ns": 24854752,
-    "exit": 0,
-    "stdout": "0001.stdout",
-    "stderr": "0001.stderr"
-  },
-  {
-    "argv": [
-      "zpool",
-      "list",
-      "-vp"
-    ],
-    "timestamp": "2026-12-12T05:46:52.987774149Z",
-    "duration_ns": 23971651,
-    "exit": 0,
-    "stdout": "0002.stdout",
-    "stderr": "0002.stderr"
-  },
-  {
-    "argv": [
-      "zpool",
-      "get",
-      "-Hp",
-      "-o",
-      "name,property,value,source",
-      "all"
-    ],
-    "timestamp": "2026-12-12T05:46:53.012712616Z",
-    "duration_ns": 24211437,
-    "exit": 0,
-    "stdout": "0003.stdout",
-    "stderr": "0003.stderr"
   },
   {
     "argv": [
@@ -57,13 +24,14 @@
       "get",
       "-Hp",
       "-o",
-      "name,property,value,source",
+      "name,property,source,value",
       "-t",
       "filesystem,volume",
-      "all"
+      "all",
+      "tank/churn"
     ],
-    "timestamp": "2026-12-12T05:46:53.038063685Z",
-    "duration_ns": 66246540,
+    "timestamp": "2026-12-12T07:15:47.069481325Z",
+    "duration_ns": 21967579,
     "exit": 0,
     "stdout": "0004.stdout",
     "stderr": "0004.stderr"
@@ -75,43 +43,19 @@
       "-Hp",
       "-t",
       "snapshot",
+      "-d",
+      "1",
       "-s",
       "createtxg",
       "-o",
-      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
+      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy",
+      "tank/churn"
     ],
-    "timestamp": "2026-12-12T05:46:53.105623386Z",
-    "duration_ns": 194651176,
+    "timestamp": "2026-12-12T07:15:47.09275193Z",
+    "duration_ns": 137888240,
     "exit": 0,
     "stdout": "0005.stdout",
     "stderr": "0005.stderr"
-  },
-  {
-    "argv": [
-      "zfs",
-      "list",
-      "-Hp",
-      "-t",
-      "bookmark",
-      "-o",
-      "name,guid,createtxg,creation"
-    ],
-    "timestamp": "2026-12-12T05:46:53.301867256Z",
-    "duration_ns": 46860211,
-    "exit": 0,
-    "stdout": "0006.stdout",
-    "stderr": "0006.stderr"
-  },
-  {
-    "argv": [
-      "cat",
-      "/proc/spl/kstat/zfs/arcstats"
-    ],
-    "timestamp": "2026-12-12T05:46:53.34977327Z",
-    "duration_ns": 1653782,
-    "exit": 0,
-    "stdout": "0007.stdout",
-    "stderr": "0007.stderr"
   },
   {
     "argv": [
@@ -120,8 +64,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-001"
     ],
-    "timestamp": "2026-12-12T05:46:53.352543921Z",
-    "duration_ns": 237951489,
+    "timestamp": "2026-12-12T07:15:47.231853978Z",
+    "duration_ns": 234267147,
     "exit": 0,
     "stdout": "0008.stdout",
     "stderr": "0008.stderr"
@@ -133,8 +77,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-002"
     ],
-    "timestamp": "2026-12-12T05:46:53.591539632Z",
-    "duration_ns": 249493706,
+    "timestamp": "2026-12-12T07:15:47.467088762Z",
+    "duration_ns": 254563676,
     "exit": 0,
     "stdout": "0009.stdout",
     "stderr": "0009.stderr"
@@ -146,8 +90,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-003"
     ],
-    "timestamp": "2026-12-12T05:46:53.842151085Z",
-    "duration_ns": 246127183,
+    "timestamp": "2026-12-12T07:15:47.722925375Z",
+    "duration_ns": 245652984,
     "exit": 0,
     "stdout": "0010.stdout",
     "stderr": "0010.stderr"
@@ -159,8 +103,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-004"
     ],
-    "timestamp": "2026-12-12T05:46:54.089372721Z",
-    "duration_ns": 247497975,
+    "timestamp": "2026-12-12T07:15:47.969745057Z",
+    "duration_ns": 243987825,
     "exit": 0,
     "stdout": "0011.stdout",
     "stderr": "0011.stderr"
@@ -172,8 +116,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-005"
     ],
-    "timestamp": "2026-12-12T05:46:54.337645313Z",
-    "duration_ns": 253161685,
+    "timestamp": "2026-12-12T07:15:48.214832745Z",
+    "duration_ns": 248204124,
     "exit": 0,
     "stdout": "0012.stdout",
     "stderr": "0012.stderr"
@@ -185,8 +129,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-006"
     ],
-    "timestamp": "2026-12-12T05:46:54.59146233Z",
-    "duration_ns": 257961524,
+    "timestamp": "2026-12-12T07:15:48.46413342Z",
+    "duration_ns": 245306377,
     "exit": 0,
     "stdout": "0013.stdout",
     "stderr": "0013.stderr"
@@ -198,8 +142,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-007"
     ],
-    "timestamp": "2026-12-12T05:46:54.85004201Z",
-    "duration_ns": 253696585,
+    "timestamp": "2026-12-12T07:15:48.710071975Z",
+    "duration_ns": 244377237,
     "exit": 0,
     "stdout": "0014.stdout",
     "stderr": "0014.stderr"
@@ -211,8 +155,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-008"
     ],
-    "timestamp": "2026-12-12T05:46:55.104314421Z",
-    "duration_ns": 241596788,
+    "timestamp": "2026-12-12T07:15:48.955206547Z",
+    "duration_ns": 239222140,
     "exit": 0,
     "stdout": "0015.stdout",
     "stderr": "0015.stderr"
@@ -224,8 +168,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-009"
     ],
-    "timestamp": "2026-12-12T05:46:55.346540052Z",
-    "duration_ns": 256223483,
+    "timestamp": "2026-12-12T07:15:49.195512617Z",
+    "duration_ns": 240744604,
     "exit": 0,
     "stdout": "0016.stdout",
     "stderr": "0016.stderr"
@@ -237,8 +181,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-010"
     ],
-    "timestamp": "2026-12-12T05:46:55.603371998Z",
-    "duration_ns": 248436362,
+    "timestamp": "2026-12-12T07:15:49.437425842Z",
+    "duration_ns": 242242606,
     "exit": 0,
     "stdout": "0017.stdout",
     "stderr": "0017.stderr"
@@ -250,8 +194,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-011"
     ],
-    "timestamp": "2026-12-12T05:46:55.853042776Z",
-    "duration_ns": 237797853,
+    "timestamp": "2026-12-12T07:15:49.680779868Z",
+    "duration_ns": 239965725,
     "exit": 0,
     "stdout": "0018.stdout",
     "stderr": "0018.stderr"
@@ -263,8 +207,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-012"
     ],
-    "timestamp": "2026-12-12T05:46:56.09146876Z",
-    "duration_ns": 235311554,
+    "timestamp": "2026-12-12T07:15:49.921549434Z",
+    "duration_ns": 241245778,
     "exit": 0,
     "stdout": "0019.stdout",
     "stderr": "0019.stderr"
@@ -276,8 +220,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-013"
     ],
-    "timestamp": "2026-12-12T05:46:56.327392475Z",
-    "duration_ns": 236939975,
+    "timestamp": "2026-12-12T07:15:50.163405928Z",
+    "duration_ns": 243820282,
     "exit": 0,
     "stdout": "0020.stdout",
     "stderr": "0020.stderr"
@@ -289,8 +233,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-014"
     ],
-    "timestamp": "2026-12-12T05:46:56.564994472Z",
-    "duration_ns": 245441078,
+    "timestamp": "2026-12-12T07:15:50.407901318Z",
+    "duration_ns": 243948478,
     "exit": 0,
     "stdout": "0021.stdout",
     "stderr": "0021.stderr"
@@ -302,8 +246,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-015"
     ],
-    "timestamp": "2026-12-12T05:46:56.811631692Z",
-    "duration_ns": 257299699,
+    "timestamp": "2026-12-12T07:15:50.652520517Z",
+    "duration_ns": 238108890,
     "exit": 0,
     "stdout": "0022.stdout",
     "stderr": "0022.stderr"
@@ -315,8 +259,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-016"
     ],
-    "timestamp": "2026-12-12T05:46:57.070263231Z",
-    "duration_ns": 241340661,
+    "timestamp": "2026-12-12T07:15:50.891890905Z",
+    "duration_ns": 260589337,
     "exit": 0,
     "stdout": "0023.stdout",
     "stderr": "0023.stderr"
@@ -328,8 +272,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-017"
     ],
-    "timestamp": "2026-12-12T05:46:57.312986815Z",
-    "duration_ns": 239749276,
+    "timestamp": "2026-12-12T07:15:51.153192398Z",
+    "duration_ns": 240851401,
     "exit": 0,
     "stdout": "0024.stdout",
     "stderr": "0024.stderr"
@@ -341,8 +285,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-018"
     ],
-    "timestamp": "2026-12-12T05:46:57.553418108Z",
-    "duration_ns": 242867851,
+    "timestamp": "2026-12-12T07:15:51.394823585Z",
+    "duration_ns": 236486268,
     "exit": 0,
     "stdout": "0025.stdout",
     "stderr": "0025.stderr"
@@ -354,8 +298,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-019"
     ],
-    "timestamp": "2026-12-12T05:46:57.796976599Z",
-    "duration_ns": 245085133,
+    "timestamp": "2026-12-12T07:15:51.631994029Z",
+    "duration_ns": 247380595,
     "exit": 0,
     "stdout": "0026.stdout",
     "stderr": "0026.stderr"
@@ -367,8 +311,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-020"
     ],
-    "timestamp": "2026-12-12T05:46:58.042730834Z",
-    "duration_ns": 241287461,
+    "timestamp": "2026-12-12T07:15:51.880059978Z",
+    "duration_ns": 226534709,
     "exit": 0,
     "stdout": "0027.stdout",
     "stderr": "0027.stderr"
@@ -380,8 +324,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-021"
     ],
-    "timestamp": "2026-12-12T05:46:58.285440577Z",
-    "duration_ns": 256189293,
+    "timestamp": "2026-12-12T07:15:52.107874655Z",
+    "duration_ns": 233338175,
     "exit": 0,
     "stdout": "0028.stdout",
     "stderr": "0028.stderr"
@@ -393,8 +337,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-022"
     ],
-    "timestamp": "2026-12-12T05:46:58.542373816Z",
-    "duration_ns": 251844167,
+    "timestamp": "2026-12-12T07:15:52.342034232Z",
+    "duration_ns": 236658265,
     "exit": 0,
     "stdout": "0029.stdout",
     "stderr": "0029.stderr"
@@ -406,8 +350,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-023"
     ],
-    "timestamp": "2026-12-12T05:46:58.794998578Z",
-    "duration_ns": 245348951,
+    "timestamp": "2026-12-12T07:15:52.579336142Z",
+    "duration_ns": 234590375,
     "exit": 0,
     "stdout": "0030.stdout",
     "stderr": "0030.stderr"
@@ -419,8 +363,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-024"
     ],
-    "timestamp": "2026-12-12T05:46:59.041149415Z",
-    "duration_ns": 239167484,
+    "timestamp": "2026-12-12T07:15:52.814636041Z",
+    "duration_ns": 243996341,
     "exit": 0,
     "stdout": "0031.stdout",
     "stderr": "0031.stderr"
@@ -432,8 +376,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-025"
     ],
-    "timestamp": "2026-12-12T05:46:59.281166266Z",
-    "duration_ns": 244866986,
+    "timestamp": "2026-12-12T07:15:53.059541729Z",
+    "duration_ns": 236550093,
     "exit": 0,
     "stdout": "0032.stdout",
     "stderr": "0032.stderr"
@@ -445,8 +389,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-026"
     ],
-    "timestamp": "2026-12-12T05:46:59.526879491Z",
-    "duration_ns": 252946047,
+    "timestamp": "2026-12-12T07:15:53.296884127Z",
+    "duration_ns": 232311144,
     "exit": 0,
     "stdout": "0033.stdout",
     "stderr": "0033.stderr"
@@ -458,8 +402,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-027"
     ],
-    "timestamp": "2026-12-12T05:46:59.781402714Z",
-    "duration_ns": 245657050,
+    "timestamp": "2026-12-12T07:15:53.529839912Z",
+    "duration_ns": 236486551,
     "exit": 0,
     "stdout": "0034.stdout",
     "stderr": "0034.stderr"
@@ -471,8 +415,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-028"
     ],
-    "timestamp": "2026-12-12T05:47:00.028565358Z",
-    "duration_ns": 255190911,
+    "timestamp": "2026-12-12T07:15:53.767033099Z",
+    "duration_ns": 242318827,
     "exit": 0,
     "stdout": "0035.stdout",
     "stderr": "0035.stderr"
@@ -484,8 +428,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-029"
     ],
-    "timestamp": "2026-12-12T05:47:00.285223184Z",
-    "duration_ns": 258652439,
+    "timestamp": "2026-12-12T07:15:54.010096195Z",
+    "duration_ns": 253206730,
     "exit": 0,
     "stdout": "0036.stdout",
     "stderr": "0036.stderr"
@@ -497,8 +441,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-030"
     ],
-    "timestamp": "2026-12-12T05:47:00.546245027Z",
-    "duration_ns": 252771871,
+    "timestamp": "2026-12-12T07:15:54.264108598Z",
+    "duration_ns": 233143593,
     "exit": 0,
     "stdout": "0037.stdout",
     "stderr": "0037.stderr"
@@ -510,8 +454,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-031"
     ],
-    "timestamp": "2026-12-12T05:47:00.800622565Z",
-    "duration_ns": 254117721,
+    "timestamp": "2026-12-12T07:15:54.497976524Z",
+    "duration_ns": 248883681,
     "exit": 0,
     "stdout": "0038.stdout",
     "stderr": "0038.stderr"
@@ -523,8 +467,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-032"
     ],
-    "timestamp": "2026-12-12T05:47:01.056270485Z",
-    "duration_ns": 257912513,
+    "timestamp": "2026-12-12T07:15:54.74813141Z",
+    "duration_ns": 244598735,
     "exit": 0,
     "stdout": "0039.stdout",
     "stderr": "0039.stderr"
@@ -536,8 +480,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-033"
     ],
-    "timestamp": "2026-12-12T05:47:01.316005146Z",
-    "duration_ns": 240589756,
+    "timestamp": "2026-12-12T07:15:54.994078839Z",
+    "duration_ns": 237280256,
     "exit": 0,
     "stdout": "0040.stdout",
     "stderr": "0040.stderr"
@@ -549,8 +493,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-034"
     ],
-    "timestamp": "2026-12-12T05:47:01.558065568Z",
-    "duration_ns": 239615220,
+    "timestamp": "2026-12-12T07:15:55.232460137Z",
+    "duration_ns": 232618489,
     "exit": 0,
     "stdout": "0041.stdout",
     "stderr": "0041.stderr"
@@ -562,8 +506,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-035"
     ],
-    "timestamp": "2026-12-12T05:47:01.799276792Z",
-    "duration_ns": 254986159,
+    "timestamp": "2026-12-12T07:15:55.465931591Z",
+    "duration_ns": 246126353,
     "exit": 0,
     "stdout": "0042.stdout",
     "stderr": "0042.stderr"
@@ -575,8 +519,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-036"
     ],
-    "timestamp": "2026-12-12T05:47:02.05513767Z",
-    "duration_ns": 253829897,
+    "timestamp": "2026-12-12T07:15:55.712826978Z",
+    "duration_ns": 244456825,
     "exit": 0,
     "stdout": "0043.stdout",
     "stderr": "0043.stderr"
@@ -588,8 +532,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-037"
     ],
-    "timestamp": "2026-12-12T05:47:02.310568995Z",
-    "duration_ns": 266238566,
+    "timestamp": "2026-12-12T07:15:55.957992214Z",
+    "duration_ns": 246901175,
     "exit": 0,
     "stdout": "0044.stdout",
     "stderr": "0044.stderr"
@@ -601,8 +545,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-038"
     ],
-    "timestamp": "2026-12-12T05:47:02.578013174Z",
-    "duration_ns": 261872849,
+    "timestamp": "2026-12-12T07:15:56.20649932Z",
+    "duration_ns": 230809571,
     "exit": 0,
     "stdout": "0045.stdout",
     "stderr": "0045.stderr"
@@ -614,8 +558,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-039"
     ],
-    "timestamp": "2026-12-12T05:47:02.841482382Z",
-    "duration_ns": 250357406,
+    "timestamp": "2026-12-12T07:15:56.438912651Z",
+    "duration_ns": 244783509,
     "exit": 0,
     "stdout": "0046.stdout",
     "stderr": "0046.stderr"
@@ -627,8 +571,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-040"
     ],
-    "timestamp": "2026-12-12T05:47:03.093443607Z",
-    "duration_ns": 249860577,
+    "timestamp": "2026-12-12T07:15:56.684516621Z",
+    "duration_ns": 247281673,
     "exit": 0,
     "stdout": "0047.stdout",
     "stderr": "0047.stderr"
@@ -640,8 +584,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-041"
     ],
-    "timestamp": "2026-12-12T05:47:03.344844466Z",
-    "duration_ns": 254620672,
+    "timestamp": "2026-12-12T07:15:56.932884883Z",
+    "duration_ns": 234597045,
     "exit": 0,
     "stdout": "0048.stdout",
     "stderr": "0048.stderr"
@@ -653,8 +597,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-042"
     ],
-    "timestamp": "2026-12-12T05:47:03.600281564Z",
-    "duration_ns": 252368562,
+    "timestamp": "2026-12-12T07:15:57.168270782Z",
+    "duration_ns": 249408514,
     "exit": 0,
     "stdout": "0049.stdout",
     "stderr": "0049.stderr"
@@ -666,8 +610,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-043"
     ],
-    "timestamp": "2026-12-12T05:47:03.853719116Z",
-    "duration_ns": 259880099,
+    "timestamp": "2026-12-12T07:15:57.419993256Z",
+    "duration_ns": 229575957,
     "exit": 0,
     "stdout": "0050.stdout",
     "stderr": "0050.stderr"
@@ -679,8 +623,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-044"
     ],
-    "timestamp": "2026-12-12T05:47:04.114597408Z",
-    "duration_ns": 243076718,
+    "timestamp": "2026-12-12T07:15:57.651343166Z",
+    "duration_ns": 242468887,
     "exit": 0,
     "stdout": "0051.stdout",
     "stderr": "0051.stderr"
@@ -692,8 +636,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-045"
     ],
-    "timestamp": "2026-12-12T05:47:04.358535758Z",
-    "duration_ns": 251226458,
+    "timestamp": "2026-12-12T07:15:57.895632928Z",
+    "duration_ns": 242222921,
     "exit": 0,
     "stdout": "0052.stdout",
     "stderr": "0052.stderr"
@@ -705,8 +649,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-046"
     ],
-    "timestamp": "2026-12-12T05:47:04.610591724Z",
-    "duration_ns": 264839004,
+    "timestamp": "2026-12-12T07:15:58.139538045Z",
+    "duration_ns": 245809624,
     "exit": 0,
     "stdout": "0053.stdout",
     "stderr": "0053.stderr"
@@ -718,8 +662,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-047"
     ],
-    "timestamp": "2026-12-12T05:47:04.877062278Z",
-    "duration_ns": 260700968,
+    "timestamp": "2026-12-12T07:15:58.386170567Z",
+    "duration_ns": 245453722,
     "exit": 0,
     "stdout": "0054.stdout",
     "stderr": "0054.stderr"
@@ -731,8 +675,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-048"
     ],
-    "timestamp": "2026-12-12T05:47:05.13945317Z",
-    "duration_ns": 249883561,
+    "timestamp": "2026-12-12T07:15:58.633226878Z",
+    "duration_ns": 267100147,
     "exit": 0,
     "stdout": "0055.stdout",
     "stderr": "0055.stderr"
@@ -744,8 +688,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-049"
     ],
-    "timestamp": "2026-12-12T05:47:05.390355652Z",
-    "duration_ns": 262975211,
+    "timestamp": "2026-12-12T07:15:58.902028161Z",
+    "duration_ns": 264101585,
     "exit": 0,
     "stdout": "0056.stdout",
     "stderr": "0056.stderr"
@@ -757,8 +701,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-050"
     ],
-    "timestamp": "2026-12-12T05:47:05.654251956Z",
-    "duration_ns": 252237165,
+    "timestamp": "2026-12-12T07:15:59.167974972Z",
+    "duration_ns": 257853472,
     "exit": 0,
     "stdout": "0057.stdout",
     "stderr": "0057.stderr"
@@ -770,8 +714,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-051"
     ],
-    "timestamp": "2026-12-12T05:47:05.907376119Z",
-    "duration_ns": 268427087,
+    "timestamp": "2026-12-12T07:15:59.427770511Z",
+    "duration_ns": 247649790,
     "exit": 0,
     "stdout": "0058.stdout",
     "stderr": "0058.stderr"
@@ -783,8 +727,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-052"
     ],
-    "timestamp": "2026-12-12T05:47:06.177683435Z",
-    "duration_ns": 257236489,
+    "timestamp": "2026-12-12T07:15:59.676422255Z",
+    "duration_ns": 318527159,
     "exit": 0,
     "stdout": "0059.stdout",
     "stderr": "0059.stderr"
@@ -796,8 +740,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-053"
     ],
-    "timestamp": "2026-12-12T05:47:06.436773336Z",
-    "duration_ns": 264306835,
+    "timestamp": "2026-12-12T07:15:59.99667335Z",
+    "duration_ns": 252759682,
     "exit": 0,
     "stdout": "0060.stdout",
     "stderr": "0060.stderr"
@@ -809,8 +753,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-054"
     ],
-    "timestamp": "2026-12-12T05:47:06.702830237Z",
-    "duration_ns": 250146112,
+    "timestamp": "2026-12-12T07:16:00.25033393Z",
+    "duration_ns": 239833232,
     "exit": 0,
     "stdout": "0061.stdout",
     "stderr": "0061.stderr"
@@ -822,8 +766,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-055"
     ],
-    "timestamp": "2026-12-12T05:47:06.954751837Z",
-    "duration_ns": 244019427,
+    "timestamp": "2026-12-12T07:16:00.491121067Z",
+    "duration_ns": 244545365,
     "exit": 0,
     "stdout": "0062.stdout",
     "stderr": "0062.stderr"
@@ -835,8 +779,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-056"
     ],
-    "timestamp": "2026-12-12T05:47:07.19967816Z",
-    "duration_ns": 241354734,
+    "timestamp": "2026-12-12T07:16:00.736578415Z",
+    "duration_ns": 252465674,
     "exit": 0,
     "stdout": "0063.stdout",
     "stderr": "0063.stderr"
@@ -848,8 +792,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-057"
     ],
-    "timestamp": "2026-12-12T05:47:07.442817469Z",
-    "duration_ns": 250469056,
+    "timestamp": "2026-12-12T07:16:00.99001246Z",
+    "duration_ns": 249703626,
     "exit": 0,
     "stdout": "0064.stdout",
     "stderr": "0064.stderr"
@@ -861,8 +805,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-058"
     ],
-    "timestamp": "2026-12-12T05:47:07.69416659Z",
-    "duration_ns": 241925768,
+    "timestamp": "2026-12-12T07:16:01.24065258Z",
+    "duration_ns": 256253790,
     "exit": 0,
     "stdout": "0065.stdout",
     "stderr": "0065.stderr"
@@ -874,8 +818,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-059"
     ],
-    "timestamp": "2026-12-12T05:47:07.936977949Z",
-    "duration_ns": 259551929,
+    "timestamp": "2026-12-12T07:16:01.49834477Z",
+    "duration_ns": 244427486,
     "exit": 0,
     "stdout": "0066.stdout",
     "stderr": "0066.stderr"
@@ -887,8 +831,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-060"
     ],
-    "timestamp": "2026-12-12T05:47:08.19754599Z",
-    "duration_ns": 253635752,
+    "timestamp": "2026-12-12T07:16:01.744512601Z",
+    "duration_ns": 248706970,
     "exit": 0,
     "stdout": "0067.stdout",
     "stderr": "0067.stderr"
@@ -900,8 +844,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-061"
     ],
-    "timestamp": "2026-12-12T05:47:08.452211045Z",
-    "duration_ns": 269053621,
+    "timestamp": "2026-12-12T07:16:01.994177196Z",
+    "duration_ns": 253430742,
     "exit": 0,
     "stdout": "0068.stdout",
     "stderr": "0068.stderr"
@@ -913,8 +857,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-062"
     ],
-    "timestamp": "2026-12-12T05:47:08.722341526Z",
-    "duration_ns": 264682416,
+    "timestamp": "2026-12-12T07:16:02.249452466Z",
+    "duration_ns": 247534662,
     "exit": 0,
     "stdout": "0069.stdout",
     "stderr": "0069.stderr"
@@ -926,8 +870,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-063"
     ],
-    "timestamp": "2026-12-12T05:47:08.988191389Z",
-    "duration_ns": 253605611,
+    "timestamp": "2026-12-12T07:16:02.498861629Z",
+    "duration_ns": 246507198,
     "exit": 0,
     "stdout": "0070.stdout",
     "stderr": "0070.stderr"
@@ -939,8 +883,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-064"
     ],
-    "timestamp": "2026-12-12T05:47:09.242691709Z",
-    "duration_ns": 253120819,
+    "timestamp": "2026-12-12T07:16:02.746411046Z",
+    "duration_ns": 248432956,
     "exit": 0,
     "stdout": "0071.stdout",
     "stderr": "0071.stderr"
@@ -952,8 +896,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-065"
     ],
-    "timestamp": "2026-12-12T05:47:09.499748914Z",
-    "duration_ns": 262550656,
+    "timestamp": "2026-12-12T07:16:02.996645418Z",
+    "duration_ns": 249168635,
     "exit": 0,
     "stdout": "0072.stdout",
     "stderr": "0072.stderr"
@@ -965,8 +909,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-066"
     ],
-    "timestamp": "2026-12-12T05:47:09.764220998Z",
-    "duration_ns": 248770987,
+    "timestamp": "2026-12-12T07:16:03.247408637Z",
+    "duration_ns": 239571028,
     "exit": 0,
     "stdout": "0073.stdout",
     "stderr": "0073.stderr"
@@ -978,8 +922,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-067"
     ],
-    "timestamp": "2026-12-12T05:47:10.015064266Z",
-    "duration_ns": 238453341,
+    "timestamp": "2026-12-12T07:16:03.487958761Z",
+    "duration_ns": 256280768,
     "exit": 0,
     "stdout": "0074.stdout",
     "stderr": "0074.stderr"
@@ -991,8 +935,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-068"
     ],
-    "timestamp": "2026-12-12T05:47:10.255216971Z",
-    "duration_ns": 258663985,
+    "timestamp": "2026-12-12T07:16:03.745267721Z",
+    "duration_ns": 250371930,
     "exit": 0,
     "stdout": "0075.stdout",
     "stderr": "0075.stderr"
@@ -1004,8 +948,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-069"
     ],
-    "timestamp": "2026-12-12T05:47:10.514985231Z",
-    "duration_ns": 251093291,
+    "timestamp": "2026-12-12T07:16:03.996504384Z",
+    "duration_ns": 258347474,
     "exit": 0,
     "stdout": "0076.stdout",
     "stderr": "0076.stderr"
@@ -1017,8 +961,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-070"
     ],
-    "timestamp": "2026-12-12T05:47:10.767183281Z",
-    "duration_ns": 250843470,
+    "timestamp": "2026-12-12T07:16:04.255811929Z",
+    "duration_ns": 252470036,
     "exit": 0,
     "stdout": "0077.stdout",
     "stderr": "0077.stderr"
@@ -1030,8 +974,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-071"
     ],
-    "timestamp": "2026-12-12T05:47:11.020159522Z",
-    "duration_ns": 249846035,
+    "timestamp": "2026-12-12T07:16:04.510026358Z",
+    "duration_ns": 250921609,
     "exit": 0,
     "stdout": "0078.stdout",
     "stderr": "0078.stderr"
@@ -1043,8 +987,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-072"
     ],
-    "timestamp": "2026-12-12T05:47:11.272058954Z",
-    "duration_ns": 250927317,
+    "timestamp": "2026-12-12T07:16:04.761967937Z",
+    "duration_ns": 262014971,
     "exit": 0,
     "stdout": "0079.stdout",
     "stderr": "0079.stderr"
@@ -1056,8 +1000,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-073"
     ],
-    "timestamp": "2026-12-12T05:47:11.525084162Z",
-    "duration_ns": 246408241,
+    "timestamp": "2026-12-12T07:16:05.025065179Z",
+    "duration_ns": 258568010,
     "exit": 0,
     "stdout": "0080.stdout",
     "stderr": "0080.stderr"
@@ -1069,8 +1013,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-074"
     ],
-    "timestamp": "2026-12-12T05:47:11.773078755Z",
-    "duration_ns": 245143411,
+    "timestamp": "2026-12-12T07:16:05.284630027Z",
+    "duration_ns": 250804852,
     "exit": 0,
     "stdout": "0081.stdout",
     "stderr": "0081.stderr"
@@ -1082,8 +1026,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-075"
     ],
-    "timestamp": "2026-12-12T05:47:12.020177869Z",
-    "duration_ns": 257318878,
+    "timestamp": "2026-12-12T07:16:05.537772491Z",
+    "duration_ns": 253304601,
     "exit": 0,
     "stdout": "0082.stdout",
     "stderr": "0082.stderr"
@@ -1095,8 +1039,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-076"
     ],
-    "timestamp": "2026-12-12T05:47:12.279400766Z",
-    "duration_ns": 257461867,
+    "timestamp": "2026-12-12T07:16:05.793170917Z",
+    "duration_ns": 245211573,
     "exit": 0,
     "stdout": "0083.stdout",
     "stderr": "0083.stderr"
@@ -1108,8 +1052,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-077"
     ],
-    "timestamp": "2026-12-12T05:47:12.537845779Z",
-    "duration_ns": 250679609,
+    "timestamp": "2026-12-12T07:16:06.041354179Z",
+    "duration_ns": 252004466,
     "exit": 0,
     "stdout": "0084.stdout",
     "stderr": "0084.stderr"
@@ -1121,8 +1065,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-078"
     ],
-    "timestamp": "2026-12-12T05:47:12.789536855Z",
-    "duration_ns": 273606010,
+    "timestamp": "2026-12-12T07:16:06.295500019Z",
+    "duration_ns": 259406316,
     "exit": 0,
     "stdout": "0085.stdout",
     "stderr": "0085.stderr"
@@ -1134,8 +1078,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-079"
     ],
-    "timestamp": "2026-12-12T05:47:13.064205662Z",
-    "duration_ns": 255210915,
+    "timestamp": "2026-12-12T07:16:06.557030232Z",
+    "duration_ns": 275544156,
     "exit": 0,
     "stdout": "0086.stdout",
     "stderr": "0086.stderr"
@@ -1147,8 +1091,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-080"
     ],
-    "timestamp": "2026-12-12T05:47:13.32066711Z",
-    "duration_ns": 243501531,
+    "timestamp": "2026-12-12T07:16:06.834717423Z",
+    "duration_ns": 246546070,
     "exit": 0,
     "stdout": "0087.stdout",
     "stderr": "0087.stderr"
@@ -1160,8 +1104,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-081"
     ],
-    "timestamp": "2026-12-12T05:47:13.565205622Z",
-    "duration_ns": 278928917,
+    "timestamp": "2026-12-12T07:16:07.082708461Z",
+    "duration_ns": 246999003,
     "exit": 0,
     "stdout": "0088.stdout",
     "stderr": "0088.stderr"
@@ -1173,8 +1117,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-082"
     ],
-    "timestamp": "2026-12-12T05:47:13.84628062Z",
-    "duration_ns": 257023662,
+    "timestamp": "2026-12-12T07:16:07.331870675Z",
+    "duration_ns": 239307585,
     "exit": 0,
     "stdout": "0089.stdout",
     "stderr": "0089.stderr"
@@ -1186,8 +1130,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-083"
     ],
-    "timestamp": "2026-12-12T05:47:14.10548851Z",
-    "duration_ns": 236344214,
+    "timestamp": "2026-12-12T07:16:07.572393275Z",
+    "duration_ns": 252511517,
     "exit": 0,
     "stdout": "0090.stdout",
     "stderr": "0090.stderr"
@@ -1199,8 +1143,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-084"
     ],
-    "timestamp": "2026-12-12T05:47:14.342864737Z",
-    "duration_ns": 278443313,
+    "timestamp": "2026-12-12T07:16:07.825930274Z",
+    "duration_ns": 243768805,
     "exit": 0,
     "stdout": "0091.stdout",
     "stderr": "0091.stderr"
@@ -1212,8 +1156,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-085"
     ],
-    "timestamp": "2026-12-12T05:47:14.622409223Z",
-    "duration_ns": 275484790,
+    "timestamp": "2026-12-12T07:16:08.070658405Z",
+    "duration_ns": 254788347,
     "exit": 0,
     "stdout": "0092.stdout",
     "stderr": "0092.stderr"
@@ -1225,8 +1169,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-086"
     ],
-    "timestamp": "2026-12-12T05:47:14.899044308Z",
-    "duration_ns": 269639784,
+    "timestamp": "2026-12-12T07:16:08.326454633Z",
+    "duration_ns": 252936225,
     "exit": 0,
     "stdout": "0093.stdout",
     "stderr": "0093.stderr"
@@ -1238,8 +1182,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-087"
     ],
-    "timestamp": "2026-12-12T05:47:15.170160369Z",
-    "duration_ns": 266435332,
+    "timestamp": "2026-12-12T07:16:08.580341701Z",
+    "duration_ns": 245315560,
     "exit": 0,
     "stdout": "0094.stdout",
     "stderr": "0094.stderr"
@@ -1251,8 +1195,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-088"
     ],
-    "timestamp": "2026-12-12T05:47:15.437621093Z",
-    "duration_ns": 265653121,
+    "timestamp": "2026-12-12T07:16:08.826715987Z",
+    "duration_ns": 243177490,
     "exit": 0,
     "stdout": "0095.stdout",
     "stderr": "0095.stderr"
@@ -1264,8 +1208,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-089"
     ],
-    "timestamp": "2026-12-12T05:47:15.70450225Z",
-    "duration_ns": 266400811,
+    "timestamp": "2026-12-12T07:16:09.070951637Z",
+    "duration_ns": 244269158,
     "exit": 0,
     "stdout": "0096.stdout",
     "stderr": "0096.stderr"
@@ -1277,8 +1221,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-090"
     ],
-    "timestamp": "2026-12-12T05:47:15.972186907Z",
-    "duration_ns": 253887317,
+    "timestamp": "2026-12-12T07:16:09.316266294Z",
+    "duration_ns": 257948971,
     "exit": 0,
     "stdout": "0097.stdout",
     "stderr": "0097.stderr"
@@ -1290,8 +1234,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-091"
     ],
-    "timestamp": "2026-12-12T05:47:16.227173428Z",
-    "duration_ns": 251350284,
+    "timestamp": "2026-12-12T07:16:09.577338069Z",
+    "duration_ns": 246531184,
     "exit": 0,
     "stdout": "0098.stdout",
     "stderr": "0098.stderr"
@@ -1303,8 +1247,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-092"
     ],
-    "timestamp": "2026-12-12T05:47:16.479578349Z",
-    "duration_ns": 258482376,
+    "timestamp": "2026-12-12T07:16:09.824962215Z",
+    "duration_ns": 245111507,
     "exit": 0,
     "stdout": "0099.stdout",
     "stderr": "0099.stderr"
@@ -1316,8 +1260,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-093"
     ],
-    "timestamp": "2026-12-12T05:47:16.740376025Z",
-    "duration_ns": 247357663,
+    "timestamp": "2026-12-12T07:16:10.07111988Z",
+    "duration_ns": 251156636,
     "exit": 0,
     "stdout": "0100.stdout",
     "stderr": "0100.stderr"
@@ -1329,8 +1273,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-094"
     ],
-    "timestamp": "2026-12-12T05:47:16.990598777Z",
-    "duration_ns": 256925884,
+    "timestamp": "2026-12-12T07:16:10.323396579Z",
+    "duration_ns": 244858579,
     "exit": 0,
     "stdout": "0101.stdout",
     "stderr": "0101.stderr"
@@ -1342,8 +1286,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-095"
     ],
-    "timestamp": "2026-12-12T05:47:17.248674307Z",
-    "duration_ns": 255273502,
+    "timestamp": "2026-12-12T07:16:10.569332237Z",
+    "duration_ns": 246284574,
     "exit": 0,
     "stdout": "0102.stdout",
     "stderr": "0102.stderr"
@@ -1355,8 +1299,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-096"
     ],
-    "timestamp": "2026-12-12T05:47:17.506104933Z",
-    "duration_ns": 266338978,
+    "timestamp": "2026-12-12T07:16:10.816850261Z",
+    "duration_ns": 250740965,
     "exit": 0,
     "stdout": "0103.stdout",
     "stderr": "0103.stderr"
@@ -1368,8 +1312,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-097"
     ],
-    "timestamp": "2026-12-12T05:47:17.774708547Z",
-    "duration_ns": 252786297,
+    "timestamp": "2026-12-12T07:16:11.068635964Z",
+    "duration_ns": 245825907,
     "exit": 0,
     "stdout": "0104.stdout",
     "stderr": "0104.stderr"
@@ -1381,8 +1325,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-098"
     ],
-    "timestamp": "2026-12-12T05:47:18.028622094Z",
-    "duration_ns": 247580648,
+    "timestamp": "2026-12-12T07:16:11.315520207Z",
+    "duration_ns": 252039202,
     "exit": 0,
     "stdout": "0105.stdout",
     "stderr": "0105.stderr"
@@ -1394,8 +1338,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-099"
     ],
-    "timestamp": "2026-12-12T05:47:18.277316618Z",
-    "duration_ns": 246262981,
+    "timestamp": "2026-12-12T07:16:11.56880047Z",
+    "duration_ns": 261757360,
     "exit": 0,
     "stdout": "0106.stdout",
     "stderr": "0106.stderr"
@@ -1407,8 +1351,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-100"
     ],
-    "timestamp": "2026-12-12T05:47:18.525341947Z",
-    "duration_ns": 261072236,
+    "timestamp": "2026-12-12T07:16:11.83166204Z",
+    "duration_ns": 258814985,
     "exit": 0,
     "stdout": "0107.stdout",
     "stderr": "0107.stderr"
@@ -1420,8 +1364,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-101"
     ],
-    "timestamp": "2026-12-12T05:47:18.787532032Z",
-    "duration_ns": 265316022,
+    "timestamp": "2026-12-12T07:16:12.092536767Z",
+    "duration_ns": 248123284,
     "exit": 0,
     "stdout": "0108.stdout",
     "stderr": "0108.stderr"
@@ -1433,8 +1377,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-102"
     ],
-    "timestamp": "2026-12-12T05:47:19.053961933Z",
-    "duration_ns": 253981309,
+    "timestamp": "2026-12-12T07:16:12.341697978Z",
+    "duration_ns": 278511985,
     "exit": 0,
     "stdout": "0109.stdout",
     "stderr": "0109.stderr"
@@ -1446,8 +1390,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-103"
     ],
-    "timestamp": "2026-12-12T05:47:19.30993117Z",
-    "duration_ns": 257376688,
+    "timestamp": "2026-12-12T07:16:12.6212179Z",
+    "duration_ns": 255282867,
     "exit": 0,
     "stdout": "0110.stdout",
     "stderr": "0110.stderr"
@@ -1459,8 +1403,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-104"
     ],
-    "timestamp": "2026-12-12T05:47:19.568516231Z",
-    "duration_ns": 265084981,
+    "timestamp": "2026-12-12T07:16:12.877708397Z",
+    "duration_ns": 257918700,
     "exit": 0,
     "stdout": "0111.stdout",
     "stderr": "0111.stderr"
@@ -1472,8 +1416,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-105"
     ],
-    "timestamp": "2026-12-12T05:47:19.83479417Z",
-    "duration_ns": 263980819,
+    "timestamp": "2026-12-12T07:16:13.136784385Z",
+    "duration_ns": 255990492,
     "exit": 0,
     "stdout": "0112.stdout",
     "stderr": "0112.stderr"
@@ -1485,8 +1429,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-106"
     ],
-    "timestamp": "2026-12-12T05:47:20.099920597Z",
-    "duration_ns": 267106271,
+    "timestamp": "2026-12-12T07:16:13.39406139Z",
+    "duration_ns": 264514857,
     "exit": 0,
     "stdout": "0113.stdout",
     "stderr": "0113.stderr"
@@ -1498,8 +1442,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-107"
     ],
-    "timestamp": "2026-12-12T05:47:20.368110971Z",
-    "duration_ns": 271831257,
+    "timestamp": "2026-12-12T07:16:13.660660125Z",
+    "duration_ns": 272592232,
     "exit": 0,
     "stdout": "0114.stdout",
     "stderr": "0114.stderr"
@@ -1511,8 +1455,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-108"
     ],
-    "timestamp": "2026-12-12T05:47:20.641315853Z",
-    "duration_ns": 264580068,
+    "timestamp": "2026-12-12T07:16:13.934490837Z",
+    "duration_ns": 258792694,
     "exit": 0,
     "stdout": "0115.stdout",
     "stderr": "0115.stderr"
@@ -1524,8 +1468,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-109"
     ],
-    "timestamp": "2026-12-12T05:47:20.90703693Z",
-    "duration_ns": 257456580,
+    "timestamp": "2026-12-12T07:16:14.194486194Z",
+    "duration_ns": 266424818,
     "exit": 0,
     "stdout": "0116.stdout",
     "stderr": "0116.stderr"
@@ -1537,8 +1481,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-110"
     ],
-    "timestamp": "2026-12-12T05:47:21.165614283Z",
-    "duration_ns": 255193483,
+    "timestamp": "2026-12-12T07:16:14.461982129Z",
+    "duration_ns": 277067369,
     "exit": 0,
     "stdout": "0117.stdout",
     "stderr": "0117.stderr"
@@ -1550,8 +1494,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-111"
     ],
-    "timestamp": "2026-12-12T05:47:21.421843779Z",
-    "duration_ns": 266800326,
+    "timestamp": "2026-12-12T07:16:14.740169847Z",
+    "duration_ns": 262877666,
     "exit": 0,
     "stdout": "0118.stdout",
     "stderr": "0118.stderr"
@@ -1563,8 +1507,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-112"
     ],
-    "timestamp": "2026-12-12T05:47:21.689790488Z",
-    "duration_ns": 262331725,
+    "timestamp": "2026-12-12T07:16:15.005514552Z",
+    "duration_ns": 244420223,
     "exit": 0,
     "stdout": "0119.stdout",
     "stderr": "0119.stderr"
@@ -1576,8 +1520,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-113"
     ],
-    "timestamp": "2026-12-12T05:47:21.953324959Z",
-    "duration_ns": 254078147,
+    "timestamp": "2026-12-12T07:16:15.251026004Z",
+    "duration_ns": 255971682,
     "exit": 0,
     "stdout": "0120.stdout",
     "stderr": "0120.stderr"
@@ -1589,8 +1533,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-114"
     ],
-    "timestamp": "2026-12-12T05:47:22.209419871Z",
-    "duration_ns": 251530151,
+    "timestamp": "2026-12-12T07:16:15.508066131Z",
+    "duration_ns": 251089591,
     "exit": 0,
     "stdout": "0121.stdout",
     "stderr": "0121.stderr"
@@ -1602,8 +1546,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-115"
     ],
-    "timestamp": "2026-12-12T05:47:22.463101694Z",
-    "duration_ns": 252346045,
+    "timestamp": "2026-12-12T07:16:15.760247787Z",
+    "duration_ns": 252842883,
     "exit": 0,
     "stdout": "0122.stdout",
     "stderr": "0122.stderr"
@@ -1615,8 +1559,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-116"
     ],
-    "timestamp": "2026-12-12T05:47:22.717670157Z",
-    "duration_ns": 257660434,
+    "timestamp": "2026-12-12T07:16:16.01415745Z",
+    "duration_ns": 254608785,
     "exit": 0,
     "stdout": "0123.stdout",
     "stderr": "0123.stderr"
@@ -1628,8 +1572,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-117"
     ],
-    "timestamp": "2026-12-12T05:47:22.977593548Z",
-    "duration_ns": 257800945,
+    "timestamp": "2026-12-12T07:16:16.269943967Z",
+    "duration_ns": 252793830,
     "exit": 0,
     "stdout": "0124.stdout",
     "stderr": "0124.stderr"
@@ -1641,8 +1585,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-118"
     ],
-    "timestamp": "2026-12-12T05:47:23.237796046Z",
-    "duration_ns": 255501791,
+    "timestamp": "2026-12-12T07:16:16.523790287Z",
+    "duration_ns": 245718585,
     "exit": 0,
     "stdout": "0125.stdout",
     "stderr": "0125.stderr"
@@ -1654,8 +1598,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-119"
     ],
-    "timestamp": "2026-12-12T05:47:23.494383985Z",
-    "duration_ns": 261510333,
+    "timestamp": "2026-12-12T07:16:16.770537146Z",
+    "duration_ns": 264615578,
     "exit": 0,
     "stdout": "0126.stdout",
     "stderr": "0126.stderr"
@@ -1667,8 +1611,8 @@
       "-nvp",
       "tank/churn@auto-001%auto-120"
     ],
-    "timestamp": "2026-12-12T05:47:23.757282405Z",
-    "duration_ns": 265576627,
+    "timestamp": "2026-12-12T07:16:17.036346362Z",
+    "duration_ns": 258627224,
     "exit": 0,
     "stdout": "0127.stdout",
     "stderr": "0127.stderr"

@@ -73,8 +73,9 @@ root the UI says so and offers the `sudo -n` prefix only if `--sudo` was given.
 | ZFS version | `zfs version` (fallback: `modinfo`-free; tolerate failure) |
 | Pools | `zpool list -Hp -o name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid` |
 | Vdev tree + allocation per class | `zpool list -vp` **without** `-H` and `-o` (see quirks below) |
-| Pool properties/features | `zpool get -Hp -o name,property,value,source all` |
-| Datasets (fs + volumes), all props incl. user props | `zfs get -Hp -o name,property,value,source -t filesystem,volume all` |
+| Pool properties/features | `zpool get -Hp -o name,property,source,value all` |
+| Dataset names | `zfs list -H -o name -t filesystem,volume` |
+| Datasets (fs + volumes), all props incl. user props | `zfs get -Hp -o name,property,source,value -t filesystem,volume all` |
 | Snapshots | `zfs list -Hp -t snapshot -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy` |
 | Bookmarks | `zfs list -Hp -t bookmark -o name,guid,createtxg,creation` (tolerate unsupported) |
 | ARC | arcstats (platform specific) |
@@ -94,7 +95,10 @@ values, numbers are exact bytes, `-` is not-applicable.
 
 `zfs get all` is used for datasets because unknown property names in a
 `-o` list abort on older releases; `all` is version-robust and also returns
-user properties. Missing properties are **unknown**, never zero. The model
+user properties. Put the value last so embedded tabs and newlines survive;
+identify rows by a known name, property and source. For `snapshots`, limit
+the name listing to `-d 0 DATASET` and the property query to that dataset.
+Missing properties are **unknown**, never zero. The model
 keeps value + source and distinguishes `-` (not applicable) from absent.
 
 ### Friendly names

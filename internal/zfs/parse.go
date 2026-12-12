@@ -3,6 +3,7 @@ package zfs
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
@@ -54,15 +55,64 @@ func ParsePools(data []byte) ([]*model.Pool, error) {
 	return pools, err
 }
 
-func validSource(s string) bool {
+func parseNames(data []byte) (map[string]bool, error) {
+	names := make(map[string]bool)
+	err := rows(data, 1, func(f []string) error {
+		names[f[0]] = true
+		return nil
+	})
+	return names, err
+}
+
+// Native properties, pool feature flags, and colon-qualified user properties.
+var propertyName = regexp.MustCompile(`^([a-z][a-z0-9_]*|(feature|unsupported)@[a-zA-Z0-9_.:-]+|[a-z0-9_.:-]*:[a-z0-9_.:-]*)$`)
+
+func validSource(s string, names map[string]bool) bool {
 	switch s {
 	case "-", "default", "local", "temporary", "received":
 		return true
 	}
-	return strings.HasPrefix(s, "inherited from ")
+	parent, ok := strings.CutPrefix(s, "inherited from ")
+	return ok && (names == nil || names[parent])
 }
 
-func ParseProperties(data []byte) (map[string]model.Properties, error) {
+// ParseProperties reads name,property,source,value. Only a complete prefix
+// starts a row. A value deliberately embedding such a prefix for a known
+// name is indistinguishable from a real row in the unescaped CLI output.
+func ParseProperties(data []byte, names map[string]bool) (map[string]model.Properties, error) {
+	result := map[string]model.Properties{}
+	var name, key, source string
+	var value strings.Builder
+	flush := func() {
+		if name != "" {
+			result[name][key] = model.Property{Value: value.String(), Source: source}
+			value.Reset()
+		}
+	}
+	for raw := range strings.Lines(string(data)) {
+		line := trimLine(raw)
+		f := strings.SplitN(line, "\t", 4)
+		if len(f) == 4 && names[f[0]] && propertyName.MatchString(f[1]) && validSource(f[2], names) {
+			flush()
+			name, key, source = f[0], f[1], f[2]
+			if result[name] == nil {
+				result[name] = model.Properties{}
+			}
+			value.WriteString(f[3])
+		} else {
+			if name == "" {
+				return nil, fmt.Errorf("invalid initial property row")
+			}
+			value.WriteByte('\n')
+			value.WriteString(line)
+		}
+	}
+	flush()
+	return result, nil
+}
+
+// Old replays have no name listing and put the source after the value.
+func parseLegacyProperties(data []byte) (map[string]model.Properties, error) {
 	result := map[string]model.Properties{}
 	var name, key string
 	var pending strings.Builder
@@ -75,10 +125,8 @@ func ParseProperties(data []byte) (map[string]model.Properties, error) {
 			}
 			name, key, line = fields[0], fields[1], fields[2]
 		}
-		// A user property can contain tabs and newlines. Only the source
-		// field terminates the logical row.
 		j := strings.LastIndexByte(line, '\t')
-		if j < 0 || !validSource(line[j+1:]) {
+		if j < 0 || !validSource(line[j+1:], nil) {
 			pending.WriteString(line)
 			pending.WriteByte('\n')
 			continue

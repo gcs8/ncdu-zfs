@@ -35,18 +35,30 @@ func ParseVdevs(data []byte, pools []*model.Pool) (map[string][]*model.Vdev, err
 		indent := len(line) - len(strings.TrimLeft(line, " "))
 		if indent == 0 {
 			stack = nil
-			if name := matchPool(line, pools); name != "" {
-				pool, class = name, "normal"
-				trees[pool] = nil
-				continue
-			}
+			// An all-dash class header can share its name with a pool.
 			switch f[0] {
 			case "special", "dedup", "logs", "cache", "spare", "spares":
-				class = f[0]
-				continue
-			default:
+				if pool != "" && len(f) == len(header) &&
+					!slices.ContainsFunc(f[1:], func(s string) bool { return s != "-" }) {
+					class = f[0]
+					continue
+				}
+			}
+			pool = matchPool(line, pools)
+			if pool == "" {
 				return nil, fmt.Errorf("unknown pool or class %q", f[0])
 			}
+			// A new pool such as "tank new" can match a known prefix "tank".
+			// HEALTH must be a state, not a shifted number or dash.
+			if j := slices.Index(header, "HEALTH"); j > 0 {
+				j += strings.Count(pool, " ")
+				if j < len(f) && (f[j][0] < 'A' || f[j][0] > 'Z') {
+					return nil, fmt.Errorf("invalid pool row for %q", pool)
+				}
+			}
+			class = "normal"
+			trees[pool] = nil
+			continue
 		}
 		// Count vdev columns from the right: file paths can contain spaces.
 		width := len(header)

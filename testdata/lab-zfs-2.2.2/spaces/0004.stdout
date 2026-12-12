@@ -1,22 +1,73 @@
-lab pool	type	filesystem	-
-lab pool	used	10712576	-
-lab pool	reservation	0	default
-lab pool	compressratio	1.00	-
-lab pool	usedbysnapshots	0	-
-lab pool	usedbydataset	24576	-
-lab pool	usedbychildren	10688000	-
-lab pool	usedbyrefreservation	0	-
-lab pool	refcompressratio	1.00	-
-lab pool	logicalused	10573312	-
-lab pool	logicalreferenced	12288	-
-lab pool/My Data	type	filesystem	-
-lab pool/My Data	used	10532864	-
-lab pool/My Data	reservation	0	default
-lab pool/My Data	compressratio	1.00	-
-lab pool/My Data	usedbysnapshots	10508288	-
-lab pool/My Data	usedbydataset	24576	-
-lab pool/My Data	usedbychildren	0	-
-lab pool/My Data	usedbyrefreservation	0	-
-lab pool/My Data	refcompressratio	1.00	-
-lab pool/My Data	logicalused	10509312	-
-lab pool/My Data	logicalreferenced	12288	-
+lab pool/My Data	type	-	filesystem
+lab pool/My Data	creation	-	1797056200
+lab pool/My Data	used	-	10532864
+lab pool/My Data	available	-	861702656
+lab pool/My Data	referenced	-	24576
+lab pool/My Data	compressratio	-	1.00
+lab pool/My Data	mounted	-	yes
+lab pool/My Data	quota	default	0
+lab pool/My Data	reservation	default	0
+lab pool/My Data	recordsize	default	131072
+lab pool/My Data	mountpoint	default	/lab pool/My Data
+lab pool/My Data	sharenfs	default	off
+lab pool/My Data	checksum	default	on
+lab pool/My Data	compression	inherited from lab pool	lz4
+lab pool/My Data	atime	default	on
+lab pool/My Data	devices	default	on
+lab pool/My Data	exec	default	on
+lab pool/My Data	setuid	default	on
+lab pool/My Data	readonly	default	off
+lab pool/My Data	zoned	default	off
+lab pool/My Data	snapdir	default	hidden
+lab pool/My Data	aclmode	default	discard
+lab pool/My Data	aclinherit	default	restricted
+lab pool/My Data	createtxg	-	10
+lab pool/My Data	canmount	default	on
+lab pool/My Data	xattr	default	on
+lab pool/My Data	copies	default	1
+lab pool/My Data	version	-	5
+lab pool/My Data	utf8only	-	off
+lab pool/My Data	normalization	-	none
+lab pool/My Data	casesensitivity	-	sensitive
+lab pool/My Data	vscan	default	off
+lab pool/My Data	nbmand	default	off
+lab pool/My Data	sharesmb	default	off
+lab pool/My Data	refquota	default	0
+lab pool/My Data	refreservation	default	0
+lab pool/My Data	guid	-	8866081527718735675
+lab pool/My Data	primarycache	default	all
+lab pool/My Data	secondarycache	default	all
+lab pool/My Data	usedbysnapshots	-	10508288
+lab pool/My Data	usedbydataset	-	24576
+lab pool/My Data	usedbychildren	-	0
+lab pool/My Data	usedbyrefreservation	-	0
+lab pool/My Data	logbias	default	latency
+lab pool/My Data	objsetid	-	259
+lab pool/My Data	dedup	default	off
+lab pool/My Data	mlslabel	default	none
+lab pool/My Data	sync	default	standard
+lab pool/My Data	dnodesize	default	legacy
+lab pool/My Data	refcompressratio	-	1.00
+lab pool/My Data	written	-	0
+lab pool/My Data	logicalused	-	10509312
+lab pool/My Data	logicalreferenced	-	12288
+lab pool/My Data	volmode	default	default
+lab pool/My Data	filesystem_limit	default	none
+lab pool/My Data	snapshot_limit	default	none
+lab pool/My Data	filesystem_count	default	none
+lab pool/My Data	snapshot_count	default	none
+lab pool/My Data	snapdev	default	hidden
+lab pool/My Data	acltype	default	off
+lab pool/My Data	context	default	none
+lab pool/My Data	fscontext	default	none
+lab pool/My Data	defcontext	default	none
+lab pool/My Data	rootcontext	default	none
+lab pool/My Data	relatime	default	on
+lab pool/My Data	redundant_metadata	default	all
+lab pool/My Data	overlay	default	on
+lab pool/My Data	encryption	default	off
+lab pool/My Data	keylocation	default	none
+lab pool/My Data	keyformat	default	none
+lab pool/My Data	pbkdf2iters	default	0
+lab pool/My Data	special_small_blocks	default	0
+lab pool/My Data	snapshots_changed	-	1797056201

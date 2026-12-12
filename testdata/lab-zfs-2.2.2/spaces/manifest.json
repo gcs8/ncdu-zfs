@@ -1,12 +1,86 @@
 [
-  {"argv": ["zfs", "version"], "timestamp": "2026-12-12T06:17:41.873009726Z", "duration_ns": 6477095, "exit": 0, "stdout": "0000.stdout", "stderr": "empty"},
-  {"argv": ["zpool", "list", "-Hp", "-o", "name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"], "timestamp": "2026-12-12T06:17:41.8810924Z", "duration_ns": 25028234, "exit": 0, "stdout": "0001.stdout", "stderr": "empty"},
-  {"argv": ["zpool", "list", "-vp"], "timestamp": "2026-12-12T06:17:41.907249003Z", "duration_ns": 22638527, "exit": 0, "stdout": "0002.stdout", "stderr": "empty"},
-  {"argv": ["zpool", "get", "-Hp", "-o", "name,property,value,source", "all"], "timestamp": "2026-12-12T06:17:41.930532568Z", "duration_ns": 23382390, "exit": 0, "stdout": "0003.stdout", "stderr": "empty"},
-  {"argv": ["zfs", "get", "-Hp", "-o", "name,property,value,source", "-t", "filesystem,volume", "all"], "timestamp": "2026-12-12T06:17:41.954586633Z", "duration_ns": 59832824, "exit": 0, "stdout": "0004.stdout", "stderr": "empty"},
-  {"argv": ["zfs", "list", "-Hp", "-t", "snapshot", "-s", "createtxg", "-o", "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"], "timestamp": "2026-12-12T06:17:42.0166752Z", "duration_ns": 204965769, "exit": 0, "stdout": "0005.stdout", "stderr": "empty"},
-  {"argv": ["zfs", "list", "-Hp", "-t", "bookmark", "-o", "name,guid,createtxg,creation"], "timestamp": "2026-12-12T06:17:42.222724938Z", "duration_ns": 59204111, "exit": 0, "stdout": "empty", "stderr": "empty"},
-  {"argv": ["cat", "/proc/spl/kstat/zfs/arcstats"], "timestamp": "2026-12-12T06:17:42.282546502Z", "duration_ns": 1608778, "exit": 0, "stdout": "0007.stdout", "stderr": "empty"},
-  {"argv": ["zfs", "destroy", "-nvp", "lab pool/My Data@snap one%snap one"], "exit": 0, "stderr": "empty", "stdout": "0008.stdout"},
-  {"argv": ["zfs", "destroy", "-nvp", "lab pool/My Data@snap one%snap two"], "exit": 0, "stderr": "empty", "stdout": "0009.stdout"}
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-H",
+      "-o",
+      "name",
+      "-t",
+      "filesystem,volume",
+      "-d",
+      "0",
+      "lab pool/My Data"
+    ],
+    "timestamp": "2026-12-12T07:15:46.767199168Z",
+    "duration_ns": 9366265,
+    "exit": 0,
+    "stdout": "0000.stdout",
+    "stderr": "0000.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,source,value",
+      "-t",
+      "filesystem,volume",
+      "all",
+      "lab pool/My Data"
+    ],
+    "timestamp": "2026-12-12T07:15:46.778167007Z",
+    "duration_ns": 10662462,
+    "exit": 0,
+    "stdout": "0004.stdout",
+    "stderr": "0004.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "snapshot",
+      "-d",
+      "1",
+      "-s",
+      "createtxg",
+      "-o",
+      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy",
+      "lab pool/My Data"
+    ],
+    "timestamp": "2026-12-12T07:15:46.789970148Z",
+    "duration_ns": 16975872,
+    "exit": 0,
+    "stdout": "0005.stdout",
+    "stderr": "0005.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "lab pool/My Data@snap one%snap one"
+    ],
+    "timestamp": "2026-12-12T07:15:46.807459111Z",
+    "duration_ns": 14459331,
+    "exit": 0,
+    "stdout": "0008.stdout",
+    "stderr": "0008.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "lab pool/My Data@snap one%snap two"
+    ],
+    "timestamp": "2026-12-12T07:15:46.822402343Z",
+    "duration_ns": 18270106,
+    "exit": 0,
+    "stdout": "0009.stdout",
+    "stderr": "0009.stderr"
+  }
 ]
