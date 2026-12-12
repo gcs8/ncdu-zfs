@@ -72,12 +72,25 @@ root the UI says so and offers the `sudo -n` prefix only if `--sudo` was given.
 | --- | --- |
 | ZFS version | `zfs version` (fallback: `modinfo`-free; tolerate failure) |
 | Pools | `zpool list -Hp -o name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid` |
-| Vdev tree + allocation per class | `zpool list -Hpv -o name,size,allocated,free,fragmentation,capacity,health` (parse class headers `special`, `dedup`, `logs`, `cache`, `spares`) |
+| Vdev tree + allocation per class | `zpool list -vp` **without** `-H` and `-o` (see quirks below) |
 | Pool properties/features | `zpool get -Hp -o name,property,value,source all` |
 | Datasets (fs + volumes), all props incl. user props | `zfs get -Hp -o name,property,value,source -t filesystem,volume all` |
 | Snapshots | `zfs list -Hp -t snapshot -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy` |
 | Bookmarks | `zfs list -Hp -t bookmark -o name,guid,createtxg,creation` (tolerate unsupported) |
 | ARC | arcstats (platform specific) |
+
+Observed `zpool list` quirks (zfs-2.3.9, QuantaStor):
+
+- With `-Hpv -o ...`, vdev rows ignore `-o` and print the default column set
+  (10 fields, no altroot) while the pool row honours `-o`.
+- With `-H`, every vdev row gets exactly one leading tab regardless of depth,
+  so the tree shape is lost.
+- Class header rows (`special`, `dedup`, `logs`, `cache`, `spare`) are
+  space-padded at column 0 even in `-H` mode.
+
+So the vdev tree comes from `zpool list -vp`: header row gives column order,
+indentation is two spaces per level, class headers sit at column 0 with `-`
+values, numbers are exact bytes, `-` is not-applicable.
 
 `zfs get all` is used for datasets because unknown property names in a
 `-o` list abort on older releases; `all` is version-robust and also returns
