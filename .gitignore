@@ -1,0 +1,5 @@
+/ncdu-zfs
+/dist/
+*.test
+*.out
+/recordings/
