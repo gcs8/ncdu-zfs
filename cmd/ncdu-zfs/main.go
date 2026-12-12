@@ -138,8 +138,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if ssh, ok := r.(*runner.SSH); ok {
-		defer ssh.Close()
+	if closer, ok := r.(interface{ Close() }); ok {
+		defer closer.Close()
 	}
 	if o.record != "" {
 		r, err = runner.NewRecord(o.record, r, o.sudo)

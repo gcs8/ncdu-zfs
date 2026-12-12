@@ -2,7 +2,6 @@
 package report
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -103,22 +102,33 @@ func Allocations(p *model.Pool) map[string]*int64 {
 	return totals
 }
 
-func top[T any](rows []T, key func(T) (*int64, string)) []T {
-	slices.SortFunc(rows, func(a, b T) int {
-		x, s := key(a)
-		y, t := key(b)
-		if x == nil && y != nil {
-			return 1
+// Rank lightweight references first. Only the winners need full summaries.
+type ranked[T any] struct {
+	item  T
+	name  string
+	bytes int64
+}
+
+type top[T any] []ranked[T]
+
+func (rows top[T]) add(item T, name string, n *int64) top[T] {
+	// Byte counts are nonnegative; unknown ranks below zero.
+	value := int64(-1)
+	if n != nil {
+		value = *n
+	}
+	pos := len(rows)
+	for pos > 0 {
+		prev := rows[pos-1]
+		if prev.bytes > value || prev.bytes == value && prev.name <= name {
+			break
 		}
-		if x != nil && y == nil {
-			return -1
-		}
-		if x != nil && *x != *y {
-			return cmp.Compare(*y, *x)
-		}
-		return strings.Compare(s, t)
-	})
-	return rows[:min(len(rows), 10)]
+		pos--
+	}
+	if pos == 10 {
+		return rows
+	}
+	return slices.Insert(rows[:min(len(rows), 9)], pos, ranked[T]{item, name, value})
 }
 
 func summarize(i *model.Inventory, scope string) (summary, error) {
@@ -132,20 +142,30 @@ func summarize(i *model.Inventory, scope string) (summary, error) {
 	if scope != "" && i.Datasets[scope] == nil && !(scope == poolName && len(out.Pools) > 0) {
 		return out, fmt.Errorf("unknown pool or dataset %q", scope)
 	}
-	var datasets []dataset
-	var snaps []snapshot
-	reservations := analyze.ReservationCache{}
+	var used, retained top[*model.Dataset]
+	var unique top[*model.Snapshot]
 	for name, d := range i.Datasets {
 		if scope != "" && name != scope && !strings.HasPrefix(name, scope+"/") {
 			continue
 		}
-		datasets = append(datasets, dataset{name, d.DisplayName(), analyze.Breakdown(d.Props), reservations.Compress(d)})
+		used = used.add(d, name, d.Props.Number("used"))
+		retained = retained.add(d, name, d.Props.Number("usedbysnapshots"))
 		for _, s := range d.Snapshots {
-			snaps = append(snaps, snapshot{s.Name, s.DisplayName(), s.Used})
+			unique = unique.add(s, s.Name, s.Used)
 		}
 	}
-	out.ByUsed = top(slices.Clone(datasets), func(d dataset) (*int64, string) { return d.Space.Used, d.Name })
-	out.BySnapshots = top(datasets, func(d dataset) (*int64, string) { return d.Space.Snapshots, d.Name })
-	out.ByUnique = top(snaps, func(s snapshot) (*int64, string) { return s.Unique, s.Name })
+	reservations := analyze.ReservationCache{}
+	details := func(rows top[*model.Dataset]) []dataset {
+		var result []dataset
+		for _, r := range rows {
+			d := r.item
+			result = append(result, dataset{r.name, d.DisplayName(), analyze.Breakdown(d.Props), reservations.Compress(d)})
+		}
+		return result
+	}
+	out.ByUsed, out.BySnapshots = details(used), details(retained)
+	for _, r := range unique {
+		out.ByUnique = append(out.ByUnique, snapshot{r.name, r.item.DisplayName(), r.item.Used})
+	}
 	return out, nil
 }

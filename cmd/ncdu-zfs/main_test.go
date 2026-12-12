@@ -81,6 +81,7 @@ func TestReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(replay.Close)
 		return zfs.Collector{Runner: replay}
 	}
 	inv, err := collector("report").Collect(t.Context())

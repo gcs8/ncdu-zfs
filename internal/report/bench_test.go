@@ -129,6 +129,7 @@ func replay(b *testing.B) zfs.Collector {
 	if err != nil {
 		b.Fatal(err)
 	}
+	b.Cleanup(r.Close)
 	return zfs.Collector{Runner: r}
 }
 

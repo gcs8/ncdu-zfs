@@ -140,15 +140,24 @@ func TestRecording(t *testing.T) {
 	if _, err = rec.Run(ctx, argv); err != nil {
 		t.Fatal(err)
 	}
+	// Saving another command must preserve a complete, replayable array.
+	second := []string{"zfs", "list"}
+	if _, err = rec.Run(ctx, second); err != nil {
+		t.Fatal(err)
+	}
 	replay, err := NewReplay(dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer replay.Close()
 	if got, err := replay.Run(ctx, argv); err != nil ||
 		got.Exit != 5 ||
 		string(got.Stdout) != "C" ||
 		string(got.Stderr) != "warning" {
 		t.Fatalf("lost command result: %+v %v", got, err)
+	}
+	if got, err := replay.Run(ctx, second); err != nil || got.Exit != 5 {
+		t.Fatalf("second result: %+v %v", got, err)
 	}
 	if _, err = replay.Run(ctx, []string{"zpool", "version"}); err == nil {
 		t.Fatal("replay miss succeeded")

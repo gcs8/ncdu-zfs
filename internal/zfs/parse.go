@@ -2,6 +2,7 @@
 package zfs
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strings"
@@ -16,6 +17,10 @@ func ParseVersion(data []byte) string {
 }
 
 func trimLine(s string) string { return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r") }
+
+func trimBytes(raw []byte) []byte {
+	return bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
+}
 
 func rows(data []byte, columns int, add func([]string) error) error {
 	line := 0
@@ -95,49 +100,82 @@ func poolStart(name, key, value string) bool {
 	return key == "size" && model.Number(value) != nil && !strings.Contains(name, "/") && runner.ValidDataset(name)
 }
 
+// Keys and sources repeat across datasets. Keep the dictionaries local to
+// this listing, so neither user properties nor pool names live past it.
+type dictionary map[string]string
+
+func (d dictionary) intern(b []byte) string {
+	if s, ok := d[string(b)]; ok {
+		return s
+	}
+	s := string(b)
+	d[s] = s
+	return s
+}
+
 // ParseProperties reads name,property,source,value. A value deliberately
 // embedding a complete row prefix or block start is indistinguishable from
 // real output in the unescaped CLI format.
 func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
-	result := map[string]model.Properties{}
+	result := make(map[string]model.Properties, len(names))
+	keys, sources := dictionary{}, dictionary{}
+	var props model.Properties
 	var name, key, source string
-	var value strings.Builder
+	var value []byte
+	var multi strings.Builder
 	flush := func() {
-		if name != "" {
-			result[name][key] = model.Property{Value: value.String(), Source: source}
-			value.Reset()
+		if props == nil {
+			return
 		}
-	}
-	startsRow := func(f []string) bool {
-		if len(f) != 4 || !propertyName.MatchString(f[1]) || !validSource(f[0], f[2]) {
-			return false
-		}
-		if names[f[0]] || result[f[0]] != nil {
-			return true
-		}
-		return start != nil && f[2] == "-" && start(f[0], f[1], f[3])
-	}
-	for raw := range strings.Lines(string(data)) {
-		line := trimLine(raw)
-		f := strings.SplitN(line, "\t", 4)
-		if startsRow(f) {
-			flush()
-			name, key, source = f[0], f[1], f[2]
-			if result[name] == nil {
-				result[name] = model.Properties{}
-			}
-			value.WriteString(f[3])
+		if multi.Len() == 0 {
+			props[key] = model.Property{Value: string(value), Source: source}
 		} else {
-			// Never append an unrecognized block to the previous value.
-			if len(f) == 4 && f[2] == "-" && (f[1] == "type" || f[1] == "size") {
-				return nil, fmt.Errorf("unexpected %s block for %q", f[1], f[0])
+			props[key] = model.Property{Value: multi.String(), Source: source}
+			multi.Reset()
+		}
+	}
+	for raw := range bytes.Lines(data) {
+		line := trimBytes(raw)
+		n, rest, _ := bytes.Cut(line, []byte("\t"))
+		k, rest, _ := bytes.Cut(rest, []byte("\t"))
+		s, v, ok := bytes.Cut(rest, []byte("\t"))
+		// Keys need validating only once, but inherited sources depend on
+		// the dataset. Do not copy the name on every row of a block.
+		same := props != nil && string(n) == name
+		row := ok && (keys[string(k)] != "" || propertyName.Match(k)) && validSource(string(n), string(s))
+		if row && !same && !names[string(n)] && result[string(n)] == nil {
+			row = start != nil && string(s) == "-" && start(string(n), string(k), string(v))
+			if !row && string(s) == "-" && (string(k) == "type" || string(k) == "size") {
+				return nil, fmt.Errorf("unexpected %s block for %q", k, n)
 			}
-			if name == "" {
+		}
+		if !row {
+			if props == nil {
 				return nil, fmt.Errorf("invalid initial property row")
 			}
-			value.WriteByte('\n')
-			value.WriteString(line)
+			if multi.Len() == 0 {
+				multi.Write(value)
+			}
+			multi.WriteByte('\n')
+			multi.Write(line)
+			continue
 		}
+		flush()
+		if !same {
+			name = string(n)
+			props = result[name]
+			if props == nil {
+				// Reserve for a normal get-all block, not every unlisted
+				// block a malformed replay could introduce.
+				hint := 0
+				if names[name] {
+					hint = 90
+				}
+				props = make(model.Properties, hint)
+				result[name] = props
+			}
+		}
+		key, source, value = keys.intern(k), sources.intern(s), v
 	}
 	flush()
 	return result, nil
@@ -153,32 +191,70 @@ func ParseBookmarks(data []byte) ([]model.Bookmark, error) {
 	return marks, err
 }
 
+// Store scalar values alongside each snapshot in one allocation. The
+// existing nullable fields point into the row; nil still means unknown.
+type snapshotRow struct {
+	model.Snapshot
+	txg, creation, used, referenced, written, logical, holds int64
+	ratio                                                    float64
+	deferred                                                 bool
+}
+
 func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
+	if len(data) == 0 {
+		return nil, nil
+	}
+	n := bytes.Count(data, []byte("\n"))
+	if data[len(data)-1] != '\n' {
+		n++
+	}
+	// Bound preallocation on malformed listings full of empty lines. Even
+	// the shortest valid row needs "a@b" and eleven tabs.
+	n = min(n, len(data)/14)
+	rows := make([]snapshotRow, n)
 	var snaps []*model.Snapshot
-	err := rows(data, 12, func(f []string) error {
-		if ds, name, ok := strings.Cut(f[0], "@"); !ok || name == "" || ds == "" {
-			return fmt.Errorf("invalid snapshot name")
+	for raw := range bytes.Lines(data) {
+		line := trimBytes(raw)
+		var f [12][]byte
+		i := len(snaps)
+		for j := range len(f) - 1 {
+			tab := bytes.IndexByte(line, '\t')
+			if tab < 0 {
+				return snaps, fmt.Errorf("line %d: expected 12 tab-separated columns", i+1)
+			}
+			f[j], line = line[:tab], line[tab+1:]
 		}
-		s := &model.Snapshot{
-			Bookmark:          bookmark(f),
-			Used:              model.Number(f[4]),
-			Referenced:        model.Number(f[5]),
-			Written:           model.Number(f[6]),
-			LogicalReferenced: model.Number(f[7]),
-			CompressRatio:     model.Ratio(f[8]),
-			UserRefs:          model.Number(f[9]),
+		if len(f[0]) == 0 || bytes.IndexByte(line, '\t') >= 0 {
+			return snaps, fmt.Errorf("line %d: expected 12 tab-separated columns", i+1)
 		}
-		if f[10] != "-" {
-			s.Clones = strings.Split(f[10], ",")
+		f[11] = line
+		if at := bytes.IndexByte(f[0], '@'); at <= 0 || at == len(f[0])-1 {
+			return snaps, fmt.Errorf("line %d: invalid snapshot name", i+1)
 		}
-		if f[11] == "on" || f[11] == "off" {
-			v := f[11] == "on"
-			s.DeferDestroy = &v
+		if i == 0 {
+			snaps = make([]*model.Snapshot, 0, n)
 		}
-		snaps = append(snaps, s)
-		return nil
-	})
-	return snaps, err
+		r := &rows[i]
+		// Name and GUID are adjacent: retain one small string, not the input.
+		r.Name, r.GUID, _ = strings.Cut(string(raw[:len(f[0])+1+len(f[1])]), "\t")
+		r.CreateTXG = model.NumberInto(&r.txg, string(f[2]))
+		r.Creation = model.NumberInto(&r.creation, string(f[3]))
+		r.Used = model.NumberInto(&r.used, string(f[4]))
+		r.Referenced = model.NumberInto(&r.referenced, string(f[5]))
+		r.Written = model.NumberInto(&r.written, string(f[6]))
+		r.LogicalReferenced = model.NumberInto(&r.logical, string(f[7]))
+		r.CompressRatio = model.RatioInto(&r.ratio, string(f[8]))
+		r.UserRefs = model.NumberInto(&r.holds, string(f[9]))
+		if string(f[10]) != "-" {
+			r.Clones = strings.Split(string(f[10]), ",")
+		}
+		if string(f[11]) == "on" || string(f[11]) == "off" {
+			r.deferred = string(f[11]) == "on"
+			r.DeferDestroy = &r.deferred
+		}
+		snaps = append(snaps, &r.Snapshot)
+	}
+	return snaps, nil
 }
 
 func ParseARC(data []byte) map[string]int64 {

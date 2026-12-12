@@ -11,6 +11,7 @@ func BenchmarkReplay(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
+	defer r.Close()
 	args := []string{"zfs", "version"}
 	for b.Loop() {
 		if _, err := r.Run(b.Context(), args); err != nil {
