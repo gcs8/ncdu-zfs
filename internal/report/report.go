@@ -50,6 +50,23 @@ func label(raw, display string) string {
 	return Text(display) + " (" + Text(raw) + ")"
 }
 
+func (groups auxiliaryDevices) Lines() []string {
+	var lines []string
+	for _, class := range slices.Sorted(maps.Keys(groups)) {
+		group := groups[class]
+		var states []string
+		for _, state := range slices.Sorted(maps.Keys(group.States)) {
+			label := Text(state)
+			if len(group.States) > 1 {
+				label = fmt.Sprintf("%d %s", group.States[state], label)
+			}
+			states = append(states, label)
+		}
+		lines = append(lines, fmt.Sprintf("%s: %d (%s)", class, group.Count, strings.Join(states, ", ")))
+	}
+	return lines
+}
+
 func Report(w io.Writer, i *model.Inventory, scope string, asJSON bool) error {
 	r, err := summarize(i, scope)
 	if err != nil {
@@ -71,6 +88,9 @@ func Report(w io.Writer, i *model.Inventory, scope string, asJSON bool) error {
 		fmt.Fprintf(&b, "  pool-only overhead %s (allocated minus root dataset used: parity, metadata, reservations)\n", Size(p.Gap))
 		for _, class := range slices.Sorted(maps.Keys(p.Classes)) {
 			fmt.Fprintf(&b, "  %s: %s allocated\n", class, Size(p.Classes[class]))
+		}
+		for _, line := range p.Devices.Lines() {
+			fmt.Fprintf(&b, "  %s\n", line)
 		}
 	}
 	fmt.Fprintln(&b, "Top datasets by used (including children)")

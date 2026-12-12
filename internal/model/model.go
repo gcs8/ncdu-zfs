@@ -65,6 +65,18 @@ type Vdev struct {
 	Children              []*Vdev
 }
 
+// AuxiliaryClass returns the canonical class for devices that do not
+// contribute to pool allocation, even when L2ARC reports a numeric ALLOC.
+func (v *Vdev) AuxiliaryClass() string {
+	switch v.Class {
+	case "spare", "spares":
+		return "spare"
+	case "cache":
+		return "cache"
+	}
+	return ""
+}
+
 type ClassSpace struct {
 	Allocated *int64 `json:"allocated"`
 	Size      *int64 `json:"size"`
@@ -81,7 +93,7 @@ func ClassSpaceByName(vdevs []*Vdev) map[string]ClassSpace {
 	}
 	classes := make(map[string]ClassSpace)
 	for _, v := range vdevs {
-		if strings.HasPrefix(v.Name, "indirect-") && v.Allocated == nil {
+		if v.AuxiliaryClass() != "" || strings.HasPrefix(v.Name, "indirect-") && v.Allocated == nil {
 			continue
 		}
 		c, ok := classes[v.Class]
