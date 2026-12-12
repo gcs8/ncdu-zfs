@@ -11,6 +11,13 @@ It is a **read-only** tool. It never changes pool or dataset state.
 [M6: on-disk evidence](docs/ONDISK.md) catalogs the structures and proposed
 views. It does not expand the current command allowlist.
 
+The proposed [F2 setup screen](docs/ONDISK.md#advanced-mode-and-setup-screen)
+writes `~/.config/ncdu-zfs/config` only on explicit Save. This is the only
+persistent application state besides local caches and explicitly requested
+recordings (`--record`). No configuration is written on an SSH peer. `i`
+opens an [info overlay](docs/ONDISK.md#block-inspector), never a traversal.
+Advanced mode and live meters do not grant zdb consent.
+
 ## Targets
 
 | Platform | ZFS | Notes |

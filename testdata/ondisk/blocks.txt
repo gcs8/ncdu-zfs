@@ -1,0 +1,148 @@
+## Z03 T topology (selected top-level fields)
+            children[0]:
+                type: 'raidz'
+                id: 0
+                nparity: 1
+                ashift: 12
+                is_log: 0
+            children[1]:
+                type: 'mirror'
+                id: 1
+                ashift: 12
+                is_log: 0
+            children[2]:
+                type: 'disk'
+                id: 2
+                ashift: 12
+                is_log: 1
+
+## Z07 T allocation classes
+	vdev          0      ms_unflushed_phys object 101
+	vdev          1   special   ms_unflushed_phys object 81
+	vdev          2   log   ms_unflushed_phys object 105
+
+## I01 -ddddd
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     26696    1  131072   4096   4096     512   4096  100.00  ZFS plain file
+Indirect blocks:
+               0 L0 1:825cc000:1000 1000L/1000P F=1 B=570/570
+		segment [0000000000000000, 0000000000001000) size  4096
+
+## I02 -dddddd
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     26696    1  131072   4096   4096     512   4096  100.00  ZFS plain file (K=inherit) (Z=inherit=lz4)
+Indirect blocks:
+               0 L0 1:825cc000:1000 1000L/1000P F=1 B=570/570
+		segment [0000000000000000, 0000000000001000) size  4096
+
+## I03 -dddddbbbbbb
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     26696    1  131072   4096   4096     512   4096  100.00  ZFS plain file
+Indirect blocks:
+               0 L0 DVA[0]=<1:825cc000:1000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=1000L/1000P birth=570L/570P fill=1
+		segment [0000000000000000, 0000000000001000) size  4096
+
+## I04 -O
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     26696    1  131072   4096   4096     512   4096  100.00  ZFS plain file
+
+## I05 -vvO
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     26696    1  131072   4096   4096     512   4096  100.00  ZFS plain file
+Indirect blocks:
+               0 L0 1:825cc000:1000 1000L/1000P F=1 B=570/570
+		segment [0000000000000000, 0000000000001000) size  4096
+
+## I07 -dddddbbbbbb
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         2    2  131072  131072  125788160     512  125829120  100.00  ZFS plain file
+Indirect blocks:
+               0 L1  DVA[0]=<1:445af000:a000> DVA[1]=<1:60099000:a000> [L1 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/a000P birth=624L/624P fill=960
+               0  L0 DVA[0]=<0:241986000:30000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=624L/624P fill=1
+         77e0000  L0 DVA[0]=<0:24cd86000:30000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=624L/624P fill=1
+		segment [0000000000000000, 0000000007800000) size 125829120
+
+## I09 -dddddbbbbbb
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         2    2  131072  1048576  122880     512  4194304  100.00  ZFS plain file
+Indirect blocks:
+               0 L1  DVA[0]=<1:c05d7000:1000> DVA[1]=<1:e05d7000:1000> [L1 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=545L/545P fill=4
+               0  L0 DVA[0]=<0:1c173a000:10000> [L0 ZFS plain file] fletcher4 zstd unencrypted LE contiguous unique single size=100000L/a000P birth=545L/545P fill=1
+          300000  L0 DVA[0]=<0:1c1760000:4000> [L0 ZFS plain file] fletcher4 zstd unencrypted LE contiguous unique single size=100000L/2000P birth=545L/545P fill=1
+		segment [0000000000000000, 0000000000400000) size 4194304
+
+## I12 -ddddd
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         1    3  131072  16384  315961344     512  314572800  100.00  zvol object
+Indirect blocks:
+               0 L2   1:44ba000:1000 20000L/1000P F=19200 B=601/601
+               0  L1  1:444da000:b000 20000L/b000P F=1024 B=600/600
+        12bfc000   L0 0:20b6ee000:6000 4000L/4000P F=1 B=594/594
+		segment [0000000000000000, 0000000012c00000) size 314572800
+
+## I13 -dddddbbbbbb
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         1    3  131072  16384  315961344     512  314572800  100.00  zvol object
+Indirect blocks:
+               0 L2   DVA[0]=<1:44ba000:1000> DVA[1]=<1:2053d000:1000> [L2 zvol object] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=601L/601P fill=19200
+               0  L1  DVA[0]=<1:444da000:b000> DVA[1]=<1:605c8000:b000> [L1 zvol object] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/b000P birth=600L/600P fill=1024
+        12bfc000   L0 DVA[0]=<0:20b6ee000:6000> [L0 zvol object] fletcher4 uncompressed unencrypted LE contiguous unique single size=4000L/4000P birth=594L/594P fill=1
+		segment [0000000000000000, 0000000012c00000) size 314572800
+
+## I16 -ddddd
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+       129    2  32768  131072  10502144     512  10485760  100.00  ZFS plain file
+Indirect blocks:
+               0 L1  0:5dfb15000:2000 8000L/2000P F=80 B=1723879/1723879
+               0  L0 0:6e6430000:20000 20000L/20000P F=1 B=1723879/1723879
+          9e0000  L0 0:6e6e10000:20000 20000L/20000P F=1 B=1723879/1723879
+		segment [0000000000000000, 0000000000a00000) size 10485760
+
+## I17 -dddddd
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+       129    2  32768  131072  10502144     512  10485760  100.00  ZFS plain file (K=inherit) (Z=inherit=lz4)
+Indirect blocks:
+               0 L1  0:5dfb15000:2000 0:21f186000:2000 8000L/2000P F=80 B=1723879/1723879
+               0  L0 0:6e6430000:20000 20000L/20000P F=1 B=1723879/1723879
+          9e0000  L0 0:6e6e10000:20000 20000L/20000P F=1 B=1723879/1723879
+		segment [0000000000000000, 0000000000a00000) size 10485760
+
+## I24 -dddddbbbbbb
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         3    2  131072  131072  52418560     512  52428800  100.00  ZFS plain file
+Indirect blocks:
+               0 L1  DVA[0]=<1:b1000:5000> DVA[1]=<1:200b1000:5000> [L1 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/5000P birth=54L/54P fill=400
+               0  L0 DVA[0]=<0:1283a0000:30000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=54L/54P fill=1
+         31e0000  L0 DVA[0]=<0:12ce70000:30000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=54L/54P fill=1
+		segment [0000000000000000, 0000000003200000) size 52428800
+
+## I25 -dddddbbbbbb
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         3    2  131072  131072  52418560     512  52428800  100.00  ZFS plain file
+Indirect blocks:
+               0 L1  DVA[0]=<1:b1000:5000> DVA[1]=<1:200b1000:5000> [L1 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/5000P birth=54L/54P fill=400
+               0  L0 DVA[0]=<0:1283a0000:30000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=54L/54P fill=1
+         31e0000  L0 DVA[0]=<0:12ce70000:30000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=54L/54P fill=1
+		segment [0000000000000000, 0000000003200000) size 52428800
+
+## I27 -ddddd
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     27941    3  32768  131072  32768     512  67239936    0.39  ZFS plain file
+Indirect blocks:
+               0 L2   0:5df835000:1000 8000L/1000P F=2 B=1732581/1732581
+               0  L1  0:287c7d000:1000 8000L/1000P F=1 B=1732581/1732581
+         4000000   L0 0:287c7b000:1000 20000L/1000P F=1 B=1732581/1732581
+
+## I28 -dddddbbbbbb
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     27941    3  32768  131072  32768     512  67239936    0.39  ZFS plain file
+Indirect blocks:
+               0 L2   DVA[0]=<0:5df835000:1000> DVA[1]=<0:206dd9000:1000> [L2 ZFS plain file] fletcher4 lz4 indirect-MAC LE contiguous unique double size=8000L/1000P birth=1732581L/1732581P fill=2
+               0  L1  DVA[0]=<0:287c7d000:1000> DVA[1]=<0:57dadd000:1000> [L1 ZFS plain file] fletcher4 lz4 indirect-MAC LE contiguous unique double size=8000L/1000P birth=1732581L/1732581P fill=1
+
+## I31 -dddddbbbbbb
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     26033    1  131072  64512  24576     512  64512  100.00  ZFS directory
+Indirect blocks:
+               0 L0 DVA[0]=<1:424a0000:3000> DVA[1]=<1:604a4000:3000> [L0 ZFS directory] fletcher4 lz4 unencrypted LE contiguous unique double size=fc00L/3000P birth=570L/570P fill=1
+		segment [0000000000000000, 000000000000fc00) size 64512

@@ -1,6 +1,6 @@
 # Installed zdb on imported LAB pools
 
-[Design and safety boundaries](../../docs/ONDISK.md) · observed formats, **not a command allowlist**.
+[Design and safety boundaries](../../docs/ONDISK.md) · [object inspector and meter probes](inspector.md) · observed formats, **not a command allowlist**.
 
 These are serial observations, not simultaneous snapshots or estimates for a customer's pool. Only the two disposable VMs were contacted. No appliance build was inferred from its marketing version. T, L and Q used Linux `zfs version` = `zfs-2.2.2-0ubuntu9.5` (`zfs-kmod-2.2.2-0ubuntu9.4`), `sudo -n` and the default cache. F used FreeBSD `zfs-2.1.14-1` (`zfs-kmod-v2023120100-zfs_f4871096b`), root and `-U /data/zfs/zpool.cache` before pool/dataset flags. Both used the installed `zdb`, **not** binaries from the source checkout. All four reported ONLINE, no checkpoint and multihost off before the run. `P` and `D` are single argv elements, including spaces.
 
