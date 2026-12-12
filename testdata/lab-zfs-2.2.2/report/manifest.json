@@ -1,0 +1,132 @@
+[
+  {
+    "argv": [
+      "zfs",
+      "version"
+    ],
+    "timestamp": "2026-12-12T07:15:10.894020212Z",
+    "duration_ns": 14608662,
+    "exit": 0,
+    "stdout": "0000.stdout",
+    "stderr": "0000.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "list",
+      "-Hp",
+      "-o",
+      "name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"
+    ],
+    "timestamp": "2026-12-12T07:15:10.910030029Z",
+    "duration_ns": 24565078,
+    "exit": 0,
+    "stdout": "0001.stdout",
+    "stderr": "0001.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "list",
+      "-vp"
+    ],
+    "timestamp": "2026-12-12T07:15:10.935973197Z",
+    "duration_ns": 23223907,
+    "exit": 0,
+    "stdout": "0002.stdout",
+    "stderr": "0002.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,source,value",
+      "all"
+    ],
+    "timestamp": "2026-12-12T07:15:10.959847141Z",
+    "duration_ns": 24472183,
+    "exit": 0,
+    "stdout": "0003.stdout",
+    "stderr": "0003.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-H",
+      "-o",
+      "name",
+      "-t",
+      "filesystem,volume"
+    ],
+    "timestamp": "2026-12-12T07:15:10.985597873Z",
+    "duration_ns": 34840018,
+    "exit": 0,
+    "stdout": "0008.stdout",
+    "stderr": "0008.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,source,value",
+      "-t",
+      "filesystem,volume",
+      "all"
+    ],
+    "timestamp": "2026-12-12T07:15:11.021789675Z",
+    "duration_ns": 64016066,
+    "exit": 0,
+    "stdout": "0004.stdout",
+    "stderr": "0004.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "snapshot",
+      "-s",
+      "createtxg",
+      "-o",
+      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
+    ],
+    "timestamp": "2026-12-12T07:15:11.091049488Z",
+    "duration_ns": 193210539,
+    "exit": 0,
+    "stdout": "0005.stdout",
+    "stderr": "0005.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "bookmark",
+      "-o",
+      "name,guid,createtxg,creation"
+    ],
+    "timestamp": "2026-12-12T07:15:11.285850877Z",
+    "duration_ns": 53916845,
+    "exit": 0,
+    "stdout": "0006.stdout",
+    "stderr": "0006.stderr"
+  },
+  {
+    "argv": [
+      "cat",
+      "/proc/spl/kstat/zfs/arcstats"
+    ],
+    "timestamp": "2026-12-12T07:15:11.340384525Z",
+    "duration_ns": 1907649,
+    "exit": 0,
+    "stdout": "0007.stdout",
+    "stderr": "0007.stderr"
+  }
+]

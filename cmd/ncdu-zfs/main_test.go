@@ -1,0 +1,124 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/gcs8/ncdu-zfs/internal/analyze"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
+)
+
+func TestReplay(t *testing.T) {
+	const fixtures = "../../testdata/lab-zfs-2.2.2/"
+	invoke := func(dir string, result any, args ...string) {
+		t.Helper()
+		var b bytes.Buffer
+		args = append([]string{"--replay", fixtures + dir}, args...)
+		if err := run(t.Context(), args, &b); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b.Bytes(), result); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var r struct {
+		Datasets []struct {
+			Name, Display string
+			Compression   analyze.Compression
+		} `json:"top_by_used"`
+	}
+	invoke("report", &r, "report", "--json", "qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f")
+	if len(r.Datasets) != 3 ||
+		r.Datasets[0].Display != "Lab-HA-Pool" ||
+		r.Datasets[1].Display != "Lab-ESXi-Boot" ||
+		r.Datasets[2].Display != "lab-share" {
+		t.Fatal(r.Datasets)
+	}
+	invoke("report", &r, "report", "--json", "tank")
+	if len(r.Datasets) == 0 || r.Datasets[0].Name != "tank" {
+		t.Fatal(r.Datasets)
+	}
+	if c := r.Datasets[0].Compression; c.Saved == nil || *c.Saved != 37614464 || c.Overhead != nil {
+		t.Errorf("tank includes unused descendant reservation: %+v", c)
+	}
+	invoke("report", &r, "report", "--json", "tank/resv")
+	if len(r.Datasets) != 2 || r.Datasets[0].Name != "tank/resv" ||
+		r.Datasets[0].Compression.Physical == nil || *r.Datasets[0].Compression.Physical != 21164032 ||
+		r.Datasets[1].Compression.Physical == nil || *r.Datasets[1].Compression.Physical != 21065728 {
+		t.Errorf("nested reservations: %+v", r.Datasets)
+	}
+	var lab struct {
+		Pools []struct {
+			Name    string
+			Classes map[string]int64 `json:"allocated_by_class"`
+		}
+	}
+	invoke("report", &lab, "report", "--json", "lab pool")
+	if len(lab.Pools) != 1 || lab.Pools[0].Name != "lab pool" || lab.Pools[0].Classes["normal"] != 10716672 {
+		t.Errorf("lab pool vdev allocation: %+v", lab.Pools)
+	}
+	// Reports summarize properties, so check the raw value in both inventories.
+	collector := func(dir string) zfs.Collector {
+		t.Helper()
+		replay, err := runner.NewReplay(fixtures+dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return zfs.Collector{Runner: replay}
+	}
+	inv, err := collector("report").Collect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const name = "tank/home/alice"
+	alice, err := collector("alice").Dataset(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const note = "first\tlocal\nsecond"
+	if inv.Datasets[name] == nil || inv.Datasets[name].Props["app:notes"].Value != note ||
+		alice.Props["app:notes"].Value != note {
+		t.Fatal("multiline app:notes lost in full or targeted collection")
+	}
+	var spaces analyze.Curve
+	invoke("spaces", &spaces, "snapshots", "--json", "lab pool/My Data")
+	if len(spaces.Points) != 2 ||
+		spaces.Points[1].Snapshot != "lab pool/My Data@snap two" ||
+		spaces.Points[1].Reclaim != 10508288 {
+		t.Errorf("space names: %+v", spaces)
+	}
+	var held analyze.Curve
+	invoke("snaptest2", &held, "snapshots", "--json", "--target", "200MiB", "tank/snaptest2")
+	if len(held.Points) != 4 ||
+		held.Points[1].Reclaim != 209780736 ||
+		held.Points[3].Reclaim != 629235712 ||
+		held.Minimum == nil ||
+		held.Minimum.N != 2 ||
+		!strings.Contains(held.Blocker, "tank/snaptest2@s5: 1 user hold") {
+		t.Fatalf("held: %+v", held)
+	}
+	var clone struct {
+		analyze.Curve
+		Command string `json:"command_not_executed"`
+	}
+	invoke("snaptest", &clone, "snapshots", "--json", "--target", "1", "tank/snaptest")
+	if len(clone.Points) != 1 ||
+		clone.Command != "zfs destroy tank/snaptest@s1" ||
+		!strings.Contains(clone.Blocker, "tank/snaptest@s2: clones: tank/clone-s2") {
+		t.Errorf("clone: %+v", clone)
+	}
+	var churn analyze.Curve
+	invoke("churn-exact", &churn, "snapshots", "--json", "tank/churn")
+	steps := 0
+	for _, p := range churn.Points {
+		if p.N%10 == 0 && p.Marginal != nil && *p.Marginal > 60<<20 {
+			steps++
+		}
+	}
+	if steps != 12 || len(churn.Points) > 64 {
+		t.Errorf("resolved %d steps in %d calls", steps, len(churn.Points))
+	}
+}

@@ -1,0 +1,60 @@
+[
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-H",
+      "-o",
+      "name",
+      "-t",
+      "filesystem,volume",
+      "-d",
+      "0",
+      "tank/home/alice"
+    ],
+    "timestamp": "2026-12-12T07:15:11.34824724Z",
+    "duration_ns": 18130583,
+    "exit": 0,
+    "stdout": "0000.stdout",
+    "stderr": "0000.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,source,value",
+      "-t",
+      "filesystem,volume",
+      "all",
+      "tank/home/alice"
+    ],
+    "timestamp": "2026-12-12T07:15:11.367922282Z",
+    "duration_ns": 27849658,
+    "exit": 0,
+    "stdout": "0001.stdout",
+    "stderr": "0001.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "snapshot",
+      "-d",
+      "1",
+      "-s",
+      "createtxg",
+      "-o",
+      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy",
+      "tank/home/alice"
+    ],
+    "timestamp": "2026-12-12T07:15:11.397050517Z",
+    "duration_ns": 19457700,
+    "exit": 0,
+    "stdout": "0002.stdout",
+    "stderr": "0002.stderr"
+  }
+]

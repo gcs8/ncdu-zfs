@@ -1,0 +1,4 @@
+destroy	tank/churn@auto-001
+destroy	tank/churn@auto-002
+destroy	tank/churn@auto-003
+reclaim	180224

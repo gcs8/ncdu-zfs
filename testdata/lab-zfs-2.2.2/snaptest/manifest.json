@@ -1,0 +1,73 @@
+[
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-H",
+      "-o",
+      "name",
+      "-t",
+      "filesystem,volume",
+      "-d",
+      "0",
+      "tank/snaptest"
+    ],
+    "timestamp": "2026-12-12T07:15:46.445998699Z",
+    "duration_ns": 17994121,
+    "exit": 0,
+    "stdout": "0000.stdout",
+    "stderr": "0000.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,source,value",
+      "-t",
+      "filesystem,volume",
+      "all",
+      "tank/snaptest"
+    ],
+    "timestamp": "2026-12-12T07:15:46.464625596Z",
+    "duration_ns": 20028258,
+    "exit": 0,
+    "stdout": "0004.stdout",
+    "stderr": "0004.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "snapshot",
+      "-d",
+      "1",
+      "-s",
+      "createtxg",
+      "-o",
+      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy",
+      "tank/snaptest"
+    ],
+    "timestamp": "2026-12-12T07:15:46.485173024Z",
+    "duration_ns": 22960791,
+    "exit": 0,
+    "stdout": "0005.stdout",
+    "stderr": "0005.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/snaptest@s1%s1"
+    ],
+    "timestamp": "2026-12-12T07:15:46.508772758Z",
+    "duration_ns": 27391028,
+    "exit": 0,
+    "stdout": "0008.stdout",
+    "stderr": "0008.stderr"
+  }
+]

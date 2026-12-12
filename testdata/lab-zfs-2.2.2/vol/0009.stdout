@@ -1,0 +1,3 @@
+destroy	tank/vol-thin@before
+destroy	tank/vol-thin@after
+reclaim	210747392

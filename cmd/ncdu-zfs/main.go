@@ -1,8 +1,139 @@
-// Command ncdu-zfs is an ncdu-style browser for ZFS space usage.
+// Command ncdu-zfs is a read-only browser for ZFS space usage.
 package main
 
-import "fmt"
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"time"
+
+	"github.com/gcs8/ncdu-zfs/internal/analyze"
+	"github.com/gcs8/ncdu-zfs/internal/report"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
+)
 
 func main() {
-	fmt.Println("ncdu-zfs: under construction")
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer cancel()
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, "ncdu-zfs:", err)
+		os.Exit(1)
+	}
+}
+
+type options struct {
+	host, record, replay string
+	sudo                 bool
+	timeout              time.Duration
+}
+
+func (o options) backend() (runner.Runner, error) {
+	if o.timeout <= 0 {
+		return nil, errors.New("timeout must be positive")
+	}
+	if o.replay != "" {
+		if o.record != "" || o.host != "" {
+			return nil, errors.New("--replay cannot be combined with --record or --ssh")
+		}
+		return runner.NewReplay(o.replay, o.sudo)
+	}
+	if o.host != "" {
+		return runner.NewSSH(o.host, o.timeout, o.sudo)
+	}
+	return runner.Local{Timeout: o.timeout, Sudo: o.sudo}, nil
+}
+
+func run(ctx context.Context, args []string, out io.Writer) error {
+	var o options
+	f := flag.NewFlagSet("ncdu-zfs", flag.ContinueOnError)
+	f.StringVar(&o.host, "ssh", "", "inspect [user@]host via SSH")
+	f.BoolVar(&o.sudo, "sudo", false, "allow sudo -n only for opt-in zdb or zfs diff")
+	f.StringVar(&o.record, "record", "", "record commands in a new directory (private data)")
+	f.StringVar(&o.replay, "replay", "", "read a recorded directory instead of executing commands")
+	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per command")
+	f.Usage = func() {
+		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs [flags] report [--json] [pool|dataset]
+       ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET`)
+		f.PrintDefaults()
+	}
+	if err := f.Parse(args); err != nil {
+		return err
+	}
+	if f.NArg() == 0 {
+		_, err := fmt.Fprintln(out, "ncdu-zfs: the TUI arrives in M2. Use report or snapshots.")
+		return err
+	}
+	command := f.Arg(0)
+	var opt analyze.Options
+	var target string
+	asJSON := f.Bool("json", false, "emit JSON with exact byte counts")
+	switch command {
+	case "report":
+	case "snapshots":
+		f.BoolVar(&opt.Exact, "exact", false, "dry-run every unblocked prefix")
+		f.StringVar(&target, "target", "", "minimum bytes to reclaim (e.g. 4GiB)")
+	default:
+		return fmt.Errorf("unknown command %q (use report or snapshots)", command)
+	}
+	if err := f.Parse(f.Args()[1:]); err != nil {
+		return err
+	}
+	var invalid string
+	f.Visit(func(v *flag.Flag) {
+		if v.Value.String() == "" {
+			invalid = v.Name
+		}
+	})
+	if invalid != "" {
+		return fmt.Errorf("--%s requires a non-empty value", invalid)
+	}
+	if f.NArg() > 1 || command == "snapshots" && f.NArg() != 1 {
+		return fmt.Errorf("invalid arguments to %s (see --help)", command)
+	}
+	if target != "" {
+		n, err := zfs.ParseSize(target)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return errors.New("target must be positive")
+		}
+		opt.Target = n
+	}
+	scope := f.Arg(0)
+	r, err := o.backend()
+	if err != nil {
+		return err
+	}
+	if ssh, ok := r.(*runner.SSH); ok {
+		defer ssh.Close()
+	}
+	if o.record != "" {
+		r, err = runner.NewRecord(o.record, r, o.sudo)
+		if err != nil {
+			return err
+		}
+	}
+	c := zfs.Collector{Runner: r}
+	if command == "report" {
+		i, err := c.Collect(ctx)
+		if err != nil {
+			return err
+		}
+		return report.Report(out, i, scope, *asJSON)
+	}
+	d, err := c.Dataset(ctx, scope)
+	if err != nil {
+		return err
+	}
+	curve, err := analyze.Reclaim(ctx, d, c.DryRun, opt)
+	if err != nil {
+		return err
+	}
+	return report.Snapshots(out, curve, *asJSON)
 }
