@@ -29,6 +29,10 @@ jobs:
         run: |
           out=$(gofmt -l .)
           if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+      - name: Check third-party notices
+        run: |
+          bash scripts/third-party-notices.sh > "$RUNNER_TEMP/notices.md"
+          diff -u THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/notices.md"
       - name: vet
         run: go vet ./...
       - name: test
