@@ -65,24 +65,8 @@ func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, p
 		r.Source = "cache"
 		r.CacheAge = new(time.Since(capture.End))
 	}
-	z, err := zfs.ParseZDB(capture.Stdout)
-	if err != nil {
+	if err := r.Analyze(capture); err != nil {
 		return err
-	}
-	r.Metadata, err = analyze.AnalyzeMetadata(z, *capture, report.Command(capture.Argv...))
-	if err != nil {
-		return err
-	}
-	how := report.Command("zpool", "get", "-Hp", "-o", "value", "ashift", pool)
-	if r.Assumed {
-		how += ": 0 (auto); assumed 12"
-	}
-	r.How["ashift"] = how
-	if !r.CopiesAssumed {
-		r.How["copies"] = zfs.CopiesCommand + " " + report.Command(pool) + ": maximum at capture, not historical settings"
-	}
-	if capture.Classes != nil {
-		r.How["special"] = report.Command("zpool", "list", "-vp", pool) + ": sum top-level special ALLOC at capture; % = 100 * ALLOC / SIZE"
 	}
 	if execute && o.replay == "" {
 		if err := capture.Save(plan.GUID); err != nil {

@@ -105,6 +105,10 @@ func writeAtomic(dir *os.Root, name string, data []byte) error {
 }
 
 func (c *Capture) Save(guid string) error {
+	dataOut := zdbOutput(c.Stdout)
+	if len(dataOut) == 0 {
+		return fmt.Errorf("no zdb output to cache")
+	}
 	dir, err := cacheDir(guid, true)
 	if err != nil {
 		return err
@@ -116,7 +120,7 @@ func (c *Capture) Save(guid string) error {
 	}
 	// A unique pair, visible to readers only after the header rename.
 	stem := c.End.UTC().Format("zdb-blocks-20060102T150405.000000000Z") + "-" + rand.Text()
-	if err := writeAtomic(dir, stem+".txt", c.Stdout); err != nil {
+	if err := writeAtomic(dir, stem+".txt", dataOut); err != nil {
 		return err
 	}
 	if err := writeAtomic(dir, stem+".json", data); err != nil {

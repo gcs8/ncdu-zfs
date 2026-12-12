@@ -223,7 +223,7 @@ func (m *browser) datasetsView() string {
 	}
 	note, detail := m.datasetFooter()
 	return m.screen(title, summary, header+"NAME", rows, note, detail,
-		"← up  → open", "n s S C sort", "i info", "t snaps", "R refresh", "↑↓ move", "o tree", "A ARC")
+		"← up  → open", "n s S C sort", "i info", "t snaps", "M metadata", "R refresh", "↑↓ move", "o tree", "A ARC")
 }
 
 func (r datasetRow) partBar(largest int64, width int) string {

@@ -25,6 +25,8 @@ func creation(seconds *int64, full bool) string {
 
 func (m *browser) panelLines() {
 	switch m.panel {
+	case "Metadata":
+		m.lines = m.meta.lines(max(66, m.width-2))
 	case "Properties":
 		m.lines = properties(m.selected(), max(38, m.width-2))
 	case "Snapshots":
@@ -74,7 +76,7 @@ var groups = []struct{ name, keys string }{
 	{"Space", "used available referenced logicalused logicalreferenced usedbydataset usedbysnapshots usedbychildren usedbyrefreservation written volsize"},
 	{"Compression", "compression compressratio refcompressratio"},
 	{"Snapshots", "origin clones snapshot_count snapshot_limit snapdir snapdev userrefs defer_destroy"},
-	{"Layout", "recordsize volblocksize special_small_blocks copies dedup sync primarycache secondarycache"},
+	{"Layout", "special_small_blocks recordsize volblocksize copies dedup sync primarycache secondarycache"},
 	{"Quota & reservation", "quota refquota reservation refreservation"},
 	{"Identity", "name type guid objsetid createtxg creation mountpoint"},
 	{"User properties", ""}, {"Other", ""},
@@ -142,7 +144,12 @@ func properties(d *model.Dataset, width int) []string {
 			continue
 		}
 		lines = append(lines, accent.Render(groups[i].name))
-		slices.Sort(keys)
+		if groups[i].name == "Layout" {
+			priority := strings.Fields(groups[i].keys)
+			slices.SortFunc(keys, func(a, b string) int { return slices.Index(priority, a) - slices.Index(priority, b) })
+		} else {
+			slices.Sort(keys)
+		}
 		for _, key := range keys {
 			p := d.Props[key]
 			value := propertyValue(d.Props, key)

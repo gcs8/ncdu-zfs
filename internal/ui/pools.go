@@ -111,5 +111,5 @@ func (m *browser) poolsView() string {
 	if len(m.inv.Warnings) > 0 {
 		summary += "   " + warning.Render(report.Text(strings.Join(m.inv.Warnings, "; ")))
 	}
-	return m.screen("Pools", summary, header, rows, note, detail, "↑↓ move", "Enter open", "i info", "t snaps", "R refresh", "o tree", "A ARC")
+	return m.screen("Pools", summary, header, rows, note, detail, "↑↓ move", "Enter open", "i info", "t snaps", "M metadata", "R refresh", "o tree", "A ARC")
 }

@@ -3,6 +3,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -20,6 +22,7 @@ type browser struct {
 	ctx           context.Context
 	collector     zfs.Collector
 	idle          chan struct{} // single token: collection and reclaim share the runner
+	shutdownErr   error         // written under idle, read after the final drain
 	collecting    bool
 	active        context.Context
 	cancel        context.CancelFunc
@@ -38,6 +41,8 @@ type browser struct {
 	help          bool
 	helpScroll    cursor
 	snapshotState
+	metadata MetadataOptions
+	meta     metadataPanel
 	cache    *reclaimCache
 	progress *progress
 	latency  time.Duration
@@ -49,6 +54,7 @@ type result struct {
 	job       context.Context
 	inventory *model.Inventory
 	baseline  time.Duration
+	meta      *metadataPanel
 	curve     *analyze.Curve
 	freed     *int64
 	err       error
@@ -84,16 +90,17 @@ func serialized(out io.Writer) io.Writer {
 	return w
 }
 
-func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer) error {
+func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer, options MetadataOptions) error {
 	ctx, cancel := context.WithCancel(ctx)
 	m := newBrowser(ctx, c, scope)
 	m.output = serialized(out)
+	m.metadata = options
 	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithOutput(m.output)).Run()
 	// Bubble Tea does not join outstanding commands. Drain the active IO
 	// before the CLI closes the SSH master or the recording directory.
 	cancel()
 	<-m.idle
-	return err
+	return errors.Join(err, m.shutdownErr)
 }
 
 func newBrowser(ctx context.Context, c zfs.Collector, scope string) *browser {
@@ -120,9 +127,6 @@ func (m *browser) stop() {
 // inputs; canceled jobs cannot replace the current view with stale results.
 func (m *browser) start(d *model.Dataset) tea.Cmd {
 	m.stop()
-	ctx, cancel := context.WithCancel(m.ctx)
-	m.active, m.cancel = ctx, cancel
-	m.notice = ""
 	m.collecting = d == nil
 	opt := analyze.Options{Exact: m.exact, Target: m.target, SearchOnly: m.target > 0}
 	if m.collecting {
@@ -132,16 +136,7 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 		m.progress = plan(d, opt.Exact, opt.Target, m.marked != nil)
 	}
 	cache, p, marked := m.cache, m.progress, m.marked
-	return tea.Batch(pulse(ctx), func() tea.Msg {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-m.idle:
-		}
-		defer func() { m.idle <- struct{}{} }()
-		if ctx.Err() != nil {
-			return nil
-		}
+	return m.background(func(ctx context.Context) result {
 		if d == nil {
 			timer := &timingRunner{Runner: m.collector.Runner}
 			c := zfs.Collector{Runner: timer}
@@ -152,11 +147,61 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 	})
 }
 
+// Serialize all I/O, including metadata planning and traversal, on the same runner.
+func (m *browser) background(work func(context.Context) result) tea.Cmd {
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.active, m.cancel = ctx, cancel
+	m.notice = ""
+	return tea.Batch(pulse(ctx), func() tea.Msg {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-m.idle:
+		}
+		defer func() { m.idle <- struct{}{} }()
+		if ctx.Err() != nil {
+			return nil
+		}
+		r := work(ctx)
+		// Ctrl-C can end the event loop before finish receives the orphan PID.
+		var orphan *runner.OrphanError
+		if errors.As(r.err, &orphan) {
+			m.shutdownErr = errors.Join(m.shutdownErr, orphan)
+		}
+		return r
+	})
+}
+
 func (m *browser) finish(r result) {
+	// Even a canceled job can report a privileged process left behind.
+	var orphan *runner.OrphanError
+	if errors.As(r.err, &orphan) {
+		if r.job == m.active {
+			m.stop()
+			m.meta.started = time.Time{}
+		}
+		m.notice = orphan.Error()
+		return
+	}
 	if r.job != m.active {
 		return
 	}
 	m.stop()
+	if r.meta != nil {
+		m.meta = *r.meta
+		m.notice = ""
+		m.detail = cursor{}
+		m.panelLines()
+		switch {
+		case errors.Is(r.err, runner.ErrNoPTY):
+			m.notice = runner.ErrNoPTY.Error()
+		case errors.Is(r.err, runner.ErrZDBStdin):
+			m.notice = runner.ErrZDBStdin.Error()
+		case r.err != nil:
+			m.notice = r.err.Error()
+		}
+		return
+	}
 	if r.curve != nil || r.freed != nil {
 		if n := m.progress.calls.Load(); n > 0 {
 			m.latency = m.progress.elapsed / time.Duration(n)
@@ -207,7 +252,8 @@ func (m *browser) finish(r result) {
 func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
-		reflow := v.Width != m.width && m.panel == "Properties"
+		reflow := v.Width != m.width && (m.panel == "Properties" || m.panel == "Metadata")
+		m.meta.armed = false
 		m.width, m.height = max(1, v.Width), max(1, v.Height)
 		if reflow {
 			m.panelLines()
@@ -256,6 +302,7 @@ func (m *browser) setPanel(panel string) {
 		m.stop()
 	}
 	m.panel = panel
+	m.meta = metadataPanel{}
 	m.detail = cursor{}
 	m.snapshotState = snapshotState{anchor: -1}
 	m.lines = nil
@@ -263,7 +310,7 @@ func (m *browser) setPanel(panel string) {
 	m.panelLines()
 }
 
-var panels = map[string]string{"i": "Properties", "o": "Ancestry", "t": "Snapshots", "A": "ARC"}
+var panels = map[string]string{"i": "Properties", "o": "Ancestry", "t": "Snapshots", "A": "ARC", "M": "Metadata"}
 
 func (m *browser) key(k string) tea.Cmd {
 	if k == "ctrl+c" || k == "q" && !m.help && m.panel == "" {
@@ -275,6 +322,20 @@ func (m *browser) key(k string) tea.Cmd {
 	}
 	if m.modal != "" {
 		return m.modalKey(k)
+	}
+	if m.panel == "Metadata" && m.active != nil && !m.meta.started.IsZero() && k != "esc" {
+		m.notice = "zdb running: Esc to cancel"
+		return nil
+	}
+	if m.panel == "Metadata" && !m.help {
+		if k != "enter" {
+			m.meta.armed = false
+		}
+		if k == "R" {
+			m.setPanel("")
+		} else if panels[k] == "" || k == "M" {
+			return m.metadataKey(k)
+		}
 	}
 	if k == "?" {
 		m.help = !m.help
@@ -313,6 +374,9 @@ func (m *browser) key(k string) tea.Cmd {
 		return nil
 	}
 	m.notice = ""
+	if k == "M" {
+		return m.openMetadata()
+	}
 	d := m.selected()
 	if panel, ok := panels[k]; ok {
 		if panel == m.panel {
