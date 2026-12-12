@@ -2,6 +2,7 @@ name: release
 
 on:
   push:
+    branches: [release] # Temporary pre-merge ARC dry run
     tags: ['v*']
   workflow_dispatch:
     inputs:
