@@ -17,25 +17,30 @@ const historyLimit = 120
 // belong only to the active subscription, never to a pool name alone.
 type meters struct {
 	current         *subscription
+	scope           meterScope
 	feed            zfs.Feed
 	paused, blurred bool
 	earliest        time.Time
 	due             [zfs.FeedCount]time.Time
 }
+
+type meterScope struct{ host, pool, guid string }
+
 type subscription struct {
-	ctx              context.Context
-	cancel           context.CancelFunc
-	host, pool, guid string
-	feed             zfs.Feed
-	busy             bool
-	skipped          int
-	problem          string
-	at               time.Time
-	elapsed          time.Duration
-	sample           zfs.MeterSample
-	trends           [3]series
-	txgs             []zfs.TXG
-	device           int
+	ctx    context.Context
+	cancel context.CancelFunc
+	meterScope
+	feed     zfs.Feed
+	busy     bool
+	skipped  int
+	problem  string
+	at       time.Time
+	elapsed  time.Duration
+	sample   zfs.MeterSample
+	baseline map[string]int64 // deltas only; keep the last good sample on gaps
+	trends   [3]series
+	txgs     []zfs.TXG
+	device   int
 }
 type meterTick struct{ s *subscription }
 type reading struct {
@@ -81,14 +86,15 @@ func (s *subscription) gap() {
 	for i := range s.trends {
 		s.trends[i].add(math.NaN())
 	}
-	s.sample.Counters = nil
+	s.baseline = nil
 }
 func (s *subscription) accept(sample zfs.MeterSample, now time.Time) {
 	switch s.feed {
 	case zfs.ARC:
 		for i, prefix := range []string{"", "demand_metadata_", "l2_"} {
-			s.trends[i].add(hitRate(s.sample.Counters, sample.Counters, prefix))
+			s.trends[i].add(hitRate(s.baseline, sample.Counters, prefix))
 		}
+		s.baseline = sample.Counters
 	case zfs.TXGs:
 		s.updateTXGs(sample.TXGs)
 	case zfs.IO, zfs.Latency, zfs.Queues:
@@ -169,6 +175,9 @@ func (s *subscription) updateTXGs(rows []zfs.TXG) {
 func (m *browser) pollPeriod() time.Duration {
 	seconds := max(1, min(m.prefs.Refresh, 60))
 	switch m.live.feed {
+	case zfs.IO, zfs.Latency, zfs.Queues:
+		// Each finite iostat already sleeps one second before returning.
+		seconds = max(seconds, 2)
 	case zfs.Maintenance:
 		seconds = max(seconds, 15)
 	case zfs.Requests, zfs.Waits:
@@ -195,12 +204,21 @@ func (m *browser) syncLive() tea.Cmd {
 		m.unsubscribe()
 		return nil
 	}
-	if s := l.current; s != nil && s.host == m.metadata.Host && s.guid == p.GUID && s.pool == p.Name && s.feed == l.feed {
+	scope := meterScope{host: m.metadata.Host, pool: p.Name, guid: p.GUID}
+	if s := l.current; s != nil && s.meterScope == scope && s.feed == l.feed {
 		return nil
 	}
 	m.unsubscribe()
+	if scope != l.scope {
+		// Only ARC and the host-wide start limit span pools.
+		clear(l.due[zfs.TXGs:])
+		if scope.host != l.scope.host {
+			l.due[zfs.ARC] = time.Time{}
+		}
+		l.scope = scope
+	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	l.current = &subscription{ctx: ctx, cancel: cancel, feed: l.feed, host: m.metadata.Host, pool: p.Name, guid: p.GUID}
+	l.current = &subscription{ctx: ctx, cancel: cancel, feed: l.feed, meterScope: scope}
 	return m.nextPoll(l.current)
 }
 
@@ -229,6 +247,8 @@ func (m *browser) nextPoll(s *subscription) tea.Cmd {
 	if s.busy {
 		s.skipped++
 		s.gap()
+		s.problem = "slow query"
+		m.panelLines()
 		return timer
 	}
 	m.live.earliest = now.Add(time.Duration(max(1, min(m.prefs.Refresh, 60))) * time.Second)
@@ -258,7 +278,6 @@ func (m *browser) receive(r reading) {
 		return
 	}
 	s.busy = false
-	s.elapsed = r.elapsed
 	now := time.Now()
 	if r.err != nil {
 		s.gap()
@@ -269,6 +288,9 @@ func (m *browser) receive(r reading) {
 		if errors.Is(r.err, errSkipped) {
 			s.skipped++
 			s.problem = "runner busy"
+			// No command started. Retry at the next host slot, not the
+			// status or histogram deadline reserved by nextPoll.
+			m.live.due[s.feed] = time.Time{}
 		} else {
 			m.live.due[s.feed] = now.Add(time.Minute)
 		}
@@ -276,6 +298,7 @@ func (m *browser) receive(r reading) {
 		if !s.at.IsZero() && (now.Before(s.at) || now.Sub(s.at) > 2*m.pollPeriod()) {
 			s.gap()
 		}
+		s.elapsed = r.elapsed
 		s.accept(r.sample, now)
 	}
 	m.panelLines()

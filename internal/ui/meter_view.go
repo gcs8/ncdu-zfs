@@ -111,7 +111,12 @@ func (m *browser) meterLines() []string {
 			if metric[0] == "size" || metric[0] == "c" {
 				scale = report.Counter(v.Counters, "c_max")
 			}
-			rows = append(rows, pad(metric[1], 10)+cell(size(metric[0]), 12)+bar(report.Counter(v.Counters, metric[0]), scale, w))
+			// Kstat gauges need not be atomic. Saturate the bar, not the reading.
+			value := report.Counter(v.Counters, metric[0])
+			if value != nil && scale != nil && *value > *scale {
+				scale = value
+			}
+			rows = append(rows, pad(metric[1], 10)+cell(size(metric[0]), 12)+bar(value, scale, w))
 		}
 		rows = append(rows, "", "L2ARC logical "+size("l2_size")+"   allocated "+size("l2_asize"), "", bold.Render("Interval hits   ·   0–100%   ·   newest at right"))
 		for i, label := range []string{"ARC", "Demand metadata", "L2ARC"} {

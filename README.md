@@ -137,8 +137,11 @@ show the newest sample on the right; hit rates use a fixed 0–100% scale,
 other trends scale to their visible peak. `·` is a gap; `?` means unknown.
 A missing counter, counter reset or idle interval is not a 0% hit rate.
 
-Refresh is 1–60 seconds (default 5), with 15-second minimum for status and
-10 seconds for histograms. Slow ticks are skipped; failed feeds back off for
+Refresh is 1–60 seconds (default 5). Throughput, latency and queue queries
+already wait one second, so their minimum start interval is 2 seconds.
+Status has a 15-second minimum and histograms 10 seconds. Only committed
+TXGs enter the history. A failed poll keeps the last good gauges marked
+stale and breaks the rate baseline. Slow ticks are skipped; failures back off for
 60 seconds. The runner bounds each request to 5 seconds or a shorter CLI
 timeout and 2 MiB combined output. No meter invokes sudo, zdb, a file scan
 or a reclaim probe. `--ssh` launches an SSH client per query but reuses the

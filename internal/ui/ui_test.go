@@ -958,3 +958,111 @@ func TestMeterCooldown(t *testing.T) {
 		}
 	})
 }
+
+func liveBrowser(t *testing.T, feed zfs.Feed) *browser {
+	t.Helper()
+	m := newBrowser(t.Context(), zfs.Collector{}, "")
+	m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "tank", GUID: "1"}}}
+	m.prefs.Advanced, m.prefs.Live, m.prefs.Refresh = true, true, 1
+	m.setPanel("Live")
+	m.live.feed = feed
+	m.syncLive()
+	t.Cleanup(m.unsubscribe)
+	return m
+}
+
+func TestMeterStaleCounters(t *testing.T) {
+	for _, f := range []zfs.Feed{zfs.ARC, zfs.Trim} {
+		for _, err := range []error{context.DeadlineExceeded, errSkipped} {
+			m := liveBrowser(t, f)
+			s := m.live.current
+			first := zfs.MeterSample{Counters: map[string]int64{"size": 1 << 20, "trim_bytes_written": 1 << 20, "hits": 10, "misses": 2}}
+			m.receive(reading{s: s, sample: first})
+			at := s.at
+			m.receive(reading{s: s, err: err})
+			if v := m.View(); !s.at.Equal(at) || !strings.Contains(v, "last sample stale") || !strings.Contains(v, "1.00 MiB") {
+				t.Errorf("lost stale counters: feed %d, %v", f, err)
+			}
+			m.receive(reading{s: s, sample: zfs.MeterSample{Counters: map[string]int64{"hits": 12, "misses": 3}}})
+			if f == zfs.ARC && !math.IsNaN(s.trends[0].recent(0)) {
+				t.Fatal("rate crossed a gap")
+			}
+		}
+	}
+}
+
+func TestMeterIOCadence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, feed := range []zfs.Feed{zfs.IO, zfs.Latency, zfs.Queues, zfs.Requests, zfs.Waits} {
+			m := liveBrowser(t, feed)
+			s := m.live.current
+			width := map[zfs.Feed]int{zfs.IO: 6, zfs.Latency: 17, zfs.Queues: 20, zfs.Requests: 15, zfs.Waits: 12}[feed]
+			sample := zfs.MeterSample{Devices: []zfs.IODevice{{Name: "tank", Rows: [][]int64{make([]int64, width)}}}}
+			for range 2 {
+				time.Sleep(time.Second)
+				m.nextPoll(s) // OpenZFS is still sleeping or returning data.
+				time.Sleep(70 * time.Millisecond)
+				m.receive(reading{s: s, sample: sample, elapsed: 1070 * time.Millisecond})
+				wait := 2 * time.Second
+				if feed == zfs.Requests || feed == zfs.Waits {
+					wait = 10 * time.Second
+				}
+				time.Sleep(wait - 1070*time.Millisecond + time.Millisecond)
+				m.nextPoll(s)
+				if !s.busy {
+					t.Error("missed next interval", feed)
+				}
+			}
+			if s.skipped != 0 || feed <= zfs.Queues && (s.trends[0].n != 2 || math.IsNaN(s.trends[0].recent(1))) {
+				t.Errorf("feed %d: skipped %d, history %d", feed, s.skipped, s.trends[0].n)
+			}
+			if feed >= zfs.Requests && m.pollPeriod() < 10*time.Second {
+				t.Fatal("lost histogram floor")
+			}
+		}
+	})
+}
+
+func TestMeterPoolAdmission(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := liveBrowser(t, zfs.Maintenance)
+		s := m.live.current
+		m.receive(reading{s: s, err: errSkipped})
+		time.Sleep(time.Second)
+		m.nextPoll(s)
+		if !s.busy {
+			t.Error("charged 15 seconds for skipped worker")
+		}
+		m = liveBrowser(t, zfs.TXGs)
+		m.receive(reading{s: m.live.current, err: context.DeadlineExceeded})
+		m.setPanel("")
+		m.inv.Pools[0].GUID = "2"
+		m.setPanel("Live")
+		m.syncLive()
+		s = m.live.current
+		if s.busy {
+			t.Error("pool switch bypassed host minimum")
+		}
+		time.Sleep(time.Second)
+		m.nextPoll(s)
+		if !s.busy {
+			t.Error("backoff leaked to replacement pool")
+		}
+	})
+}
+
+func TestMeterARCOverTarget(t *testing.T) {
+	m := liveBrowser(t, zfs.ARC)
+	sample := zfs.MeterSample{Counters: map[string]int64{
+		"size": 4500000000, "c_max": 4163481600, "mru_size": 4600000000,
+	}}
+	m.receive(reading{s: m.live.current, sample: sample})
+	for _, i := range []int{1, 3} {
+		if line := ansi.Strip(m.lines[i]); !strings.HasSuffix(line, strings.Repeat("█", 45)) {
+			t.Errorf("overshoot: %s", line)
+		}
+	}
+	if !strings.Contains(m.lines[1], "4.19 GiB") || !strings.Contains(m.lines[4], "?") {
+		t.Fatal("clamped raw value or invented missing MFU")
+	}
+}

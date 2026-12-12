@@ -136,7 +136,9 @@ func parseTXGs(data []byte, pool string) ([]TXG, error) {
 		if len(fields) != 12 {
 			return nil, errors.New("invalid txgs row")
 		}
-		if fields[2] != "C" && fields[2] != "S" {
+		// S is still syncing. Only C has final dirty bytes and sync time;
+		// admitting S would hide C when the next table is deduplicated.
+		if fields[2] != "C" {
 			continue
 		}
 		var tx TXG
@@ -169,14 +171,18 @@ func parseMaintenance(data []byte, pool string) ([]string, error) {
 		if line == "" {
 			continue
 		}
-		key, value, _ := strings.Cut(line, ":")
+		// Indented rows are data, even if the device is named pool:1 or errors:1.
+		var key, value string
+		if !strings.HasPrefix(raw, "\t") {
+			key, value, _ = strings.Cut(line, ":")
+		}
 		switch key {
 		case "pool":
 			if matched || strings.TrimSpace(value) != pool {
 				return nil, errors.New("wrong status pool")
 			}
 			matched = true
-		case "scan", "remove", "removal", "rebuild", "checkpoint":
+		case "scan", "remove", "removal", "rebuild", "checkpoint", "expand":
 			progress = true
 			if key == "scan" {
 				scan = true
@@ -187,6 +193,7 @@ func parseMaintenance(data []byte, pool string) ([]string, error) {
 			config = true
 			progress = false
 		case "errors":
+			rows = append(rows, line)
 			devices = false
 			progress = false
 		case "state", "status", "action", "see":

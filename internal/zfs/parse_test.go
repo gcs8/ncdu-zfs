@@ -395,11 +395,59 @@ func TestMeterFixtures(t *testing.T) {
 
 func TestMaintenanceProgress(t *testing.T) {
 	// Active scans are deliberately not started on either VM.
-	status, err := parseMaintenance([]byte("  pool: lab pool\n  scan: resilver in progress\n\t5G examined, 2G issued\n\t1G resilvered, 20% done, 00:10:00 to go\nconfig:\n\tdisk ONLINE 0 0 0 (32% trimmed)\nerrors: none\n"), "lab pool")
-	if err != nil || len(status) != 4 || !strings.Contains(status[1], "2G issued") || !strings.Contains(status[2], "00:10:00") || !strings.Contains(status[3], "32% trimmed") {
+	status, err := parseMaintenance([]byte(`  pool: lab pool
+  scan: resilver in progress since Sat Dec 12 10:00:00 2026
+	5G / 10G scanned at 32M/s, 2G / 10G issued at 14M/s
+	1G resilvered, 20.00% done, 00:10:00 to go
+config:
+	disk ONLINE 0 0 0 (32% trimmed)
+errors: No known data errors
+`), "lab pool")
+	if err != nil || len(status) != 5 || !strings.Contains(status[1], "2G / 10G issued") || !strings.Contains(status[2], "00:10:00") || !strings.Contains(status[3], "32% trimmed") {
 		t.Fatal(status, err)
 	}
 	if _, err := (TXGs).Command("ambiguous.name", true); err == nil {
 		t.Fatal("dotted FreeBSD key")
+	}
+}
+
+func TestTXGCommittedOnly(t *testing.T) {
+	const header = "txg birth state ndirty nread nwritten reads writes otime qtime wtime stime\n"
+	for _, state := range []string{"S 0 0 0 0 0 5000000000 7000 85000 0", "C 104857600 0 104857600 0 500 5000000000 7000 85000 850000000"} {
+		rows, err := parseTXGs([]byte(header+"11385 55833142458142 "+state+"\n"), "tank")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state[0] == 'S' {
+			if len(rows) != 0 {
+				t.Errorf("plotted syncing TXG: %+v", rows)
+			}
+		} else if len(rows) != 1 || rows[0].Dirty != 104857600 || rows[0].Sync != 850000000 {
+			t.Fatal(rows)
+		}
+	}
+}
+
+func TestMaintenanceSections(t *testing.T) {
+	// OpenZFS 2.3.9 zpool_main.c:10138–10197, 10919–10966.
+	for _, pool := range []string{"tank", "pool:1", "errors:1"} {
+		raw := "  pool: " + pool + "\n" + ` state: ONLINE
+expand: expansion of raidz1-0 in progress since Sat Dec 12 10:00:00 2026
+	1G / 4G copied at 64M/s, 25.00% done, 00:00:48 to go
+config:
+
+	NAME        STATE     READ WRITE CKSUM
+	` + pool + `      ONLINE       0     0     0
+	  raidz1-0  ONLINE       0     0     0
+
+errors: 3 data errors, use '-v' for a list
+`
+		rows, err := parseMaintenance([]byte(raw), pool)
+		text := strings.Join(rows, "\n")
+		if err != nil || !strings.Contains(text, "\nexpand: expansion") || !strings.Contains(text, "00:00:48 to go") ||
+			!strings.Contains(text, pool+" ONLINE 0 0 0\nraidz1-0 ONLINE") ||
+			!strings.HasSuffix(text, "errors: 3 data errors, use '-v' for a list") {
+			t.Errorf("%s: %v %q", pool, err, rows)
+		}
 	}
 }
