@@ -13,17 +13,21 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/gcs8/ncdu-zfs/internal/model"
 )
 
 type Capture struct {
-	Argv     []string      `json:"argv"`
-	Host     string        `json:"host,omitempty"`
-	Start    time.Time     `json:"start"`
-	End      time.Time     `json:"end"`
-	Duration time.Duration `json:"duration_ns"`
-	Exit     int           `json:"exit"`
-	Ashift   int           `json:"ashift"`
-	Stdout   []byte        `json:"-"`
+	Argv              []string                    `json:"argv"`
+	Host              string                      `json:"host,omitempty"`
+	Start             time.Time                   `json:"start"`
+	End               time.Time                   `json:"end"`
+	Duration          time.Duration               `json:"duration_ns"`
+	Exit              int                         `json:"exit"`
+	Ashift            int                         `json:"ashift"`
+	Classes           map[string]model.ClassSpace `json:"classes"`
+	RedundantMetadata string                      `json:"redundant_metadata,omitempty"`
+	Stdout            []byte                      `json:"-"`
 }
 
 // Ancestors of the private cache (e.g. FreeBSD /home) may be symlinks.
@@ -35,6 +39,9 @@ func cacheDir(guid string, create bool) (*os.Root, error) {
 	home, err := os.UserCacheDir()
 	if err != nil {
 		return nil, err
+	}
+	if !filepath.IsAbs(home) {
+		return nil, fmt.Errorf("cache home must be absolute")
 	}
 	base := filepath.Join(home, "ncdu-zfs")
 	if create {

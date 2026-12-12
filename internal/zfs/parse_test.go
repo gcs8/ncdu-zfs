@@ -237,6 +237,10 @@ func TestZDB(t *testing.T) {
 }
 
 func TestCaptureIsolation(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "relative-cache")
+	if _, err := LatestCapture("42", ""); err == nil {
+		t.Fatal("accepted relative cache root")
+	}
 	base := t.TempDir()
 	link := filepath.Join(t.TempDir(), "home")
 	if err := os.Symlink(base, link); err != nil {

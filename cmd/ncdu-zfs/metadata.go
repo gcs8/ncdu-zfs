@@ -22,7 +22,7 @@ func metadataFile(out io.Writer, pool, from string, json bool) error {
 	if err != nil {
 		return err
 	}
-	m, err := analyze.AnalyzeMetadata(z, 0, report.Command("zdb", "-P", "-Lbbbs", pool)+" (file)")
+	m, err := analyze.AnalyzeMetadata(z, zfs.Capture{}, report.Command("zdb", "-P", "-Lbbbs", pool)+" (file)")
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, p
 	if err != nil {
 		return err
 	}
-	r.Metadata, err = analyze.AnalyzeMetadata(z, capture.Ashift, report.Command(capture.Argv...))
+	r.Metadata, err = analyze.AnalyzeMetadata(z, *capture, report.Command(capture.Argv...))
 	if err != nil {
 		return err
 	}
@@ -78,6 +78,12 @@ func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, p
 		how += ": 0 (auto); assumed 12"
 	}
 	r.How["ashift"] = how
+	if capture.Classes != nil {
+		r.How["special"] = report.Command("zpool", "list", "-vp", pool) + ": sum top-level special ALLOC at capture; % = 100 * ALLOC / SIZE"
+	}
+	if !r.AssumedPolicy {
+		r.How["redundant_metadata"] = report.Command("zfs", "get", "-H", "-o", "value", "redundant_metadata", pool) + ": root policy; child overrides may differ"
+	}
 	if execute && o.replay == "" {
 		if err := capture.Save(plan.GUID); err != nil {
 			return errors.Join(r.Write(out, json), fmt.Errorf("save metadata cache: %w", err))

@@ -58,6 +58,34 @@ type Vdev struct {
 	Children              []*Vdev
 }
 
+type ClassSpace struct {
+	Allocated *int64 `json:"allocated"`
+	Size      *int64 `json:"size"`
+}
+
+// ClassSpaceByName sums top-level vdevs only. Unknown contributions
+// propagate independently for allocation and size.
+func ClassSpaceByName(vdevs []*Vdev) map[string]ClassSpace {
+	add := func(sum, n *int64) *int64 {
+		if sum == nil || n == nil || *n > math.MaxInt64-*sum {
+			return nil
+		}
+		return new(*sum + *n)
+	}
+	classes := make(map[string]ClassSpace)
+	for _, v := range vdevs {
+		if strings.HasPrefix(v.Name, "indirect-") && v.Allocated == nil {
+			continue
+		}
+		c, ok := classes[v.Class]
+		if !ok {
+			c = ClassSpace{new(int64), new(int64)}
+		}
+		classes[v.Class] = ClassSpace{add(c.Allocated, v.Allocated), add(c.Size, v.Size)}
+	}
+	return classes
+}
+
 type Dataset struct {
 	Name, Type string
 	Props      Properties

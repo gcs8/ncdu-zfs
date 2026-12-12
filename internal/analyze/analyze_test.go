@@ -132,7 +132,7 @@ func TestSpecialSizing(t *testing.T) {
 	p.excludedMax = 16384
 	p.excludedCount = 4
 	s, err = p.size(hist, 4096, 0)
-	if err != nil || s.Used != p.metadata {
+	if err != nil || s.Used != p.metadata || s.Likely != nil || s.Reason == "" {
 		t.Fatal("no plain files", s, err)
 	}
 }
@@ -144,11 +144,31 @@ func TestMetadataRouting(t *testing.T) {
 		z.Types = append(z.Types, zfs.BlockType{TypeRow: r})
 		z.Total.ASize += r.ASize
 	}
-	m, err := AnalyzeMetadata(z, 12, "zdb")
+	m, err := AnalyzeMetadata(z, zfs.Capture{Ashift: 12}, "zdb")
 	// Only dnode, ZIL and DDT count in Metadata Total. On special:
-	// dnode + deferred free, plus possibly "other", not ZIL or DDT.
-	if err != nil || m.Computed != 3*16384 || m.Eligible != (Range{2 * 16384, 3 * 16384}) ||
-		m.Footprint != (Range{4 * 4096, 9 * 4096}) || len(m.Warnings) != 4 {
+	// dnode, plus possibly "other" and deferred frees, not ZIL or DDT.
+	if err != nil || m.Computed != 3*16384 || m.Eligible != (Range{16384, 3 * 16384}) ||
+		m.Footprint != (Range{2 * 4096, 9 * 4096}) || len(m.Warnings) != 4 || len(m.Notes) != 1 ||
+		m.Sizing[0].Likely == nil || *m.Sizing[0].Likely != 5*4096 {
 		t.Fatal(m, err)
+	}
+}
+
+func TestLikelyAllocation(t *testing.T) {
+	// Four directory BPs, but only two can have a data + parity sector
+	// per copy. Embedded leaves must not double the point estimate.
+	dir := zfs.TypeRow{Type: "ZFS directory", BlockStats: zfs.BlockStats{Count: 4, PSize: 4096, ASize: 32768}}
+	p := mirrorPlan{sector: 4096, raidzOnly: true, policy: "all"}
+	if err := p.account(dir, specialMetadata); err != nil || p.likely != 16384 {
+		t.Fatal(p, err)
+	}
+	// At exactly 5% excluded, keep the interval but withhold Likely.
+	p = mirrorPlan{sector: 4096, excludedMax: 4096, excludedCount: 1, fileMax: 30 * 4096}
+	for _, n := range []int64{20, 21} {
+		h := []zfs.Bucket{{Size: 4096, Physical: zfs.Distribution{Count: n, Size: n * 4096}}}
+		s, err := p.size(h, 4096, 0)
+		if err != nil || (s.Likely != nil) != (n == 21) {
+			t.Fatal(s, err)
+		}
 	}
 }

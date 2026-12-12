@@ -38,6 +38,7 @@ type ClassUsage struct {
 }
 
 type ZDB struct {
+	RAIDZOnly               bool // -s confirms only RAIDZ top-level vdevs.
 	BP                      BlockStats
 	Ganged, Deduped, Cloned *int64
 	Classes                 map[string]ClassUsage
@@ -136,8 +137,34 @@ func parseType(f []string) (TypeRow, error) {
 
 var typeHeader = regexp.MustCompile(`(?m)^\s*Blocks\s+LSIZE\s+PSIZE\s+ASIZE\s+avg\s+comp\s+%Total\s+Type[ \t\r]*$`)
 
+// Use the optional -s footer only as a hint for point estimates. Do
+// not infer RAIDZ from names in a pool row or an indented device path.
+func raidzOnly(hist string) bool {
+	found, devices := false, false
+	for line := range strings.Lines(hist) {
+		if strings.HasPrefix(line, "description ") {
+			devices = true
+			continue
+		}
+		if !devices || !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ") {
+			continue
+		}
+		v := strings.Fields(line)
+		if len(v) == 0 {
+			continue
+		}
+		switch v[0] {
+		case "raidz1", "raidz2", "raidz3":
+			found = true
+		default:
+			return false
+		}
+	}
+	return found
+}
+
 // ParseZDB handles the unscaled -P -Lbbbs tables, not the unrelated
-// non-pointer histogram before them or the -s device report after them.
+// non-pointer histogram before them or individual -s devices.
 func ParseZDB(data []byte) (*ZDB, error) {
 	loc := typeHeader.FindIndex(data)
 	if loc == nil {
@@ -152,6 +179,7 @@ func ParseZDB(data []byte) (*ZDB, error) {
 	if !ok {
 		return nil, fmt.Errorf("missing zdb block size histogram")
 	}
+	z.RAIDZOnly = raidzOnly(hist)
 	var levels []TypeRow
 	for raw := range strings.Lines(types) {
 		f := strings.Fields(raw)

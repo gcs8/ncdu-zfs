@@ -4,7 +4,6 @@ package report
 import (
 	"cmp"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -98,21 +97,8 @@ func poolSummary(p *model.Pool) pool {
 
 func Allocations(p *model.Pool) map[string]*int64 {
 	totals := map[string]*int64{}
-	// Only top-level vdevs count. A missing member makes the sum unknown.
-	for _, v := range p.Vdevs {
-		if strings.HasPrefix(v.Name, "indirect-") && v.Allocated == nil {
-			continue
-		}
-		total, ok := totals[v.Class]
-		if !ok {
-			total = new(int64)
-		}
-		if total == nil || v.Allocated == nil || *v.Allocated > math.MaxInt64-*total {
-			totals[v.Class] = nil
-			continue
-		}
-		*total += *v.Allocated
-		totals[v.Class] = total
+	for name, space := range model.ClassSpaceByName(p.Vdevs) {
+		totals[name] = space.Allocated
 	}
 	return totals
 }

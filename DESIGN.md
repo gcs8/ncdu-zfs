@@ -193,17 +193,24 @@ instead of trying `-e` or probing with zdb.
   types and levels separately; retain file and volume indirect blocks.
   An unsplit type is L0. A split type can have only indirect blocks when
   all leaves are embedded. Refuse tables without level totals (`-bb`).
-- Special-eligible metadata: include deferred frees, exclude ZIL and, if
-  a Dedup class exists, DDT. Include `other` in the upper estimate only.
-  Show current ASIZE separately. It can include RAIDZ parity and padding.
-  The Special class line from `zdb -L` can lag live allocation, especially
-  with log spacemaps; don't interpret it as a fresh `zpool list -vp`.
+- Special-eligible metadata: exclude ZIL and dedicated-class DDT. Include
+  `other` and `deferred free` only in the upper bound. Deferred frees can
+  come from any allocation class. Show their pending count separately.
+- `--run` reads `zpool list -vp POOL` before the walk. Sum ALLOC and SIZE
+  across top-level vdevs per class, not mirror children. Keep this snapshot
+  with the capture. An absent special class in that listing means none.
+  Only offline files and older caches fall back to the `zdb -L` class line.
+  With `log_spacemap` active, per-metaslab space maps flush lazily and `-L`
+  can miss recent changes. On the 16K lab run, zdb reported 156,471,296
+  bytes vs 408,285,184 live even after two syncs. With log spacemaps disabled,
+  the two measurements agreed at all three thresholds.
 - Estimate mirror allocation using `S = 2^ashift` from
   `zpool get -Hp -o value ashift POOL`. Label the assumption of 12 for auto
   (0) or offline input. Per metadata type/level, one copy requires at least
-  PSIZE rounded up to S and at most `PSIZE + Count*(S-512)` rounded down to
-  S. Count can include embedded leaves. Estimate two to three metadata
-  copies, not the source RAIDZ cost. The resulting range is M.
+  PSIZE rounded up to S and at most `PSIZE + phys*(S-512)` rounded down to S,
+  where `phys = min(Count, PSIZE/512)` limits the effect of embedded leaves.
+  Allow up to three metadata copies, not the source RAIDZ cost. The resulting
+  range is M.
 - For `special_small_blocks` thresholds 4K through 128K, physical histogram
   bucket B covers `[B, 2B)` in 512-byte steps. For B below threshold, bound
   mirror bytes by `max(P, C*roundup(B,S))` and
@@ -219,10 +226,25 @@ instead of trying `-e` or probing with zdb.
   range. Divide by 0.75 and round up for usable capacity, then multiply by
   two or three for raw disk. The 25% reserve stops small data spilling into
   metadata headroom; for metadata alone 75% fill is advice, not a limit.
+- Likely estimates used bytes, not capacity to buy. Per row take
+  `max(roundup(PSIZE,S), phys*S)` times three for MOS and `other` or two for
+  dataset metadata. Ignore deferred frees. Read root `redundant_metadata`
+  on live runs (assume `all` otherwise). Reduce copies for L1 data indirects
+  under `most`, noncritical metadata under `some`, and dataset metadata under
+  `none`. Child policies and historical settings can differ. If the `-s`
+  footer shows only RAIDZ vdevs, cap the estimated physical count by
+  `ASIZE/(2*S*copies)` for this point only: each physical copy needs at least
+  one data sector and one parity sector, assuming matching source ashift.
+- For positive thresholds, withhold Likely unless excluded blocks are absent
+  or their upper allocation is below 5% of guaranteed qualifying histogram
+  PSIZE. Estimate partial-bucket excess at half the threshold, estimate
+  partial-sector padding, and subtract one copy of metadata rows whose mean
+  PSIZE fits. Clamp estimates to the ranges and keep them nondecreasing.
 - Cache successful raw stdout as `zdb-blocks-<utc>-<nonce>.txt` under
   `$XDG_CACHE_HOME/ncdu-zfs/<pool-guid>/` (fallback `~/.cache`). Publish
   the JSON header last by rename (argv, SSH host if any, UTC start/end,
-  duration, exit, ashift). Allow symlinked home ancestors but require
+  duration, exit, ashift, class counters and root metadata policy). Require
+  an absolute cache home. Allow symlinked home ancestors but require
   private app and GUID directories (0700) and regular files (0600) within
   an `os.Root`. Ignore corrupt headers. Age starts at capture end.
 - `zdb -d DATASET` header object counts have a separate parser. This report
