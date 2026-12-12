@@ -107,20 +107,33 @@ func Report(w io.Writer, i *model.Inventory, scope string, asJSON bool) error {
 
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_.:@%/-]+$`)
 
+// DestroyTarget formats a single shell word for display only. Reject
+// separators inside a snapshot name rather than expanding a different range.
+func DestroyTarget(dataset, first, last string) (string, error) {
+	if !runner.ValidDataset(dataset) || first == "" || last == "" || strings.ContainsAny(first+last, "@%") {
+		return "", fmt.Errorf("invalid snapshot range")
+	}
+	target := dataset + "@" + first
+	if first != last {
+		target += "%" + last
+	}
+	if err := runner.Check([]string{"zfs", "destroy", "-nvp", target}); err != nil {
+		return "", err
+	}
+	if !shellSafe.MatchString(target) {
+		target = runner.Quote(target)
+	}
+	return target, nil
+}
+
 func Snapshots(w io.Writer, c analyze.Curve, asJSON bool) error {
 	var command string
 	if c.Minimum != nil {
+		_, first, _ := strings.Cut(c.Points[0].Snapshot, "@")
 		_, last, _ := strings.Cut(c.Minimum.Snapshot, "@")
-		target := c.Points[0].Snapshot
-		if c.Minimum.N > 1 {
-			target += "%" + last
-		}
-		// Validate the range and quote it as a single shell word.
-		if err := runner.Check([]string{"zfs", "destroy", "-nvp", target}); err != nil {
+		target, err := DestroyTarget(c.Dataset, first, last)
+		if err != nil {
 			return err
-		}
-		if !shellSafe.MatchString(target) {
-			target = runner.Quote(target)
 		}
 		command = "zfs destroy " + target
 	}

@@ -18,6 +18,28 @@ these panels describe the current dataset. In snapshots, `r` measures reclaim,
 inventory; Esc cancels a refresh. Press `?` for help. `q` closes the current
 panel or quits from the pool and dataset lists.
 
+## Snapshot reclaim
+
+`UNIQUE` is ZFS `used` for a snapshot. `HELD` is the additional space it
+frees once all older snapshots are gone. Press `r` to measure prefixes and
+`h` to rank by held bytes. Unknown marginals stay `?` across sampling gaps.
+Holds and clones stop a prefix; hold tags and clone names explain why.
+
+- `T` finds the smallest oldest-first prefix by bisection. Enter `500MiB`,
+  `10%` of snapshot space, or `avail+20G` for 20 GiB more space. The last
+  form targets that many reclaimable bytes; quotas and reservations can
+  keep actual AVAIL from growing by the full amount.
+- Space toggles individual marks. In chronological order, press `v` and
+  move, or use Shift+Up/Down. Enter measures one contiguous range with a
+  single dry run. Disjoint ranges are not added together. `u` clears marks.
+- After a successful measurement, `c` previews the verify and destroy
+  commands. `y` requests OSC 52 clipboard copy of the manual command without
+  a newline. If unsupported, select the text instead. **The browser never
+  executes that command.** Verify the range again before taking action.
+- `x` asks before exact mode above 200 snapshots. Adaptive progress shows
+  an upper bound. Esc cancels; `R` clears session estimates and measurements
+  and refreshes inventory.
+
 ## Try it without ZFS
 
 ```sh
@@ -33,7 +55,8 @@ Omit `--replay` to inspect local ZFS, or use `--ssh user@host` for a remote
 system. `--timeout` limits each command (default `30s`). `--record DIR`
 captures raw output, including private names and user properties. Keep it
 private. Replay never falls back to live commands. The `report` fixture
-combines the full lab inventory with the recorded `tank/snaptest2` dry runs.
+combines the lab inventory with `tank/snaptest2` prefixes, its hold tags
+and the `s2%s4` range. Try `t`, `T`, `500MiB`, Enter, then `c`.
 The other recordings contain only the commands for their target dataset.
 
 `report [--json] [pool|dataset]` ranks datasets within the selected subtree.

@@ -80,6 +80,9 @@ func (m *browser) View() string {
 	if m.height < 10 {
 		return clip("Enlarge terminal  ·  q quit", m.width)
 	}
+	if m.modal != "" {
+		return m.modalView()
+	}
 	if m.help {
 		return m.helpView()
 	}
@@ -127,7 +130,7 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 		if m.collecting {
 			hints = []string{"Esc cancel"}
 		} else {
-			status = "Running reclaim dry runs…  Esc cancel"
+			status = m.progress.status()
 		}
 		summary = accent.Render(string([]rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")[m.frame%10]) + " " + status)
 	}
@@ -161,6 +164,14 @@ var helpLines = []string{
 	bold.Render("Inspect"),
 	"  i  o  A           Properties, ancestry, ARC",
 	"  t                 Snapshots, oldest first",
+	"  UNIQUE            Bytes held by this snapshot alone",
+	"  HELD              Extra bytes freed after all older snaps go",
+	"  h                 Sort by held / return to creation order",
+	"  T                 Find the smallest oldest-first range",
+	"  Space / v         Toggle mark / extend with movement",
+	"  Shift + ↑ ↓       Extend a range in chronological order",
+	"  Enter / u         Measure marked range / clear selection",
+	"  c then y          Preview command / request clipboard copy",
 	"  r  x              Reclaim dry run / toggle exact and recompute",
 	"  Esc               Cancel refresh or dry run; close panel",
 	"  R                 Refresh inventory",

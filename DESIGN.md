@@ -269,9 +269,10 @@ Views:
    allocation by class, unaccounted gap.
 2. **Datasets** (ncdu list): stacked USED bar, USED, REFER, SNAP, ratio, type.
 3. **Info** (`i`): every property with source, grouped; friendly vs raw name.
-4. **Snapshots** (`S`): oldest-first list with unique/written/refer/holds/
-   clones, reclaim curve column and marginal bar; `r` compute curve, space to
-   mark a range, `t` target bytes → minimal N.
+4. **Snapshots** (`t`): oldest-first list with unique, held (marginal), written,
+   refer, holds, clones and reclaim. `r` computes the curve, `h` sorts by held,
+   `T` finds minimal N. Space toggles marks; `v` extends a range. Enter measures
+   the marked range. `c` previews commands; `y` requests clipboard copy only.
 5. **Ancestry** (`o`): origin chain and clones.
 6. **Metadata** (`M`): zdb tier, cache status, special vdev sizing table.
 7. **ARC** (`A`): size/target/max, data vs metadata, demand metadata hit rate.

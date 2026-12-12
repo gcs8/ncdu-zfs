@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -36,25 +37,58 @@ type browser struct {
 	lines         []string
 	help          bool
 	helpScroll    cursor
-	exact         bool
-	curve         *analyze.Curve
-	points        map[int]analyze.Point
-	peak          int64
-	snapNameWidth int
+	snapshotState
+	cache    *reclaimCache
+	progress *progress
+	latency  time.Duration
+	baseline time.Duration
+	output   io.Writer
 }
 
 type result struct {
 	job       context.Context
 	inventory *model.Inventory
+	baseline  time.Duration
 	curve     *analyze.Curve
+	freed     *int64
 	err       error
 }
 type tick struct{ job context.Context }
 
+// The renderer and OSC 52 commands write from different goroutines.
+type lockedWriter struct {
+	mu  sync.Mutex
+	out io.Writer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.out.Write(p)
+}
+
+func serialized(out io.Writer) io.Writer {
+	w := &lockedWriter{out: out}
+	// Preserve Bubble Tea's term.File detection without promoting an
+	// underlying WriteString method that would bypass the lock.
+	type terminal interface {
+		io.ReadCloser
+		Fd() uintptr
+	}
+	if f, ok := out.(terminal); ok {
+		return struct {
+			*lockedWriter
+			terminal
+		}{w, f}
+	}
+	return w
+}
+
 func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	m := newBrowser(ctx, c, scope)
-	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithOutput(out)).Run()
+	m.output = serialized(out)
+	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithOutput(m.output)).Run()
 	// Bubble Tea does not join outstanding commands. Drain the active IO
 	// before the CLI closes the SSH master or the recording directory.
 	cancel()
@@ -65,7 +99,7 @@ func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer) erro
 func newBrowser(ctx context.Context, c zfs.Collector, scope string) *browser {
 	idle := make(chan struct{}, 1)
 	idle <- struct{}{}
-	return &browser{idle: idle, ctx: ctx, collector: c, dir: scope, order: "s", width: 80, height: 24}
+	return &browser{cache: newCache(), idle: idle, ctx: ctx, collector: c, dir: scope, order: "s", width: 80, height: 24}
 }
 
 func (m *browser) Init() tea.Cmd { return m.start(nil) }
@@ -90,10 +124,14 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 	m.active, m.cancel = ctx, cancel
 	m.notice = ""
 	m.collecting = d == nil
-	if !m.collecting {
-		m.curve, m.points, m.peak = nil, nil, 0
+	opt := analyze.Options{Exact: m.exact, Target: m.target, SearchOnly: m.target > 0}
+	if m.collecting {
+		m.cache = newCache()
+		m.latency = 0
+	} else {
+		m.progress = plan(d, opt.Exact, opt.Target, m.marked != nil)
 	}
-	exact := m.exact
+	cache, p, marked := m.cache, m.progress, m.marked
 	return tea.Batch(pulse(ctx), func() tea.Msg {
 		select {
 		case <-ctx.Done():
@@ -105,11 +143,12 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 			return nil
 		}
 		if d == nil {
-			i, err := m.collector.Collect(ctx)
-			return result{job: ctx, inventory: i, err: err}
+			timer := &timingRunner{Runner: m.collector.Runner}
+			c := zfs.Collector{Runner: timer}
+			i, err := c.Collect(ctx)
+			return result{job: ctx, inventory: i, err: err, baseline: timer.total / time.Duration(max(timer.count, 1))}
 		}
-		curve, err := analyze.Reclaim(ctx, d, m.collector.DryRun, analyze.Options{Exact: exact})
-		return result{job: ctx, curve: &curve, err: err}
+		return cache.measure(ctx, m.collector, d, opt, marked, p)
 	})
 }
 
@@ -118,23 +157,37 @@ func (m *browser) finish(r result) {
 		return
 	}
 	m.stop()
+	if r.curve != nil || r.freed != nil {
+		if n := m.progress.calls.Load(); n > 0 {
+			m.latency = m.progress.elapsed / time.Duration(n)
+		}
+	}
 	if r.err != nil {
 		m.notice = r.err.Error()
+		return
+	}
+	if r.freed != nil {
+		m.freed = r.freed
 		return
 	}
 	if r.curve != nil {
 		m.curve = r.curve
 		m.points = make(map[int]analyze.Point, len(r.curve.Points))
+		m.peak = 0
 		for _, p := range r.curve.Points {
 			m.points[p.N] = p
 			if p.Marginal != nil {
 				m.peak = max(m.peak, *p.Marginal)
 			}
 		}
+		if m.heldOrder != nil {
+			m.sortHeld(true)
+		}
 		return
 	}
 	focus := m.focusID()
 	m.inv = r.inventory
+	m.baseline = r.baseline
 	if m.dir != "" && m.inv.Datasets[m.dir] == nil {
 		missing := m.dir
 		m.open("", "")
@@ -169,6 +222,18 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, pulse(v.job)
 		}
 	case tea.KeyMsg:
+		if v.Paste && m.modal == "target" {
+			if !m.modalFits() {
+				return m, nil
+			}
+			for _, ch := range v.Runes {
+				if ch >= 32 && ch < 127 && len(m.input) < 64 {
+					m.notice = ""
+					m.input += string(ch)
+				}
+			}
+			return m, nil
+		}
 		// Terminals can coalesce repeated keypresses in a single read.
 		if v.Type == tea.KeyRunes && !v.Alt && !v.Paste && len(v.Runes) > 1 {
 			var cmds []tea.Cmd
@@ -192,8 +257,8 @@ func (m *browser) setPanel(panel string) {
 	}
 	m.panel = panel
 	m.detail = cursor{}
-	m.exact = false
-	m.curve, m.points, m.lines = nil, nil, nil
+	m.snapshotState = snapshotState{anchor: -1}
+	m.lines = nil
 	m.notice = ""
 	m.panelLines()
 }
@@ -204,6 +269,12 @@ func (m *browser) key(k string) tea.Cmd {
 	if k == "ctrl+c" || k == "q" && !m.help && m.panel == "" {
 		m.stop()
 		return tea.Quit
+	}
+	if !m.visual && k != "shift+up" && k != "shift+down" {
+		m.anchor = -1
+	}
+	if m.modal != "" {
+		return m.modalKey(k)
 	}
 	if k == "?" {
 		m.help = !m.help
@@ -252,23 +323,15 @@ func (m *browser) key(k string) tea.Cmd {
 		}
 		return nil
 	}
+	if m.panel == "Snapshots" && k != "esc" && k != "q" && k != "left" && k != "backspace" {
+		return m.snapshotKey(k)
+	}
 	if m.panel != "" {
 		switch k {
 		case "esc", "q", "h", "left", "backspace":
 			m.setPanel("")
-		case "r", "x":
-			if m.panel == "Snapshots" {
-				if k == "x" {
-					m.exact = !m.exact
-				}
-				return m.start(d)
-			}
 		default:
-			count := max(1, len(m.lines)-m.page()+1)
-			if m.panel == "Snapshots" {
-				count = len(d.Snapshots)
-			}
-			m.detail.move(k, count, m.page())
+			m.detail.move(k, max(1, len(m.lines)-m.page()+1), m.page())
 		}
 		return nil
 	}

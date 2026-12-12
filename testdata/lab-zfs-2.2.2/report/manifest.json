@@ -180,5 +180,31 @@
     "exit": 0,
     "stdout": "0012.stdout",
     "stderr": "0012.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "holds",
+      "-H",
+      "tank/snaptest2@s5"
+    ],
+    "timestamp": "2026-12-12T08:46:26.509788101Z",
+    "duration_ns": 33925484,
+    "exit": 0,
+    "stdout": "0013.stdout",
+    "stderr": "0013.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/snaptest2@s2%s4"
+    ],
+    "timestamp": "2026-12-12T08:46:29.1410798Z",
+    "duration_ns": 41912541,
+    "exit": 0,
+    "stdout": "0014.stdout",
+    "stderr": "0014.stderr"
   }
 ]

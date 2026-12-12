@@ -77,6 +77,11 @@ func TestSampledTarget(t *testing.T) {
 	if calls > 24 || len(c.Points) != calls || c.Minimum.N != 301 || c.Points[0].N != 1 || c.Points[calls-1].N != 1025 {
 		t.Fatalf("lost target or exceeded budget: %+v", c)
 	}
+	calls = 0
+	search, err := Reclaim(t.Context(), d, dry, Options{SearchOnly: true, Target: 800})
+	if err != nil || search.Minimum == nil || search.Minimum.N != 800 || calls > 12 {
+		t.Fatalf("target bisection: %+v, %d calls: %v", search.Minimum, calls, err)
+	}
 	for _, p := range c.Points {
 		if p.N == 800 && p.Marginal != nil && *p.Marginal == 10001 {
 			return
