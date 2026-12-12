@@ -96,8 +96,9 @@ values, numbers are exact bytes, `-` is not-applicable.
 `zfs get all` is used for datasets because unknown property names in a
 `-o` list abort on older releases; `all` is version-robust and also returns
 user properties. Put the value last so embedded tabs and newlines survive;
-identify rows by a known name, property and source. For `snapshots`, limit
-the name listing to `-d 0 DATASET` and the property query to that dataset.
+identify rows by name, property and source. A new dataset or pool appearing
+between listings must start with its `type` or `size` row, respectively.
+For `snapshots`, use the requested dataset name directly without a name scan.
 Missing properties are **unknown**, never zero. The model
 keeps value + source and distinguishes `-` (not applicable) from absent.
 
@@ -135,7 +136,8 @@ level reconciles `zpool list` allocated vs root dataset `used` (raidz parity,
 metadata, reservations, `.reserved` style datasets on QuantaStor) and shows
 the gap instead of hiding it.
 
-Compression: subtract `usedbyrefreservation` for the dataset and its descendants
+Compression: display the reported `compressratio`. To calculate physical bytes,
+subtract `usedbyrefreservation` for the dataset and its descendants
 from `used`, plus `max(0, reservation - used)` for each descendant. The latter
 is charged to the parent, not the dataset itself. Cache this sum per dataset
 and inventory. Missing inputs or overflow make physical bytes unknown.

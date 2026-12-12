@@ -52,17 +52,23 @@ func NewSSH(host string, timeout time.Duration, sudo bool) (*SSH, error) {
 	if !destination.MatchString(host) {
 		return nil, fmt.Errorf("invalid SSH destination %q", host)
 	}
-	dir, err := os.MkdirTemp("", "ncdu-zfs-")
+	base := os.TempDir()
+	// MkdirTemp adds up to ten digits. Leave room for OpenSSH's suffix
+	// and avoid percent expansion in the control socket path.
+	if strings.Contains(base, "%") || len(filepath.Join(base, "nz-0000000000", "c")) > 80 {
+		base = "/tmp"
+	}
+	dir, err := os.MkdirTemp(base, "nz-")
 	if err != nil {
 		return nil, fmt.Errorf("SSH control directory: %w", err)
 	}
-	return &SSH{host: host, dir: dir, timeout: timeout, sudo: sudo}, nil
+	return &SSH{host: host, dir: dir, timeout: commandTimeout(timeout), sudo: sudo}, nil
 }
 
 func (s *SSH) args() []string {
 	seconds := max(1, min(10, int(s.timeout/time.Second)))
 	return []string{"ssh", "-T", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes",
-		"-o", fmt.Sprintf("ConnectTimeout=%d", seconds), "-S", filepath.Join(s.dir, "ctl")}
+		"-o", fmt.Sprintf("ConnectTimeout=%d", seconds), "-S", strings.ReplaceAll(filepath.Join(s.dir, "c"), "%", "%%")}
 }
 
 func (s *SSH) Close() {
@@ -106,11 +112,15 @@ func remote(a []string) string {
 	return b.String()
 }
 
-func execute(ctx context.Context, timeout time.Duration, a []string) (Result, error) {
+func commandTimeout(timeout time.Duration) time.Duration {
 	if timeout <= 0 {
-		timeout = 30 * time.Second
+		return 30 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	return timeout
+}
+
+func execute(ctx context.Context, timeout time.Duration, a []string) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, commandTimeout(timeout))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, a[0], a[1:]...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
