@@ -38,9 +38,10 @@ Allowed:
 - `zpool list`, `zpool get`, `zpool status`, `zpool iostat` (bounded, no
   interval loop), `zpool version`.
 - `zdb` with read-only inspection flags only (`-b` family, `-L`, `-s`, `-d`
-  family on a dataset, `-D` family, `-C`, `-P`, optional leading `-U` with a
-  clean absolute cache file path other than `/` and outside `/dev` and `/proc`). Never `-e` write paths, never
-  `-F`/`-X` style recovery flags, never `-R` raw reads. zdb is **opt-in**: the
+  family on a dataset, `-D` family, `-C`, `-P`). Require leading `-U` with a
+  clean absolute cache file path other than `/` and outside `/dev` and `/proc`.
+  Permit only `test -f PATH` and `test -s PATH` for cache preflight, without
+  sudo. No `-e` discovery, `-F`/`-X` recovery or `-R` raw reads. zdb is **opt-in**: the
   UI shows the exact command and an estimate warning and only runs it after an
   explicit key press; results are cached.
 - `uname -s` and the two fixed `find` templates below, only for explicit
@@ -178,15 +179,29 @@ request. Dry runs are cancellable and cached per (dataset, guid range).
 
 `ncdu-zfs metadata POOL` previews the exact command and reads the newest
 successful cache entry for this pool GUID and SSH host, if any. Only `--run`
-starts `zdb -P -Lbbbs POOL`. This reads every block, can take hours and
+starts `zdb -U PATH -P -Lbbbs POOL`. This reads every block, can take hours and
 usually needs root (`--sudo` adds `sudo -n`). The traversal defaults to a
 12-hour timeout; set `--zdb-timeout` to override it. `--from FILE` analyzes
 unscaled stdout offline without consulting ZFS or the cache.
 
-On TrueNAS a non-default cache file can be essential. Read
-`zpool get -H -o value cachefile POOL` first. For a clean absolute path use
-`zdb -U PATH -P -Lbbbs POOL`; `-` or empty needs no `-U`. Report `none`
-instead of trying `-e` or probing with zdb.
+Read `zpool get -H -o value cachefile POOL`. Always pin the reported
+absolute path (including `/data/zfs/zpool.cache` on the CORE lab). For `-`
+or empty use `/etc/zfs/zpool.cache` on both Linux and FreeBSD. This is
+`ZPOOL_CACHE` in all three releases. `/boot/zfs/zpool.cache` is FreeBSD's
+`ZPOOL_CACHE_BOOT` fallback on open failure, not the default. We do not
+choose it automatically. An explicit property pointing there is honored.
+
+- [zfs-2.1.14 zfs.h:852-853](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/include/sys/fs/zfs.h#L852-L853) and [zfs-2.1.14 spa_config.c:70-107](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa_config.c#L70-L107)
+- [zfs-2.2.2 zfs.h:945-946](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/include/sys/fs/zfs.h#L945-L946) and [zfs-2.2.2 spa_config.c:70-109](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa_config.c#L70-L109)
+- [zfs-2.3.9 zfs.h:994-995](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/include/sys/fs/zfs.h#L994-L995) and [zfs-2.3.9 spa_config.c:71-110](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa_config.c#L71-L110)
+
+Require a regular, nonempty file on the inspected host. Refuse `none`,
+missing and empty caches. The check does not guarantee readable or current
+contents or pin an inode across the check and open. FreeBSD may still try
+its boot fallback if the actual open fails. Explicit `-U` prevents the
+OpenZFS 2.3.9 automatic device search. Never try `-e` or probe with zdb.
+Strip `SPA_CONFIG_PATH` and `ZDB_*` before execution; remote commands
+start with a clean environment containing the remote PATH and `LC_ALL=C`.
 
 - Pool metadata: prefer `Metadata Total` ASIZE (2.2+). Also compute the 2.1
   fallback from Total ASIZE: subtract L0 of `ZFS plain file`, `zvol object`,

@@ -29,7 +29,7 @@ func (c Collector) poolValue(ctx context.Context, pool, property string) (string
 	return trimLine(string(r.Stdout)), nil
 }
 
-// PlanMetadata runs only cheap zpool queries. In particular, never probe
+// PlanMetadata uses only zpool and file metadata. In particular, never probe
 // for a pool by trying zdb, and never retry with -e.
 func (c Collector) PlanMetadata(ctx context.Context, pool string, sudo bool) (MetadataPlan, error) {
 	var p MetadataPlan
@@ -48,18 +48,28 @@ func (c Collector) PlanMetadata(ctx context.Context, pool string, sudo bool) (Me
 	if err != nil {
 		return p, err
 	}
-	a := []string{"zdb"}
 	switch cache {
 	case "none":
-		p.Unavailable = "cachefile=none: zdb cannot find this pool without -e, which is not allowed"
+		p.Unavailable = "cachefile=none: zdb device discovery is disabled"
 		return p, nil
 	case "-", "":
-	default:
-		a = append(a, "-U", cache)
+		// ZPOOL_CACHE on Linux and FreeBSD. ZPOOL_CACHE_BOOT is only a
+		// FreeBSD open-error fallback, not the default to select here.
+		cache = "/etc/zfs/zpool.cache"
 	}
-	a = append(a, "-P", "-Lbbbs", pool)
+	a := []string{"zdb", "-U", cache, "-P", "-Lbbbs", pool}
 	if err := runner.Check(a); err != nil {
 		return p, fmt.Errorf("invalid zdb cachefile %q: %w", cache, err)
+	}
+	for _, flag := range []string{"-f", "-s"} {
+		res, err := c.Runner.Run(ctx, []string{"test", flag, cache})
+		if err != nil {
+			return p, fmt.Errorf("check zdb cachefile %q: %w", cache, err)
+		}
+		if res.Exit != 0 {
+			p.Unavailable = fmt.Sprintf("cachefile %q missing, empty, inaccessible or not regular; zdb device discovery is disabled", cache)
+			return p, nil
+		}
 	}
 	if sudo {
 		a = append([]string{"sudo", "-n"}, a...)

@@ -22,7 +22,7 @@ func metadataFile(out io.Writer, pool, from string, json bool) error {
 	if err != nil {
 		return err
 	}
-	m, err := analyze.AnalyzeMetadata(z, zfs.Capture{}, report.Command("zdb", "-P", "-Lbbbs", pool)+" (file)")
+	m, err := analyze.AnalyzeMetadata(z, zfs.Capture{}, "offline zdb capture")
 	if err != nil {
 		return err
 	}

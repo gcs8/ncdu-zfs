@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -165,11 +167,21 @@ func TestMetadataFrom(t *testing.T) {
 }
 
 type previewRunner struct {
-	t     *testing.T
-	cache string
+	t           *testing.T
+	cache       string
+	defaultFile string // substitute for the system default in missing/empty tests
 }
 
 func (r previewRunner) Run(_ context.Context, a []string) (runner.Result, error) {
+	if len(a) == 3 && a[0] == "test" && (a[1] == "-s" || a[1] == "-f") {
+		if a[2] == "/etc/zfs/zpool.cache" && r.defaultFile != "" {
+			return (runner.Local{}).Run(r.t.Context(), []string{"test", a[1], r.defaultFile})
+		}
+		if a[2] == "/etc/zfs/zpool.cache" || a[2] == "/data/zfs/zpool.cache" {
+			return runner.Result{}, nil
+		}
+		return (runner.Local{}).Run(r.t.Context(), a)
+	}
 	if len(a) != 7 || a[0] != "zpool" || a[1] != "get" || a[6] != "lab pool" {
 		r.t.Fatalf("unexpected preview command: %q", a)
 	}
@@ -187,18 +199,52 @@ func (r previewRunner) Run(_ context.Context, a []string) (runner.Result, error)
 func TestMetadataPreview(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	for _, tc := range []struct{ cache, want string }{
-		{"-", "sudo -n zdb -P -Lbbbs 'lab pool'"},
+		{"-", "sudo -n zdb -U /etc/zfs/zpool.cache -P -Lbbbs 'lab pool'"},
+		{"", "sudo -n zdb -U /etc/zfs/zpool.cache -P -Lbbbs 'lab pool'"},
 		{"none", ""},
 		{"/data/zfs/zpool.cache", "sudo -n zdb -U /data/zfs/zpool.cache -P -Lbbbs 'lab pool'"},
 	} {
 		var b bytes.Buffer
-		c := zfs.Collector{Runner: previewRunner{t, tc.cache}}
+		c := zfs.Collector{Runner: previewRunner{t: t, cache: tc.cache}}
 		if err := (options{sudo: true}).metadata(t.Context(), &b, c, "lab pool", false, true); err != nil {
 			t.Fatal(err)
 		}
 		var r struct{ Command, Warning string }
 		if err := json.Unmarshal(b.Bytes(), &r); err != nil || r.Command != tc.want || r.Warning == "" {
 			t.Fatal(r, err)
+		}
+	}
+}
+
+func TestMetadataCacheProbe(t *testing.T) {
+	for _, useDefault := range []bool{false, true} {
+		file := filepath.Join(t.TempDir(), "pool cache")
+		property, want := file, file
+		if useDefault {
+			property, want = "-", "/etc/zfs/zpool.cache"
+		}
+		c := zfs.Collector{Runner: previewRunner{t: t, cache: property, defaultFile: file}}
+		for _, state := range []string{"missing", "empty", "present"} {
+			if state != "missing" {
+				var data []byte
+				if state == "present" {
+					data = []byte{1}
+				}
+				if err := os.WriteFile(file, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, err := c.PlanMetadata(t.Context(), "lab pool", false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state == "present" {
+				if len(p.Argv) < 3 || p.Argv[1] != "-U" || p.Argv[2] != want {
+					t.Errorf("lost cache path: %+v", p)
+				}
+			} else if len(p.Argv) != 0 || p.Unavailable == "" {
+				t.Errorf("offered %s cache: %+v", state, p)
+			}
 		}
 	}
 }

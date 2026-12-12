@@ -23,12 +23,13 @@ func TestAllowlist(t *testing.T) {
 		"zfs diff -FHt tank@a tank",
 		"zfs holds tank@x",
 		"zpool iostat -v tank",
-		"zdb -P -Lbbbs tank",
+		"zdb -U /etc/zfs/zpool.cache -P -Lbbbs tank",
+		"test -s /etc/zfs/zpool.cache",
 		"zdb -U /data/zfs/zpool.cache -P -Lbbbs Dev-Pool",
 		"zpool get -H -o value cachefile tank",
 		"zpool get -Hp -o value ashift tank",
 		"zfs get -Hp -o value -t filesystem -r copies tank",
-		"zdb -dd tank/fs",
+		"zdb -U /data/cache -dd tank/fs",
 		"cat /proc/spl/kstat/zfs/arcstats",
 		"sysctl -q kstat.zfs.misc.arcstats",
 	} {
@@ -63,6 +64,8 @@ func TestAllowlist(t *testing.T) {
 		"cat /proc/spl/kstat/zfs/../../keys",
 		"sysctl -q kstat.zfs.misc.arcstats=0",
 		"zdb -F",
+		"zdb -P -Lbbbs tank", "zdb -C tank", "zdb -dd tank/fs", "zdb -U /cache -U /other -C tank",
+		"test -s relative", "test -s /dev/zero", "test -s /proc/1/status", "test -s /etc/../cache", "test -s /cache extra", "test -w /cache",
 		"zdb -U relative/path -b tank",
 		"zdb -U / -b tank",
 		"zdb -U /dev/zero -b tank",
@@ -116,11 +119,12 @@ func TestAllowlist(t *testing.T) {
 			t.Errorf("accepted %q", sep)
 		}
 	}
-	if check([]string{"sudo", "-n", "zdb", "-D", "tank"}, true) != nil ||
+	if check([]string{"sudo", "-n", "zdb", "-U", "/etc/zfs/zpool.cache", "-D", "tank"}, true) != nil ||
+		check([]string{"sudo", "-n", "zdb", "-D", "tank"}, true) == nil ||
 		check([]string{"sudo", "-n", "zfs", "get", "all"}, true) == nil {
 		t.Fatal("sudo scope")
 	}
-	if got := remote([]string{"zfs", "get", "a'; echo x"}); got != `exec env LC_ALL=C 'zfs' 'get' 'a'\''; echo x'` {
+	if got := remote([]string{"zfs", "get", "a'; echo x"}); got != `exec env -i PATH="$PATH" LC_ALL=C 'zfs' 'get' 'a'\''; echo x'` {
 		t.Errorf("unsafe quoting: %q", got)
 	}
 }
@@ -180,9 +184,14 @@ func TestRemoteZDB(t *testing.T) {
 	}
 	// Exercise the real remote shell string, but simulate a server that never
 	// allocates a terminal. Nothing outside the temporary PATH can run as sudo.
-	script("ssh", `for arg do :; done; exec /bin/sh -c "$arg"`)
+	script("ssh", `export SPA_CONFIG_PATH=remote ZDB_DDT_UNIQUE_AGE_HIST=yes ZDB_FUTURE=remote
+ for arg do :; done; exec /bin/sh -c "$arg"`)
 	script("sudo", `echo unexpected; exit 9`)
-	script("zdb", `printf '%s\n' "$@"; echo diagnostic >&2; exit 7`)
+	script("zdb", `test -z "${SPA_CONFIG_PATH+x}${ZDB_DDT_UNIQUE_AGE_HIST+x}${ZDB_FUTURE+x}" || exit 8
+ printf '%s\n' "$@"; echo diagnostic >&2; exit 7`)
+	t.Setenv("SPA_CONFIG_PATH", "local")
+	t.Setenv("ZDB_DDT_UNIQUE_AGE_HIST", "yes")
+	t.Setenv("ZDB_FUTURE", "local")
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	s, err := NewSSH("test", 0, 0, 0, true)
 	if err != nil {
@@ -190,6 +199,9 @@ func TestRemoteZDB(t *testing.T) {
 	}
 	defer os.RemoveAll(s.dir)
 	a := []string{"zdb", "-U", "/data/a' ; echo BAD; $(echo unsafe)", "-P", "-Lbbbs", "lab pool"}
+	if r, err := (Local{}).Run(t.Context(), a); err != nil || r.Exit != 7 {
+		t.Errorf("local zdb inherited overrides: %d %v", r.Exit, err)
+	}
 	r, err := s.Run(t.Context(), a)
 	if err != nil || r.Exit != 7 || string(r.Stdout) != strings.Join(a[1:], "\n")+"\n" || string(r.Stderr) != "diagnostic\n" {
 		t.Errorf("separate streams, status or quoting lost: %+v %v", r, err)

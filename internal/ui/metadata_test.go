@@ -16,13 +16,16 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
-// Refuse everything except the cheap planning reads, even through sudo.
+// Refuse everything except the unprivileged planning reads.
 type planOnly struct {
 	t    *testing.T
 	guid string
 }
 
 func (p *planOnly) Run(_ context.Context, a []string) (runner.Result, error) {
+	if len(a) == 3 && a[0] == "test" && (a[1] == "-s" || a[1] == "-f") && a[2] == "/data/zfs/zpool.cache" {
+		return runner.Result{}, nil
+	}
 	if len(a) != 7 || a[0] != "zpool" || a[1] != "get" || a[6] != "lab pool" {
 		p.t.Fatalf("implicit command: %q", a)
 	}
