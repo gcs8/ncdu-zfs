@@ -190,3 +190,13 @@ command is **not executed**. Recheck the dataset and range before acting:
 recordings and live measurements can go stale.
 
 Developer note: run `go test -race -count=1 ./...` locally with cgo; the CI runner lacks a C compiler.
+
+## License
+
+ncdu-zfs is licensed under the [MIT License](LICENSE). Release archives also
+include [third-party notices](THIRD_PARTY_NOTICES.md) for the Go standard
+library and the modules used by the three release targets.
+
+After changing dependencies or the Go toolchain, regenerate the notices with
+`bash scripts/third-party-notices.sh > THIRD_PARTY_NOTICES.md`. CI checks the
+result. Missing licenses or unrecognized license text require review.

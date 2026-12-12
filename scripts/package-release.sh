@@ -22,8 +22,7 @@ epoch=$(git log -1 --format=%ct)
 mkdir dist
 stage=$(mktemp -d dist/stage.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
-files=(ncdu-zfs README.md)
-if [[ -f LICENSE ]]; then files+=(LICENSE); fi
+files=(ncdu-zfs README.md LICENSE THIRD_PARTY_NOTICES.md)
 cp "${files[@]:1}" "$stage/"
 for target in linux/amd64 linux/arm64 freebsd/amd64; do
   GOOS=${target%/*} GOARCH=${target#*/} go build -mod=readonly -trimpath -buildvcs=true \
