@@ -236,6 +236,17 @@ func TestZDB(t *testing.T) {
 	}
 }
 
+func TestMaxCopies(t *testing.T) {
+	if n, err := maxCopies([]byte("1\r\n3\r\n2\r\n")); err != nil || n != 3 {
+		t.Fatal(n, err)
+	}
+	for _, bad := range []string{"", "1\n-\n", "3\n4\n"} {
+		if _, err := maxCopies([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
 func TestCaptureIsolation(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", "relative-cache")
 	if _, err := LatestCapture("42", ""); err == nil {
@@ -247,7 +258,7 @@ func TestCaptureIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CACHE_HOME", link)
-	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "lab", End: time.Unix(1, 0), Stdout: []byte("raw")}
+	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "lab", MaxCopies: 3, End: time.Unix(1, 0), Stdout: []byte("raw")}
 	if err := c.Save("42"); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +270,7 @@ func TestCaptureIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := LatestCapture("42", "lab")
-	if err != nil || got == nil || string(got.Stdout) != "raw" {
+	if err != nil || got == nil || got.MaxCopies != 3 || string(got.Stdout) != "raw" {
 		t.Fatal(got, err)
 	}
 	if err := os.Remove(bad); err != nil {

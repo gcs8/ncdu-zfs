@@ -22,6 +22,7 @@ func TestAllowlist(t *testing.T) {
 		"zdb -U /data/zfs/zpool.cache -P -Lbbbs Dev-Pool",
 		"zpool get -H -o value cachefile tank",
 		"zpool get -Hp -o value ashift tank",
+		"zfs get -Hp -o value -t filesystem -r copies tank",
 		"zdb -dd tank/fs",
 		"cat /proc/spl/kstat/zfs/arcstats",
 		"sysctl -q kstat.zfs.misc.arcstats",

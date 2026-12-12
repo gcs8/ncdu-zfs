@@ -218,16 +218,21 @@ instead of trying `-e` or probing with zdb.
   bucket B covers `[B, 2B)` in 512-byte steps. For B below threshold, bound
   mirror bytes by `max(P, C*roundup(B,S))` and
   `min(P+C*(S-512), C*roundup(2B-512,S))`, using count C and total PSIZE P.
-  At B equal to threshold, count only exact fits. The other blocks each
-  consume 512 to B-512 bytes of excess above `C*B`.
+  Round these bounds inward to whole sectors. At B equal to threshold,
+  count only exact fits. The other blocks each consume 512 to B-512 bytes
+  of excess above `C*B`.
 - Only plain-file L0 data qualifies. The mixed histogram cannot identify
   individual zvol blocks. For the lower bound subtract one metadata copy
   and possible exclusions (including deferred frees), capped for exclusions
   at `min(excluded bytes, excluded count * roundup(T,S))`. Floor at zero.
-  Cap the high estimate at the sector-rounded upper bound for file L0.
-  Keep the strongest lower bound across increasing thresholds. These data
-  ranges assume one data copy and can understate `copies>1`. Warn
-  on zvol L0, ganging, deduplication and cloning. Add M to the small-file
+  Keep the strongest lower bound across increasing thresholds. Cap the
+  one-copy high estimate at the sector-rounded upper bound for file L0.
+- Before traversal, read `zfs get -Hp -o value -t filesystem -r copies POOL`.
+  Multiply only the small-file high estimate by the highest observed value
+  (1, 2 or 3). This includes child overrides, not historical settings. Fail
+  on missing or invalid readings. Offline input and older captures assume
+  `copies=1` and warn that two or three copies can require 2-3x the space.
+  Warn on zvol L0, ganging, deduplication and cloning. Add M to the small-file
   range. Divide by 0.75 and round up for usable capacity, then multiply by
   two or three for raw disk. The 25% reserve stops small data spilling into
   metadata headroom; for metadata alone 75% fill is advice, not a limit.
@@ -236,8 +241,8 @@ instead of trying `-e` or probing with zdb.
 - Cache successful raw stdout as `zdb-blocks-<utc>-<nonce>.txt` under
   `$XDG_CACHE_HOME/ncdu-zfs/<pool-guid>/` (fallback `~/.cache`). Publish
   the JSON header last by rename (argv, SSH host if any, UTC start/end,
-  duration, exit, ashift and class counters). Require an absolute cache home.
-  Allow symlinked home ancestors but require
+  duration, exit, ashift, max copies and class counters). Require an absolute
+  cache home. Allow symlinked home ancestors but require
   private app and GUID directories (0700) and regular files (0600) within
   an `os.Root`. Ignore corrupt headers. Age starts at capture end.
 - `zdb -d DATASET` header object counts have a separate parser. This report

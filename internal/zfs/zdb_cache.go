@@ -18,15 +18,16 @@ import (
 )
 
 type Capture struct {
-	Argv     []string                    `json:"argv"`
-	Host     string                      `json:"host,omitempty"`
-	Start    time.Time                   `json:"start"`
-	End      time.Time                   `json:"end"`
-	Duration time.Duration               `json:"duration_ns"`
-	Exit     int                         `json:"exit"`
-	Ashift   int                         `json:"ashift"`
-	Classes  map[string]model.ClassSpace `json:"classes"`
-	Stdout   []byte                      `json:"-"`
+	Argv      []string                    `json:"argv"`
+	Host      string                      `json:"host,omitempty"`
+	Start     time.Time                   `json:"start"`
+	End       time.Time                   `json:"end"`
+	Duration  time.Duration               `json:"duration_ns"`
+	Exit      int                         `json:"exit"`
+	Ashift    int                         `json:"ashift"`
+	MaxCopies int64                       `json:"max_copies,omitempty"`
+	Classes   map[string]model.ClassSpace `json:"classes"`
+	Stdout    []byte                      `json:"-"`
 }
 
 // Ancestors of the private cache (e.g. FreeBSD /home) may be symlinks.

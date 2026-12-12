@@ -78,6 +78,9 @@ func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, p
 		how += ": 0 (auto); assumed 12"
 	}
 	r.How["ashift"] = how
+	if !r.CopiesAssumed {
+		r.How["copies"] = zfs.CopiesCommand + " " + report.Command(pool) + ": maximum at capture, not historical settings"
+	}
 	if capture.Classes != nil {
 		r.How["special"] = report.Command("zpool", "list", "-vp", pool) + ": sum top-level special ALLOC at capture; % = 100 * ALLOC / SIZE"
 	}

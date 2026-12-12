@@ -115,10 +115,13 @@ func bucketBytes(bucket zfs.Bucket, t, s int64) (Range, error) {
 		leastLarger := (extra + maxExtra - 1) / maxExtra
 		return Range{max(0, c-extra/512) * floor, (c - leastLarger) * floor}, nil
 	}
-	return Range{max(n, c*floor), min(n+c*(s-512), c*roundup(2*b-512, s))}, nil
+	// Both endpoints describe whole sectors; round inward.
+	low := max(roundup(n, s), c*floor)
+	high := min((n+c*(s-512))/s*s, c*roundup(2*b-512, s))
+	return Range{low, high}, nil
 }
 
-func (p mirrorPlan) size(hist []zfs.Bucket, t, priorLow int64) (Sizing, error) {
+func (p mirrorPlan) size(hist []zfs.Bucket, t, priorLow, copies int64) (Sizing, error) {
 	var small Range
 	for _, b := range hist {
 		r, err := bucketBytes(b, t, p.sector)
@@ -145,9 +148,12 @@ func (p mirrorPlan) size(hist []zfs.Bucket, t, priorLow int64) (Sizing, error) {
 	if small.Low > small.High {
 		return Sizing{}, fmt.Errorf("histogram exceeds plain-file L0 footprint")
 	}
-	if small.High > maxUsed-p.metadata.High {
+	// PSIZE counts each file block once. Only the data upper bound
+	// scales with the largest filesystem copies setting.
+	if small.High > (maxUsed-p.metadata.High)/copies {
 		return Sizing{}, errCapacity
 	}
+	small.High *= copies
 	used := Range{p.metadata.Low + small.Low, p.metadata.High + small.High}
 	usable := Range{(4*used.Low + 2) / 3, (4*used.High + 2) / 3}
 	return Sizing{Threshold: t, Small: small, Used: used, Usable: usable,

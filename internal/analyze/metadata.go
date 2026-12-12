@@ -37,6 +37,8 @@ type SpecialUsage struct {
 }
 
 type Metadata struct {
+	MaxCopies     int64             `json:"max_copies"`
+	CopiesAssumed bool              `json:"copies_assumed"`
 	SpecialSource string            `json:"special_source,omitempty"`
 	Notes         []string          `json:"notes,omitempty"`
 	Allocated     int64             `json:"allocated"`
@@ -157,6 +159,13 @@ func (m *Metadata) classify(z *zfs.ZDB, plan *mirrorPlan) error {
 	return nil
 }
 
+func (m *Metadata) CopiesLabel() string {
+	if m.CopiesAssumed {
+		return "assumes copies=1; datasets with copies=2/3 can need up to 2-3x"
+	}
+	return fmt.Sprintf("max filesystem copies=%d", m.MaxCopies)
+}
+
 func AnalyzeMetadata(z *zfs.ZDB, capture zfs.Capture, command string) (*Metadata, error) {
 	ashift := capture.Ashift
 	m := &Metadata{Allocated: z.Total.ASize, Ashift: ashift}
@@ -165,6 +174,13 @@ func AnalyzeMetadata(z *zfs.ZDB, capture zfs.Capture, command string) (*Metadata
 	}
 	if m.Ashift < 9 || m.Ashift > 16 {
 		return nil, fmt.Errorf("invalid ashift %d", ashift)
+	}
+	m.MaxCopies = capture.MaxCopies
+	if m.MaxCopies == 0 {
+		m.MaxCopies, m.CopiesAssumed = 1, true
+	}
+	if m.MaxCopies < 1 || m.MaxCopies > 3 {
+		return nil, fmt.Errorf("invalid maximum copies %d", m.MaxCopies)
 	}
 	plan := mirrorPlan{sector: 1 << m.Ashift}
 	if err := m.classify(z, &plan); err != nil {
@@ -205,7 +221,7 @@ func AnalyzeMetadata(z *zfs.ZDB, capture zfs.Capture, command string) (*Metadata
 		"offenders": command + ": top metadata types and levels by ASIZE and Blocks; unsplit types are L0",
 		"eligible":  command + ": computed minus ZIL and dedicated Dedup-class DDT; upper also includes deferred free and other (BRT, livelists)",
 		"mirror":    command + ": 3 MOS copies, 1-3 dataset copies, no RAIDZ parity; one copy per type/level: [ceil(PSIZE/S), floor((PSIZE + phys*(S-512))/S)] sectors, S=2^ashift, phys=min(Count,PSIZE/512)",
-		"small":     command + ": PSIZE buckets [B,2B); only exact T qualifies at B=T. Low subtracts threshold-capped exclusions (including deferred frees) and one metadata copy; cap high at sector-rounded plain-file L0 PSIZE (one copy), never zvol L0",
+		"small":     command + ": PSIZE buckets [B,2B); only exact T qualifies at B=T. Low subtracts threshold-capped exclusions (including deferred frees) and one metadata copy; high = min(histogram high, plain-file L0 high) * copies; " + m.CopiesLabel(),
 		"sizing":    command + ": used = mirror metadata + small file data; usable = ceil(used / 0.75) for recommended metadata-only headroom or default small-block spill reserve; raw = usable * mirror width",
 	}
 	if m.SpecialSource == "zdb" {
@@ -213,7 +229,7 @@ func AnalyzeMetadata(z *zfs.ZDB, capture zfs.Capture, command string) (*Metadata
 	}
 	var priorLow int64
 	for _, t := range []int64{0, 4096, 8192, 16384, 32768, 65536, 131072} {
-		s, err := plan.size(z.Histogram, t, priorLow)
+		s, err := plan.size(z.Histogram, t, priorLow, m.MaxCopies)
 		if err != nil {
 			return nil, err
 		}

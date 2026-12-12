@@ -116,7 +116,7 @@ func writeMetadata(b *strings.Builder, m *analyze.Metadata) {
 	if m.Assumed {
 		fmt.Fprint(b, " assumed")
 	}
-	fmt.Fprintln(b, "); 25% recommended headroom for metadata only; 25% default spill reserve for small data")
+	fmt.Fprintf(b, "; %s); 25%% recommended headroom for metadata only; 25%% default spill reserve for small data\n", m.CopiesLabel())
 	table := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(table, "Threshold\tSmall file data\tUsed\tUsable at 75%\tRaw 2-way\tRaw 3-way")
 	for _, s := range m.Sizing {

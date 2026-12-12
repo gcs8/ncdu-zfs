@@ -68,6 +68,26 @@ func (c Collector) PlanMetadata(ctx context.Context, pool string, sudo bool) (Me
 	return p, nil
 }
 
+const CopiesCommand = "zfs get -Hp -o value -t filesystem -r copies"
+
+// The root alone misses overrides on descendants. Reject empty or
+// malformed readings before starting the expensive traversal.
+func maxCopies(data []byte) (int64, error) {
+	var highest int64
+	for raw := range strings.Lines(string(data)) {
+		value := trimLine(raw)
+		n := model.Number(value)
+		if n == nil || *n < 1 || *n > 3 {
+			return 0, fmt.Errorf("invalid filesystem copies %q", value)
+		}
+		highest = max(highest, *n)
+	}
+	if highest == 0 {
+		return 0, fmt.Errorf("no filesystem copies reported")
+	}
+	return highest, nil
+}
+
 func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string) (*Capture, error) {
 	if p.Unavailable != "" {
 		return nil, fmt.Errorf("%s", p.Unavailable)
@@ -83,6 +103,10 @@ func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string)
 	ashift, err := strconv.Atoi(value)
 	if err != nil || ashift != 0 && (ashift < 9 || ashift > 16) {
 		return nil, fmt.Errorf("invalid ashift %q", value)
+	}
+	copies, err := collect(ctx, c, CopiesCommand, maxCopies, pool)
+	if err != nil {
+		return nil, err
 	}
 	// Snapshot the kernel's class counters before the expensive walk.
 	listing, err := c.run(ctx, []string{"zpool", "list", "-vp", pool})
@@ -103,5 +127,6 @@ func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string)
 		return nil, err
 	}
 	return &Capture{Argv: p.Argv, Host: host, Start: start, End: time.Now().UTC(),
-		Duration: result.Duration, Exit: result.Exit, Ashift: ashift, Classes: classes, Stdout: result.Stdout}, nil
+		Duration: result.Duration, Exit: result.Exit, Ashift: ashift, MaxCopies: copies,
+		Classes: classes, Stdout: result.Stdout}, nil
 }

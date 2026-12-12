@@ -119,19 +119,28 @@ func TestSpecialSizing(t *testing.T) {
 		{Size: 4096, Physical: zfs.Distribution{Count: 3, Size: 13312}},
 	}
 	p := mirrorPlan{sector: 4096, metadata: Range{8192, 12288}, oneCopy: 4096, fileMax: 16384}
-	s, err := p.size(hist, 4096, 0)
+	s, err := p.size(hist, 4096, 0, 1)
 	if err != nil || s.Small != (Range{8192, 16384}) || s.Used != (Range{16384, 28672}) ||
 		s.Usable != (Range{21846, 38230}) || s.Mirror2 != (Range{43692, 76460}) || s.Mirror3 != (Range{65538, 114690}) {
 		t.Fatal(s, err)
 	}
+	triple, err := p.size(hist, 4096, 0, 3)
+	if err != nil || triple.Small != (Range{8192, 3 * 16384}) || triple.Used != (Range{16384, 12288 + 3*16384}) {
+		t.Fatal(triple, err)
+	}
+	nearLimit := p
+	nearLimit.metadata.High = maxUsed - 2*16384
+	if _, err := nearLimit.size(hist, 4096, 0, 3); err != errCapacity {
+		t.Fatalf("unsafe copies multiplier: %v", err)
+	}
 	full, err := bucketBytes(hist[1], 8192, 4096)
-	if err != nil || full != (Range{13312, 24064}) {
+	if err != nil || full != (Range{16384, 20480}) {
 		t.Fatal(full, err)
 	}
 	p.fileMax = 0
 	p.excludedMax = 16384
 	p.excludedCount = 4
-	s, err = p.size(hist, 4096, 0)
+	s, err = p.size(hist, 4096, 0, 1)
 	if err != nil || s.Used != p.metadata {
 		t.Fatal("no plain files", s, err)
 	}
@@ -176,7 +185,7 @@ func TestMetadataBounds(t *testing.T) {
 		{Size: 16384, Physical: zfs.Distribution{Count: 1, Size: 16384}},
 	}
 	for threshold, want := range map[int64]int64{4096: 4096, 16384: 8192} {
-		got, err := p.size(hist, threshold, 0)
+		got, err := p.size(hist, threshold, 0, 1)
 		if err != nil || got.Used.Low != want {
 			t.Errorf("threshold %d: low %d, want %d: %v", threshold, got.Used.Low, want, err)
 		}
