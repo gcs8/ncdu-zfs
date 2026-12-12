@@ -440,8 +440,8 @@ func (m *browser) key(k string) tea.Cmd {
 		return m.openMetadata()
 	}
 	d := m.selected()
-	if m.panel == "" && d != nil && m.prefs.enabled(panelKeys[k]) {
-		return m.openVisual(panelKeys[k])
+	if id := panelKeys[k]; m.panel == "" && (d != nil || id == "topology") && m.prefs.enabled(id) {
+		return m.openVisual(id)
 	}
 	if panel, ok := panels[k]; ok {
 		if panel == m.panel {

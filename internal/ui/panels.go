@@ -57,23 +57,24 @@ func (m *browser) textView() string {
 	start := m.detail.at
 	end := min(len(m.lines), start+m.page())
 	title := m.panel
-	if m.panel != "ARC" {
+	if label, ok := panelLabels[m.panel]; ok {
+		title = label
+	}
+	if m.panel == "topology" {
+		title += "  /  " + known(m.selectedPool().Name)
+	} else if m.panel != "ARC" {
 		title += "  /  " + report.Text(m.selected().Name)
 	}
 	subtitle := "Origin snapshots and dependent datasets"
 	header := ""
 	note := ""
-	if label, ok := panelLabels[m.panel]; ok {
-		title = label + "  /  " + known(m.selected().Name)
-	}
 	switch m.panel {
 	case "waterfall":
 		subtitle = "Normal geometry · pool vs root · selected dataset"
 		note = "~ Estimate only · gap is not parity · reservation settings are not charges"
 	case "topology":
-		title = panelLabels[m.panel] + "  /  " + known(m.selectedPool().Name)
 		subtitle = "Kernel inventory · Δ pp vs capacity-weighted class average"
-		header = pad("CLASS", 9) + pad("VDEV", m.width-62) + cell("HEALTH", 9) + cell("SIZE", 11) + cell("ALLOC", 11) + cell("USED", 7) + cell("Δ pp", 7)
+		header = pad("CLASS", 9) + pad("VDEV", m.vdevWidth()) + cell("HEALTH", 9) + cell("SIZE", 11) + cell("ALLOC", 11) + cell("USED", 7) + cell("Δ pp", 7)
 		note = "Top-level usage only · per-vdev ashift and errors not in inventory"
 	case "timeline":
 		subtitle = "Oldest first · HELD = cached adjacent reclaim difference"

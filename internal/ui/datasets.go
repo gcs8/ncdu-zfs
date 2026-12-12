@@ -185,20 +185,29 @@ func (m *browser) datasetsView() string {
 	// Drop REFER first on narrow terminals to retain room for names.
 	widths := map[string]int{"used": 11, "refer": 11, "snap": 11, "comp": 7, "type": 5}
 	nameWidth := m.width - 2 - 3 - width
+	lastVisible := ""
 	for _, id := range cols {
-		if id != "name" && (id != "refer" || m.width >= 104) {
+		if id == "refer" && m.width < 104 {
+			continue
+		}
+		lastVisible = id
+		if id != "name" {
 			nameWidth -= widths[id] + 1
 		}
+	}
+	if lastVisible != "name" { // leave a gutter before the next visible field
+		nameWidth--
 	}
 	fields := func(name, used, refer, snap, ratio, kind string) string {
 		vals := map[string]string{"name": name, "used": used, "refer": refer, "snap": snap, "comp": ratio, "type": kind}
 		var b strings.Builder
-		for j, id := range cols {
+		for _, id := range cols {
 			if id == "name" {
-				if j == len(cols)-1 {
+				if lastVisible == "name" {
 					b.WriteString(name)
 				} else {
 					b.WriteString(pad(name, nameWidth))
+					b.WriteByte(' ')
 				}
 			} else if id != "refer" || m.width >= 104 {
 				b.WriteString(cell(vals[id], widths[id]))

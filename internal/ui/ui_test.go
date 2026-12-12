@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -535,6 +536,7 @@ func TestFiles(t *testing.T) {
 	}
 	m.key("esc")
 }
+
 func labBrowser(t *testing.T) *browser {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -555,6 +557,19 @@ func labBrowser(t *testing.T) *browser {
 
 // Pin the original terminal bytes, including spacing, column breakpoints and hints.
 func TestDefaultScreens(t *testing.T) {
+	// Lip Gloss styles and help text are initialized before tests run.
+	// Pin color detection before package initialization, even on a TTY.
+	if os.Getenv("NO_COLOR") != "1" || os.Getenv("CLICOLOR_FORCE") != "0" {
+		t.Setenv("NO_COLOR", "1")
+		t.Setenv("CLICOLOR_FORCE", "0")
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDefaultScreens$", "-test.v")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("default screens: %v\n%s", err, out)
+		}
+		t.Logf("%s", out)
+		return
+	}
 	m := labBrowser(t)
 	m.loadPreferences()
 	h := sha256.New()
@@ -568,10 +583,13 @@ func TestDefaultScreens(t *testing.T) {
 		fmt.Fprint(h, m.View())
 		m.key("?")
 	}
-	if got := fmt.Sprintf("%x", h.Sum(nil)); got != "d93933f2f7bd17fb7914454aef39eaff4689414ea57a98aa16e4e961ba66bc95" {
+	got := fmt.Sprintf("%x", h.Sum(nil))
+	t.Logf("default screens SHA-256: %s", got)
+	if got != "d93933f2f7bd17fb7914454aef39eaff4689414ea57a98aa16e4e961ba66bc95" {
 		t.Fatalf("default layout changed: %s", got)
 	}
 }
+
 func TestSetup(t *testing.T) {
 	m := labBrowser(t)
 	file := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "ncdu-zfs", "config")
@@ -693,4 +711,102 @@ func TestLayoutEvidence(t *testing.T) {
 		}
 	}
 	t.Fatal("missing QS-shaped pool")
+}
+
+func TestWaterfallDelegatedChild(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.selectedPool().Root = nil
+	delete(m.inv.Datasets, "tank")
+	m.open("tank/home/alice", "")
+	m.key("W")
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "tank/home/alice") || !strings.Contains(strings.Join(strings.Fields(view), " "), "Root USED ? ? ALLOC − root USED ?") {
+		t.Fatal(view)
+	}
+}
+
+func TestTopologyWithoutRoot(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	p := m.selectedPool()
+	p.Root = nil
+	p.Health = "FAULTED"
+	for _, key := range []string{"W", "T", "B"} {
+		if m.key(key) != nil || m.panel != "" {
+			t.Fatalf("opened %s without a dataset", key)
+		}
+	}
+	m.key("V")
+	if v := m.View(); !strings.Contains(v, "Vdev topology  /  tank") || !strings.Contains(v, "raidz1-0") {
+		t.Fatal(v)
+	}
+}
+
+func TestDatasetNameGutter(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Columns.Datasets = []string{"name", "used", "refer", "snap", "comp", "type"}
+	m.selectedPool().Root.Children = []*model.Dataset{{
+		Name:  "tank/" + strings.Repeat("x", 100),
+		Props: model.Properties{"used": {Value: "1073731338"}},
+	}}
+	m.open("tank", "")
+	for _, w := range []int{80, 120} {
+		m.width = w
+		if v := ansi.Strip(m.View()); !strings.Contains(v, "… 1023.99 MiB ") {
+			t.Errorf("%d: missing gutter around full-width USED: %s", w, v)
+		}
+	}
+}
+
+func TestTopologyHealthColumn(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.key("V")
+	for _, w := range []int{80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
+		rows := strings.Split(ansi.Strip(m.View()), "\n")
+		column := func(line, label string) int {
+			left, _, ok := strings.Cut(line, label)
+			if !ok {
+				t.Fatalf("no %s in %s", label, line)
+			}
+			return lipgloss.Width(left)
+		}
+		want := column(rows[2], "HEALTH")
+		for _, row := range rows[3:5] {
+			if got := column(row, "ONLINE"); got != want {
+				t.Errorf("%d: ONLINE at %d, HEALTH at %d", w, got, want)
+			}
+		}
+	}
+}
+
+func TestWaterfallEmptyDataset(t *testing.T) {
+	m := labBrowser(t)
+	p := m.selectedPool()
+	d := p.Root
+	for _, k := range []string{"used", "usedbydataset", "usedbychildren", "usedbysnapshots", "usedbyrefreservation"} {
+		d.Props[k] = model.Property{Value: "0"}
+	}
+	rows := func() string { return ansi.Strip(strings.Join(m.waterfall(p, d), "\n")) }
+	if got := strings.Count(rows(), "0 B   ·"); got != 6 {
+		t.Errorf("got %d empty bars, want root, USED and four partitions", got)
+	}
+	delete(d.Props, "usedbychildren")
+	if strings.Count(rows(), "0 B   ·") != 2 {
+		t.Fatal("stacked an incomplete partition")
+	}
+}
+
+func TestBlockBandUpperBound(t *testing.T) {
+	m := labBrowser(t)
+	d := m.selected()
+	m.meta.data = &report.MetadataReport{Blocks: &zfs.ZDB{Histogram: []zfs.Bucket{{Size: 128 << 10}}}}
+	for _, limit := range []int{128 << 10, 256 << 10, 1 << 20} {
+		d.Props["special_small_blocks"] = model.Property{Value: fmt.Sprint(limit)}
+		if marked := strings.HasPrefix(m.blockBands(d)[0], "▶"); marked != (limit == 128<<10) {
+			t.Errorf("threshold %d: last bin marked=%v", limit, marked)
+		}
+	}
 }

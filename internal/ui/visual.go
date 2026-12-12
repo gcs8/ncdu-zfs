@@ -55,7 +55,10 @@ func (m *browser) waterfall(p *model.Pool, d *model.Dataset) []string {
 	row := func(label string, n *int64, graph string) {
 		lines = append(lines, pad(label, 21)+cell(m.size(n), 12)+"  "+graph)
 	}
-	root := p.Root.Props.Number("used")
+	var root *int64
+	if p.Root != nil {
+		root = p.Root.Props.Number("used")
+	}
 	row("Pool ALLOC", p.Allocated, bar(p.Allocated, p.Size, width))
 	row("Root USED", root, bar(root, p.Size, width))
 	row("ALLOC − root USED", analyze.PoolGap(p), "")
@@ -71,9 +74,9 @@ func (m *browser) waterfall(p *model.Pool, d *model.Dataset) []string {
 		n     *int64
 	}{{"own data", s.Dataset}, {"snapshots", s.Snapshots}, {"children", s.Children}, {"refreservation", s.Reservation}} {
 		graph := "?"
-		if s.Gap != nil && *s.Gap == 0 && *s.Used > 0 {
+		if s.Gap != nil && *s.Gap == 0 {
 			used += *part.n
-			right := int(math.Round(float64(used) / float64(*s.Used) * float64(width)))
+			right := int(math.Round(float64(used) / float64(max(1, *s.Used)) * float64(width)))
 			graph = strings.Repeat("·", left) + strings.Repeat("█", right-left) + strings.Repeat("·", width-right)
 			if right == left && *part.n > 0 {
 				at := min(left, width-1)
@@ -87,6 +90,9 @@ func (m *browser) waterfall(p *model.Pool, d *model.Dataset) []string {
 	lines = append(lines, "AVAIL "+m.size(d.Props.Number("available"))+"   quota "+m.limit(d, "quota")+"   reservation "+m.limit(d, "reservation"))
 	return lines
 }
+
+// Reserve the same class and metric columns on group and leaf rows.
+func (m *browser) vdevWidth() int { return max(1, m.width-62) }
 
 func (m *browser) topology(p *model.Pool) []string {
 	totals := model.ClassSpaceByName(p.Vdevs)
@@ -102,7 +108,7 @@ func (m *browser) topology(p *model.Pool) []string {
 			if last {
 				branch = "└─ "
 			}
-			lines = append(lines, pad("", 9)+pad(strings.Repeat("  ", min(8, depth-1))+branch+name, max(1, m.width-22))+cell(known(v.Health), 9))
+			lines = append(lines, pad("", 9)+pad(strings.Repeat("  ", min(8, depth-1))+branch+name, m.vdevWidth())+cell(known(v.Health), 9))
 		} else {
 			pct, delta := "?", "?"
 			val, sz := v.Allocated, v.Size
@@ -116,7 +122,7 @@ func (m *browser) topology(p *model.Pool) []string {
 					delta = fmt.Sprintf("%+.1f", used-100*float64(*c.Allocated)/float64(*c.Size))
 				}
 			}
-			lines = append(lines, pad(known(v.Class), 9)+pad(name, max(1, m.width-62))+cell(known(v.Health), 9)+cell(m.size(sz), 11)+cell(m.size(val), 11)+cell(pct, 7)+cell(delta, 7))
+			lines = append(lines, pad(known(v.Class), 9)+pad(name, m.vdevWidth())+cell(known(v.Health), 9)+cell(m.size(sz), 11)+cell(m.size(val), 11)+cell(pct, 7)+cell(delta, 7))
 		}
 		for i, child := range v.Children {
 			walk(child, depth+1, i == len(v.Children)-1)
@@ -191,9 +197,9 @@ func (m *browser) blockBands(d *model.Dataset) []string {
 	for _, b := range hist {
 		peak = max(peak, value(b.Physical), value(b.Logical), value(b.Allocated))
 	}
-	for i, b := range hist {
+	for _, b := range hist {
 		mark := "  "
-		if limit != nil && *limit >= b.Size && (i == len(hist)-1 || *limit < hist[i+1].Size) {
+		if limit != nil && *limit >= b.Size && *limit < b.Size*2 {
 			mark = "▶ "
 		}
 		row := mark + cell(m.size(&b.Size), 11)
