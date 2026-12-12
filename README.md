@@ -95,8 +95,7 @@ Esc discards. Only `s` saves. The local JSON file is
 It is never written to an SSH peer. The app requires an owner-only 0700
 app directory and 0600 regular file. Invalid settings disable advanced
 views and zdb entry points and are not overwritten. Move the bad file
-aside yourself to start fresh. Refresh seconds are saved for future live
-meters; nothing polls in this release.
+aside yourself to start fresh. Live meters are off by default.
 
 Enable Advanced views for the following shortcuts. Hide panels individually
 or turn off zdb visibility to hide both `M` and `B`. Visibility never grants
@@ -109,6 +108,48 @@ consent to run a command. IEC/SI affects browser sizes, not JSON or inputs.
 | `T` | Snapshot timeline. The dot marks relative creation time. HELD comes only from adjacent prefixes already measured in this session. Unknowns and sampled gaps stay `?`. Refresh clears those measurements. |
 | `B` | Existing local pool capture only. Tab cycles bytes, counts and cumulative bytes for physical, logical and allocated sizes. The marker is the selected dataset's current small-block policy, not proof of placement. Replay never consults the host cache. |
 | `M` | Observed first, then Tab for **Size a special mirror**. The 2.1 residual stays labelled computed. The classic combined layout remains the default. |
+
+### Live meters (L)
+
+Enable **Advanced views** and **Live meters** in F2. Return to the pool or
+dataset list, select the pool and press `L`. Only the visible source polls.
+Tab or Shift+Tab cycles sources; `1` through `9` select directly. Use ←/→
+for devices and ↑/↓ to scroll. `q` or Esc stops polling. Help, setup,
+Ctrl+Z, focus loss (on terminals reporting it), and insufficient display
+space cancel the current subscription. Replay never polls.
+
+| Key | Reading | Source |
+| --- | --- | --- |
+| 1 | Host ARC, target, min/max, MRU/MFU, data/metadata, L2ARC and interval hit rates | `arcstats` |
+| 2 | Completed TXGs, dirty bytes at sync, open/quiesce/wait/sync durations | Pool `txgs` |
+| 3 | Reported scrub, resilver, removal, rebuild, errors and leaf trim status | `zpool status -t P` |
+| 4 | Pool and vdev operations and bytes per second | `-Hpvy` |
+| 5 | Mean total, disk and queue waits (ms) | `-Hpvly` |
+| 6 | Sampled pending/active depth by priority, not a histogram | `-Hpvqy` |
+| 7 | Request-size buckets, individual vs aggregate | `-Hpvry` |
+| 8 | Wait buckets, inclusive upper bound in ns, total vs disk vs queues | `-Hpvwy` |
+| 9 | Cumulative trim bytes written, skipped and failed, not throughput | Pool `iostats` |
+
+Keys 4–8 run exactly `zpool iostat FLAGS P 1 1`: `-y` omits the initial
+lifetime report, leaving one one-second sample, not a continuing process.
+Do not add total and disk waits. Zero histogram bins are hidden. Time series
+show the newest sample on the right; hit rates use a fixed 0–100% scale,
+other trends scale to their visible peak. `·` is a gap; `?` means unknown.
+A missing counter, counter reset or idle interval is not a 0% hit rate.
+
+Refresh is 1–60 seconds (default 5), with 15-second minimum for status and
+10 seconds for histograms. Slow ticks are skipped; failed feeds back off for
+60 seconds. The runner bounds each request to 5 seconds or a shorter CLI
+timeout and 2 MiB combined output. No meter invokes sudo, zdb, a file scan
+or a reclaim probe. `--ssh` launches an SSH client per query but reuses the
+existing ControlMaster socket. This opens a channel, not a new login while
+the master lives. `--record` writes every query; limit recording sessions.
+
+Linux and QuantaStor use `/proc/spl/kstat/zfs/arcstats` and the pool’s
+`txgs` and `iostats` under that same directory. FreeBSD uses
+`sysctl -q` on `kstat.zfs.misc.arcstats`, `kstat.zfs.P.txgs` and
+`kstat.zfs.P.misc.iostats`. Dotted pool names are ambiguous in sysctl keys.
+Unsupported feeds are unavailable rather than replaced with another source.
 
 ### Reading the waterfall
 

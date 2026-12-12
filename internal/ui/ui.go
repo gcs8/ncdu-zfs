@@ -20,6 +20,7 @@ import (
 )
 
 type browser struct {
+	live          meters
 	prefs         preferences
 	setup         *setup
 	configError   string
@@ -276,9 +277,39 @@ func (m *browser) finish(r result) {
 }
 
 func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	wasLive := m.panel == "Live"
+	_, cmd := m.update(msg)
+	if !wasLive && m.panel != "Live" {
+		return m, cmd
+	}
+	var focus tea.Cmd
+	if wasLive && m.panel != "Live" {
+		focus = tea.DisableReportFocus
+		m.live.blurred = false
+	}
+	if !wasLive && m.panel == "Live" {
+		focus = tea.EnableReportFocus
+	}
+	return m, tea.Batch(cmd, focus, m.syncLive())
+}
+func (m *browser) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case meterTick:
+		return m, m.nextPoll(v.s)
+	case reading:
+		m.receive(v)
+	case tea.BlurMsg:
+		if m.panel == "Live" {
+			m.live.blurred = true
+		}
+	case tea.FocusMsg:
+		m.live.blurred = false
+	case tea.SuspendMsg:
+		m.live.paused = true
+	case tea.ResumeMsg:
+		m.live.paused = false
 	case tea.WindowSizeMsg:
-		reflow := v.Width != m.width && (m.panel == "Properties" || m.panel == "Metadata" || panelLabels[m.panel] != "")
+		reflow := v.Width != m.width && (m.panel == "Live" || m.panel == "Properties" || m.panel == "Metadata" || panelLabels[m.panel] != "")
 		m.meta.armed = false
 		m.files.armed = false
 		m.width, m.height = max(1, v.Width), max(1, v.Height)
@@ -328,6 +359,7 @@ func (m *browser) setPanel(panel string) {
 	if !m.collecting {
 		m.stop()
 	}
+	m.unsubscribe()
 	m.panel = panel
 	m.bandMode = 0
 	m.meta = metadataPanel{}
@@ -358,6 +390,9 @@ func (m *browser) key(k string) tea.Cmd {
 	}
 	if k == "ctrl+c" || k == "q" && !m.help && m.panel == "" {
 		m.stop()
+		if m.panel == "Live" {
+			m.setPanel("")
+		}
 		return tea.Quit
 	}
 	if !m.visual && k != "shift+up" && k != "shift+down" {
@@ -413,6 +448,12 @@ func (m *browser) key(k string) tea.Cmd {
 		}
 		return nil
 	}
+	if m.panel == "Live" {
+		if k != "R" {
+			return m.liveKey(k)
+		}
+		m.setPanel("")
+	}
 	if k == "R" {
 		if panelLabels[m.panel] != "" {
 			m.setPanel("")
@@ -436,6 +477,11 @@ func (m *browser) key(k string) tea.Cmd {
 		return nil
 	}
 	m.notice = ""
+	if k == "L" && m.panel == "" && m.prefs.Advanced && m.prefs.Live && m.selectedPool() != nil {
+		m.live.feed = zfs.ARC
+		m.setPanel("Live")
+		return nil
+	}
 	if k == "M" {
 		return m.openMetadata()
 	}

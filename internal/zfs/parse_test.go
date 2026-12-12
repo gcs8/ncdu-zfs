@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -319,5 +320,86 @@ func TestZDBTerminalCapture(t *testing.T) {
 	got, err := LatestCapture("42", "")
 	if err != nil || got == nil || !bytes.Equal(got.Stdout, raw) {
 		t.Fatal("cache contains terminal noise or lost data", err)
+	}
+}
+
+func TestMeterFixtures(t *testing.T) {
+	for _, tc := range []struct {
+		file, pool                          string
+		arc, dirty, sync, bps, wait, writes int64
+	}{
+		{"linux", "tank", 714229936, 1868288, 26555107, 3139253, 1543736, 30},
+		{"core", "Dev-Pool", 416507256, 2605568, 21057330, 6756136, 1540096, 70},
+	} {
+		data, err := os.ReadFile("../../testdata/meters/" + tc.file + ".txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		parts := map[string][]byte{}
+		for _, part := range strings.Split(string(data), "## ")[1:] {
+			name, text, _ := strings.Cut(part, "\n")
+			parts[name] = []byte(text)
+		}
+		if ParseARC(parts["arc"])["size"] != tc.arc {
+			t.Fatal(tc.file)
+		}
+		trim := parseKstats(parts["trim"], "kstat.zfs."+tc.pool+".misc.iostats.")
+		if v, ok := trim["trim_bytes_written"]; !ok || v != 0 {
+			t.Fatal(trim)
+		}
+		tx, err := parseTXGs(parts["txgs"], tc.pool)
+		if err != nil || len(tx) != 2 || tx[1].Sync != tc.sync || tx[1].Dirty != tc.dirty {
+			t.Fatal(tx, err)
+		}
+		status, err := parseMaintenance(parts["status"], tc.pool)
+		if err != nil || !strings.Contains(strings.Join(status, " "), "(untrimmed)") || strings.Contains(status[0], "scrub repaired") != (tc.file == "core") {
+			t.Fatal(status, err)
+		}
+		for name, f := range map[string]Feed{"io": IO, "latency": Latency, "queues": Queues, "requests": Requests, "waits": Waits} {
+			devices, err := parseIO(parts[name], tc.pool, f)
+			if err != nil {
+				t.Fatalf("%s %s: %v", tc.file, name, err)
+			}
+			rows := devices[0].Rows
+			switch f {
+			case IO:
+				if rows[0][5] != tc.bps {
+					t.Fatal(rows)
+				}
+			case Latency:
+				if rows[0][6] != -1 || rows[0][7] != tc.wait {
+					t.Fatal(rows)
+				}
+			case Queues:
+				if len(rows[0]) != map[string]int{"linux": 20, "core": 18}[tc.file] {
+					t.Fatal(rows)
+				}
+			case Requests:
+				if rows[8][0] != 131072 || rows[8][3] != tc.writes {
+					t.Fatal(rows[8])
+				}
+			case Waits:
+				if rows[20][0] != 2097151 || rows[20][2] == 0 {
+					t.Fatal(rows[20])
+				}
+			}
+		}
+	}
+	if _, err := parseIO([]byte("other\t0\t0\t0\t0\t0\t0\n"), "tank", IO); err == nil {
+		t.Fatal("accepted wrong pool")
+	}
+	if _, err := parseIO([]byte("tank\t0\t0\t0\t0\t0\t-\n"), "tank", IO); err == nil {
+		t.Fatal("missing rate rendered as zero")
+	}
+}
+
+func TestMaintenanceProgress(t *testing.T) {
+	// Active scans are deliberately not started on either VM.
+	status, err := parseMaintenance([]byte("  pool: lab pool\n  scan: resilver in progress\n\t5G examined, 2G issued\n\t1G resilvered, 20% done, 00:10:00 to go\nconfig:\n\tdisk ONLINE 0 0 0 (32% trimmed)\nerrors: none\n"), "lab pool")
+	if err != nil || len(status) != 4 || !strings.Contains(status[1], "2G issued") || !strings.Contains(status[2], "00:10:00") || !strings.Contains(status[3], "32% trimmed") {
+		t.Fatal(status, err)
+	}
+	if _, err := (TXGs).Command("ambiguous.name", true); err == nil {
+		t.Fatal("dotted FreeBSD key")
 	}
 }

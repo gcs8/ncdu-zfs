@@ -25,7 +25,7 @@ type preferences struct {
 	} `json:"columns"`
 	Units   string `json:"units"`
 	Theme   string `json:"theme"`
-	Live    bool   `json:"live"` // reserved for M6g; no poller in this release
+	Live    bool   `json:"live"`
 	Refresh int    `json:"refresh_seconds"`
 	ShowZDB bool   `json:"show_zdb"`
 }
@@ -53,7 +53,7 @@ func (p preferences) valid() bool {
 	return p.Version == 1 && distinct(p.Panels, panelIDs) &&
 		distinct(p.Columns.Datasets, columnIDs) && slices.Contains(p.Columns.Datasets, "name") &&
 		(p.Units == "iec" || p.Units == "si") && slices.Contains(themes, p.Theme) &&
-		p.Refresh >= 2 && p.Refresh <= 60
+		p.Refresh >= 1 && p.Refresh <= 60
 }
 
 // The schema has two objects and only scalar arrays. encoding/json alone

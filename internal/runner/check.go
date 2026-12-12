@@ -72,7 +72,26 @@ func check(a []string, sudo bool) error {
 			}
 		case "get":
 			return nil
-		case "list", "status", "iostat":
+		case "status":
+			if len(a) == 4 && (a[2] == "-t" || a[2] == "-g" || a[2] == "-P") && validPool(a[3]) {
+				return nil
+			}
+			if len(a) == 2 || len(a) == 3 && validPool(a[2]) {
+				return nil
+			}
+		case "iostat":
+			if len(a) == 4 && a[2] == "-v" && validPool(a[3]) {
+				return nil
+			}
+			// -y suppresses the lifetime sample. Both the interval and count
+			// must be literal 1; omitting count or accepting 0 starts a loop.
+			if len(a) == 6 && validPool(a[3]) && a[4] == "1" && a[5] == "1" {
+				switch a[2] {
+				case "-Hpvy", "-Hpvly", "-Hpvqy", "-Hpvwy", "-Hpvry":
+					return nil
+				}
+			}
+		case "list":
 			// -c can execute scripts. Numeric operands can start interval loops.
 			for _, arg := range a[2:] {
 				if flags(arg, "HpvgoPLDTilqsyw") {
@@ -100,12 +119,20 @@ func check(a []string, sudo bool) error {
 		}
 		return nil
 	case "cat":
-		if len(a) == 2 && kstat.MatchString(a[1]) && path.Clean(a[1]) == a[1] {
-			return nil
+		if len(a) == 2 {
+			rest, ok := strings.CutPrefix(a[1], "/proc/spl/kstat/zfs/")
+			name, file, _ := strings.Cut(rest, "/")
+			if ok && (rest == "arcstats" || validPool(name) && (file == "txgs" || file == "iostats")) {
+				return nil
+			}
 		}
 	case "sysctl":
-		if len(a) == 3 && a[1] == "-q" && a[2] == "kstat.zfs.misc.arcstats" {
-			return nil
+		if len(a) == 3 && a[1] == "-q" {
+			rest, ok := strings.CutPrefix(a[2], "kstat.zfs.")
+			name, key, _ := strings.Cut(rest, ".")
+			if ok && (rest == "misc.arcstats" || validPool(name) && (key == "txgs" || key == "misc.iostats")) {
+				return nil
+			}
 		}
 	}
 	return errDenied
@@ -121,12 +148,17 @@ const ds = pool + `(/` + component + `)*`
 func ValidDataset(name string) bool { return dataset.MatchString(name) }
 
 var (
-	kstat       = regexp.MustCompile(`^/proc/spl/kstat/zfs/([a-zA-Z0-9_.:-]+/)*[a-zA-Z0-9_.:-]+$`)
+	poolName    = regexp.MustCompile(`^` + pool + `$`)
 	dataset     = regexp.MustCompile(`^` + ds + `$`)
 	diffOperand = regexp.MustCompile(`^` + ds + `(@` + component + `)?$`)
 	snapshot    = regexp.MustCompile(`^` + ds + `@` + component + `(%` + component + `)?$`)
 	poolArg     = regexp.MustCompile(`^` + pool + `(,[a-zA-Z0-9_.:-]+)*$`) // also -o column lists
 )
+
+func validPool(name string) bool {
+	_, err := strconv.ParseFloat(name, 64)
+	return err != nil && poolName.MatchString(name)
+}
 
 func cachePath(file string) bool {
 	if file == "/" || file == "/dev" || file == "/proc" || strings.HasPrefix(file, "/dev/") || strings.HasPrefix(file, "/proc/") {

@@ -2,14 +2,17 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -809,4 +812,149 @@ func TestBlockBandUpperBound(t *testing.T) {
 			t.Errorf("threshold %d: last bin marked=%v", limit, marked)
 		}
 	}
+}
+
+func TestMeterRates(t *testing.T) {
+	pair := func(h, m int64) map[string]int64 { return map[string]int64{"hits": h, "misses": m} }
+	a := pair(100, 40)
+	if hitRate(a, pair(103, 41), "") != 75 {
+		t.Fatal("not an interval rate")
+	}
+	for _, b := range []map[string]int64{nil, a, pair(1, 43), pair(150, 1)} {
+		if !math.IsNaN(hitRate(a, b, "")) {
+			t.Fatal("reset, missing or idle is not a rate")
+		}
+	}
+	var s subscription
+	for i := int64(1); i <= 250; i++ {
+		s.updateTXGs([]zfs.TXG{{ID: i, Birth: i, Dirty: i}})
+	}
+	s.updateTXGs([]zfs.TXG{{ID: 250, Birth: 250}})
+	if len(s.txgs) != 120 || s.trends[0].recent(119) != 131 || s.trends[0].recent(0) != 250 {
+		t.Fatal("ring or deduplication")
+	}
+	s.updateTXGs([]zfs.TXG{{ID: 253, Birth: 253}})
+	if !math.IsNaN(s.trends[0].recent(1)) {
+		t.Fatal("missing history gap")
+	}
+	s.updateTXGs([]zfs.TXG{{ID: 2, Birth: 9}})
+	if len(s.txgs) != 1 || !math.IsNaN(s.trends[0].recent(1)) {
+		t.Fatal("mixed imports")
+	}
+}
+
+type blockedMeter struct{ calls int }
+
+func (r *blockedMeter) Run(ctx context.Context, a []string) (runner.Result, error) {
+	r.calls++
+	<-ctx.Done()
+	return runner.Result{}, ctx.Err()
+}
+
+func TestMeterLifecycle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := new(blockedMeter)
+		m := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
+		m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "lab pool", GUID: "1"}}}
+		m.prefs.Live = true
+		m.prefs.Refresh = 1
+		key := func(k string) tea.Cmd {
+			_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+			return cmd
+		}
+		if key("L") != nil || m.panel != "" {
+			t.Fatal("started while advanced off")
+		}
+		m.prefs.Advanced = true
+		m.prefs.Live = false
+		if key("L") != nil || m.panel != "" {
+			t.Fatal("started while live off")
+		}
+		m.prefs.Live = true
+		// Run the actual timer and slow runner independently, as Bubble Tea does.
+		start := key("L")().(tea.BatchMsg)[1]().(tea.BatchMsg)
+		old := m.live.current
+		result := make(chan tea.Msg, 1)
+		go func() { result <- start[1]() }()
+		synctest.Wait()
+		timer := start[0]
+		for range 3 {
+			_, timer = m.Update(timer())
+		}
+		if old.skipped != 3 || r.calls != 1 || !old.busy {
+			t.Fatal(old.skipped, r.calls)
+		}
+		key("q")
+		synctest.Wait()
+		if old.ctx.Err() == nil || timer() != nil || m.live.current != nil || len(m.idle) != 1 {
+			t.Fatal("did not cancel and drain")
+		}
+		m.Update(<-result)
+		if _, cmd := m.Update(meterTick{old}); cmd != nil || r.calls != 1 {
+			t.Fatal("late result rearmed polling")
+		}
+		key("L")
+		m.Update(reading{s: old, sample: zfs.MeterSample{Counters: map[string]int64{"size": 100}}})
+		if !m.live.current.at.IsZero() {
+			t.Fatal("displayed stale sample")
+		}
+		m.Update(tea.BlurMsg{})
+		if m.live.current != nil {
+			t.Fatal("polling on blur")
+		}
+		m.Update(tea.FocusMsg{})
+		m.Update(tea.SuspendMsg{})
+		if m.live.current != nil {
+			t.Fatal("polling while suspended")
+		}
+		m.Update(tea.ResumeMsg{})
+		if m.live.current == nil {
+			t.Fatal("did not resume")
+		}
+		m.Update(tea.WindowSizeMsg{Width: 40, Height: 5})
+		if m.live.current != nil {
+			t.Fatal("polling hidden card")
+		}
+		key("q")
+		m.metadata.Replay = true
+		key("L")
+		if m.live.current != nil || r.calls != 1 {
+			t.Fatal("poll in replay")
+		}
+	})
+}
+
+func TestMeterCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newBrowser(t.Context(), zfs.Collector{}, "")
+		m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "tank", GUID: "1"}}}
+		m.prefs.Advanced, m.prefs.Live, m.prefs.Refresh = true, true, 1
+		m.setPanel("Live")
+		m.live.feed = zfs.Waits
+		m.syncLive()
+		s := m.live.current
+		if !s.busy || m.pollPeriod() != 10*time.Second {
+			t.Fatal("histogram cadence")
+		}
+		m.receive(reading{s: s, err: context.DeadlineExceeded})
+		m.setPanel("")
+		m.setPanel("Live")
+		m.syncLive()
+		s = m.live.current
+		time.Sleep(59 * time.Second)
+		m.nextPoll(s)
+		if s.busy {
+			t.Fatal("reopen bypassed failure backoff")
+		}
+		time.Sleep(time.Second)
+		m.nextPoll(s)
+		if !s.busy {
+			t.Fatal("did not retry")
+		}
+		m.prefs.Advanced = false
+		m.syncLive()
+		if s.ctx.Err() == nil || m.live.current != nil {
+			t.Fatal("advanced disabled but not canceled")
+		}
+	})
 }

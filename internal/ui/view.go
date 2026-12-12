@@ -110,6 +110,8 @@ func (m *browser) view() string {
 		return m.screen("Pools", "", "", nil, "", "", "R retry")
 	}
 	switch m.panel {
+	case "Live":
+		return m.liveView()
 	case "Files":
 		return m.filesView()
 	case "Metadata":
@@ -135,6 +137,9 @@ func (m *browser) keybar(hints ...string) string {
 	if m.panel == "" && m.prefs.Advanced {
 		tail = "F2 setup  ? help  q quit"
 		var keys []string
+		if m.prefs.Live {
+			keys = append(keys, "L")
+		}
 		for _, id := range m.prefs.Panels {
 			if id != "arc" && m.prefs.enabled(id) {
 				keys = append(keys, panelLabels[id][:1])
@@ -281,6 +286,9 @@ func (m *browser) helpText() []string {
 		lines = append(lines, l)
 		if l == helpLines[0] && m.prefs.Advanced {
 			lines = append(lines, "  F2 Setup    From pool or dataset list:")
+			if m.prefs.Live {
+				lines = append(lines, "  L  Live meters · Tab or 1–9: select source", "     ← → device · ↑ ↓ scroll · Esc stop")
+			}
 			for _, id := range m.prefs.Panels {
 				if id != "arc" && m.prefs.enabled(id) {
 					lines = append(lines, "  "+panelLabels[id])

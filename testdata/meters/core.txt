@@ -1,0 +1,112 @@
+## arc
+kstat.zfs.misc.arcstats.l2_asize: 0
+kstat.zfs.misc.arcstats.l2_size: 0
+kstat.zfs.misc.arcstats.l2_misses: 0
+kstat.zfs.misc.arcstats.l2_hits: 0
+kstat.zfs.misc.arcstats.mfu_size: 102761984
+kstat.zfs.misc.arcstats.mru_size: 286160384
+kstat.zfs.misc.arcstats.metadata_size: 93732864
+kstat.zfs.misc.arcstats.data_size: 295738368
+kstat.zfs.misc.arcstats.size: 416507256
+kstat.zfs.misc.arcstats.c_max: 7461720064
+kstat.zfs.misc.arcstats.c_min: 266733184
+kstat.zfs.misc.arcstats.c: 701958272
+kstat.zfs.misc.arcstats.demand_metadata_misses: 2659
+kstat.zfs.misc.arcstats.demand_metadata_hits: 2869503848
+kstat.zfs.misc.arcstats.misses: 15954
+kstat.zfs.misc.arcstats.hits: 2884394158
+## txgs
+kstat.zfs.Dev-Pool.txgs:
+txg      birth            state ndirty       nread        nwritten     reads    writes   otime        qtime        wtime        stime
+1734451  4314795263016903 C     0            0            0            0        0        5005356547   2925         20986        139661
+1734452  4314800268373450 C     2605568      0            2088960      0        125      5069898042   3855         42393        21057330
+1734453  4314805338271492 O     0            0            0            0        0        0            0            0            0
+## status
+  pool: Dev-Pool
+ state: ONLINE
+  scan: scrub repaired 0B in 00:00:01 with 0 errors on Sun Nov 29 00:00:01 2026
+config:
+
+	NAME                                            STATE     READ WRITE CKSUM
+	Dev-Pool                                        ONLINE       0     0     0
+	  mirror-0                                      ONLINE       0     0     0
+	    disk8  ONLINE       0     0     0  (untrimmed)
+	    disk9  ONLINE       0     0     0  (untrimmed)
+
+errors: No known data errors
+## io
+Dev-Pool	233869312	51842609152	0	51	0	6756136
+mirror-0	233869312	51842609152	0	51	0	6755969
+## latency
+Dev-Pool	233869312	51842609152	0	67	0	8863288	-	1540096	-	1540096	-	1018	-	-	-	-
+mirror-0	233869312	51842609152	0	67	0	8863167	-	1540096	-	1540096	-	1018	-	-	-	-
+## queues
+Dev-Pool	254017536	51822460928	0	173	0	8137921	0	0	0	0	0	0	0	0	0	0	0	0
+mirror-0	254017536	51822460928	0	173	0	8137157	0	0	0	0	0	0	0	0	0	0	0	0
+## requests
+Dev-Pool
+512	0	0	0	0	0	0	0	0	0	0	0	0
+1024	0	0	0	0	0	0	0	0	0	0	0	0
+2048	0	0	0	0	0	0	0	0	0	0	0	0
+4096	0	0	0	0	0	0	0	0	0	0	0	0
+8192	0	0	0	0	0	0	0	0	0	0	0	0
+16384	0	0	0	0	0	0	0	0	0	0	0	0
+32768	0	0	0	0	0	0	0	0	0	0	0	0
+65536	0	0	0	0	0	0	0	0	0	0	0	0
+131072	0	0	70	0	0	0	0	0	0	0	0	0
+262144	0	0	0	0	0	0	0	0	0	0	0	0
+524288	0	0	0	0	0	0	0	0	0	0	0	0
+1048576	0	0	0	0	0	0	0	0	0	0	0	0
+2097152	0	0	0	0	0	0	0	0	0	0	0	0
+4194304	0	0	0	0	0	0	0	0	0	0	0	0
+8388608	0	0	0	0	0	0	0	0	0	0	0	0
+16777216	0	0	0	0	0	0	0	0	0	0	0	0
+## waits
+Dev-Pool
+1	0	0	0	0	0	0	0	0	0	0
+3	0	0	0	0	0	0	0	0	0	0
+7	0	0	0	0	0	0	0	0	0	0
+15	0	0	0	0	0	0	0	0	0	0
+31	0	0	0	0	0	0	0	0	0	0
+63	0	0	0	0	0	0	0	0	0	0
+127	0	0	0	0	0	0	0	0	0	0
+255	0	0	0	0	0	0	0	0	0	0
+511	0	0	0	0	0	0	0	0	0	0
+1023	0	0	0	0	0	28	0	0	0	0
+2047	0	0	0	0	0	18	0	0	0	0
+4095	0	0	0	0	0	4	0	0	0	0
+8191	0	0	0	0	0	0	0	0	0	0
+16383	0	0	0	0	0	0	0	0	0	0
+32767	0	0	0	0	0	0	0	0	0	0
+65535	0	0	0	0	0	0	0	0	0	0
+131071	0	0	0	0	0	0	0	0	0	0
+262143	0	0	0	0	0	0	0	0	0	0
+524287	0	0	0	0	0	0	0	0	0	0
+1048575	0	11	0	11	0	0	0	0	0	0
+2097151	0	40	0	40	0	0	0	0	0	0
+4194303	0	0	0	0	0	0	0	0	0	0
+8388607	0	0	0	0	0	0	0	0	0	0
+16777215	0	0	0	0	0	0	0	0	0	0
+33554431	0	0	0	0	0	0	0	0	0	0
+67108863	0	0	0	0	0	0	0	0	0	0
+134217727	0	0	0	0	0	0	0	0	0	0
+268435455	0	0	0	0	0	0	0	0	0	0
+536870911	0	0	0	0	0	0	0	0	0	0
+1073741823	0	0	0	0	0	0	0	0	0	0
+2147483647	0	0	0	0	0	0	0	0	0	0
+4294967295	0	0	0	0	0	0	0	0	0	0
+8589934591	0	0	0	0	0	0	0	0	0	0
+17179869183	0	0	0	0	0	0	0	0	0	0
+34359738367	0	0	0	0	0	0	0	0	0	0
+68719476735	0	0	0	0	0	0	0	0	0	0
+137438953471	0	0	0	0	0	0	0	0	0	0
+## trim
+kstat.zfs.Dev-Pool.misc.iostats.simple_trim_bytes_failed: 0
+kstat.zfs.Dev-Pool.misc.iostats.simple_trim_bytes_skipped: 0
+kstat.zfs.Dev-Pool.misc.iostats.simple_trim_bytes_written: 0
+kstat.zfs.Dev-Pool.misc.iostats.autotrim_bytes_failed: 0
+kstat.zfs.Dev-Pool.misc.iostats.autotrim_bytes_skipped: 0
+kstat.zfs.Dev-Pool.misc.iostats.autotrim_bytes_written: 0
+kstat.zfs.Dev-Pool.misc.iostats.trim_bytes_failed: 0
+kstat.zfs.Dev-Pool.misc.iostats.trim_bytes_skipped: 0
+kstat.zfs.Dev-Pool.misc.iostats.trim_bytes_written: 0
