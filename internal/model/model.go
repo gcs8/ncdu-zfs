@@ -3,6 +3,7 @@ package model
 
 import (
 	"cmp"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -33,6 +34,14 @@ func Number(s string) *int64 {
 }
 
 func (p Properties) Number(key string) *int64 { return Number(p[key].Value) }
+
+func Ratio(s string) *float64 {
+	n, err := strconv.ParseFloat(strings.TrimSuffix(s, "x"), 64)
+	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+		return nil
+	}
+	return &n
+}
 
 type Pool struct {
 	Name, GUID, Health                                                     string
@@ -94,7 +103,11 @@ func (d *Dataset) DisplayName() string {
 	}
 	keys = append(keys, "org.truenas:description", "org.freenas:description")
 	for _, k := range keys {
-		if v := strings.TrimSpace(d.Props[k].Value); v != "" && v != "-" {
+		prop := d.Props[k]
+		if k != "quantastor:name" && strings.HasPrefix(prop.Source, "inherited") {
+			continue
+		}
+		if v := strings.TrimSpace(prop.Value); v != "" && v != "-" {
 			return v
 		}
 	}

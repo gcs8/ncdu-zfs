@@ -13,6 +13,7 @@ func TestAllowlist(t *testing.T) {
 		"zfs destroy -nvp tank@a%b",
 		"zfs destroy -vpn tank@x",
 		"zfs diff tank@a",
+		"zfs diff -FHt tank@a tank",
 		"zfs holds tank@x",
 		"zpool iostat -v tank",
 		"zdb -P -Lbbbs tank",
@@ -27,6 +28,13 @@ func TestAllowlist(t *testing.T) {
 	for _, cmd := range []string{
 		"",
 		"zfs",
+		"zfs version extra",
+		"zfs diff -F",
+		"zfs diff -o file tank@a",
+		"zfs diff tank@a tank@b tank@c",
+		"zfs diff tank@a -t",
+		"zfs destroy -n tank/-opt@s",
+		"zfs destroy -n tank@-opt",
 		"zfs snapshot tank@s",
 		"zfs set readonly=off tank",
 		"zfs destroy -r tank@x",
@@ -52,11 +60,19 @@ func TestAllowlist(t *testing.T) {
 			t.Errorf("allowed %s", cmd)
 		}
 	}
+	if err := Check([]string{"zfs", "destroy", "-nvp", "tank/my share@first snap%last snap"}); err != nil {
+		t.Error(err)
+	}
+	for _, sep := range []string{"\x00", "\r", "\n"} {
+		if Check([]string{"zfs", "get", "tank" + sep + "other"}) == nil {
+			t.Errorf("accepted %q", sep)
+		}
+	}
 	if check([]string{"sudo", "-n", "zdb", "-D", "tank"}, true) != nil ||
 		check([]string{"sudo", "-n", "zfs", "get", "all"}, true) == nil {
 		t.Fatal("sudo scope")
 	}
-	if got := remote([]string{"zfs", "get", "a'; echo x"}); got != `LC_ALL=C exec 'zfs' 'get' 'a'\''; echo x'` {
+	if got := remote([]string{"zfs", "get", "a'; echo x"}); got != `exec env LC_ALL=C 'zfs' 'get' 'a'\''; echo x'` {
 		t.Errorf("unsafe quoting: %q", got)
 	}
 }

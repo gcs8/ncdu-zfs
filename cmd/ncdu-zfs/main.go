@@ -42,14 +42,10 @@ func (o options) backend() (runner.Runner, error) {
 		}
 		return runner.NewReplay(o.replay, o.sudo)
 	}
-	var r runner.Runner = runner.Local{Timeout: o.timeout, Sudo: o.sudo}
 	if o.host != "" {
-		r = runner.SSH{Host: o.host, Timeout: o.timeout, Sudo: o.sudo}
+		return runner.NewSSH(o.host, o.timeout, o.sudo)
 	}
-	if o.record != "" {
-		return runner.NewRecord(o.record, r, o.sudo)
-	}
-	return r, nil
+	return runner.Local{Timeout: o.timeout, Sudo: o.sudo}, nil
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
@@ -114,17 +110,26 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	c := zfs.Collector{Runner: r}
-	i, err := c.Collect(ctx)
-	if err != nil {
-		return err
+	if ssh, ok := r.(*runner.SSH); ok {
+		defer ssh.Close()
 	}
+	if o.record != "" {
+		r, err = runner.NewRecord(o.record, r, o.sudo)
+		if err != nil {
+			return err
+		}
+	}
+	c := zfs.Collector{Runner: r}
 	if command == "report" {
+		i, err := c.Collect(ctx)
+		if err != nil {
+			return err
+		}
 		return report.Report(out, i, scope, *asJSON)
 	}
-	d := i.Datasets[scope]
-	if d == nil {
-		return fmt.Errorf("unknown dataset %q", scope)
+	d, err := c.Dataset(ctx, scope)
+	if err != nil {
+		return err
 	}
 	curve, err := analyze.Reclaim(ctx, d, c.DryRun, opt)
 	if err != nil {

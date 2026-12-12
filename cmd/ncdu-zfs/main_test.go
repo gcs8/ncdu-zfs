@@ -5,51 +5,61 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/gcs8/ncdu-zfs/internal/analyze"
 )
 
 func TestReplay(t *testing.T) {
-	var b bytes.Buffer
-	invoke := func(args ...string) {
+	invoke := func(dir string, result any, args ...string) {
 		t.Helper()
-		b.Reset()
-		if err := run(t.Context(), append([]string{"--replay", "../../testdata/demo"}, args...), &b); err != nil {
+		var b bytes.Buffer
+		args = append([]string{"--replay", "../../testdata/lab-zfs-2.2.2/" + dir}, args...)
+		if err := run(t.Context(), args, &b); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b.Bytes(), result); err != nil {
 			t.Fatal(err)
 		}
 	}
-	invoke("report", "--json")
 	var r struct {
-		Pools []struct {
-			Display string
-			Gap     int64
-			Classes map[string]*int64 `json:"allocated_by_class"`
+		Datasets []struct{ Display string } `json:"top_by_used"`
+	}
+	invoke("report", &r, "report", "--json", "qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f")
+	if len(r.Datasets) != 3 ||
+		r.Datasets[0].Display != "Lab-HA-Pool" ||
+		r.Datasets[1].Display != "Lab-ESXi-Boot" ||
+		r.Datasets[2].Display != "lab-share" {
+		t.Fatal(r.Datasets)
+	}
+	var held analyze.Curve
+	invoke("snaptest2", &held, "snapshots", "--json", "--target", "200MiB", "tank/snaptest2")
+	if len(held.Points) != 4 ||
+		held.Points[1].Reclaim != 209780736 ||
+		held.Points[3].Reclaim != 629235712 ||
+		held.Minimum == nil ||
+		held.Minimum.N != 2 ||
+		!strings.Contains(held.Blocker, "tank/snaptest2@s5: 1 user hold") {
+		t.Fatalf("held: %+v", held)
+	}
+	var clone struct {
+		analyze.Curve
+		Command string `json:"command_not_executed"`
+	}
+	invoke("snaptest", &clone, "snapshots", "--json", "--target", "1", "tank/snaptest")
+	if len(clone.Points) != 1 ||
+		clone.Command != "zfs destroy tank/snaptest@s1" ||
+		!strings.Contains(clone.Blocker, "tank/snaptest@s2: clones: tank/clone-s2") {
+		t.Errorf("clone: %+v", clone)
+	}
+	var churn analyze.Curve
+	invoke("churn-exact", &churn, "snapshots", "--json", "tank/churn")
+	steps := 0
+	for _, p := range churn.Points {
+		if p.N%10 == 0 && p.Marginal != nil && *p.Marginal > 60<<20 {
+			steps++
 		}
-		ARC struct {
-			Rate float64 `json:"demand_metadata_hit_rate"`
-		}
 	}
-	if err := json.Unmarshal(b.Bytes(), &r); err != nil {
-		t.Fatal(err)
-	}
-	if r.Pools[0].Gap != 2<<30 ||
-		*r.Pools[0].Classes["special"] != 2<<30 ||
-		r.Pools[1].Display != "Demo pool" ||
-		r.ARC.Rate != 0.91 {
-		t.Fatalf("summary: %+v", r)
-	}
-	invoke("snapshots", "--target", "2GiB", "tank/vm/disk0")
-	if !strings.Contains(b.String(), "NOT executed: zfs destroy tank/vm/disk0@a%b") ||
-		!strings.Contains(b.String(), "clones: tank/fork") {
-		t.Fatal(b.String())
-	}
-	invoke("snapshots", "--json", "--exact", "--target", "3G", "tank/history")
-	var c struct {
-		Points  []struct{ Reclaim int64 }
-		Minimum struct{ N int }
-	}
-	if err := json.Unmarshal(b.Bytes(), &c); err != nil ||
-		len(c.Points) != 65 ||
-		c.Minimum.N != 23 ||
-		c.Points[64].Reclaim != 6<<30 {
-		t.Fatalf("curve: %+v %v", c, err)
+	if steps != 12 || len(churn.Points) > 64 {
+		t.Errorf("resolved %d steps in %d calls", steps, len(churn.Points))
 	}
 }

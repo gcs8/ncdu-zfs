@@ -16,7 +16,7 @@ func Check(argv []string) error { return check(argv, false) }
 var denied = errors.New("command outside read-only allowlist")
 
 func check(a []string, sudo bool) error {
-	if len(a) < 2 || slices.ContainsFunc(a, func(s string) bool { return strings.ContainsRune(s, 0) }) {
+	if len(a) < 2 || slices.ContainsFunc(a, func(s string) bool { return strings.ContainsAny(s, "\x00\r\n") }) {
 		return denied
 	}
 	if a[0] == "sudo" {
@@ -28,7 +28,25 @@ func check(a []string, sudo bool) error {
 	switch a[0] {
 	case "zfs":
 		switch a[1] {
-		case "list", "get", "version", "userspace", "groupspace", "projectspace", "holds", "diff":
+		case "version":
+			if len(a) == 2 {
+				return nil
+			}
+		case "diff":
+			args := a[2:]
+			for len(args) > 0 && flags(args[0], "FHt") {
+				args = args[1:]
+			}
+			if len(args) < 1 || len(args) > 2 {
+				return denied
+			}
+			for _, arg := range args {
+				if !diffOperand.MatchString(arg) {
+					return denied
+				}
+			}
+			return nil
+		case "list", "get", "userspace", "groupspace", "projectspace", "holds":
 			return nil
 		case "destroy":
 			if len(a) == 4 && flags(a[2], "nvp") && strings.Contains(a[2], "n") && snapshot.MatchString(a[3]) {
@@ -74,13 +92,18 @@ func check(a []string, sudo bool) error {
 	return denied
 }
 
-const ds = `[a-zA-Z][a-zA-Z0-9_.:-]*(/[a-zA-Z0-9_.:-]+)*`
+const component = `[a-zA-Z0-9_.:][a-zA-Z0-9_.: -]*`
+const ds = `[a-zA-Z][a-zA-Z0-9_.:-]*(/` + component + `)*`
+
+// ValidDataset excludes flags, snapshot syntax and range delimiters.
+func ValidDataset(name string) bool { return dataset.MatchString(name) }
 
 var (
-	kstat    = regexp.MustCompile(`^/proc/spl/kstat/zfs/([a-zA-Z0-9_.:-]+/)*[a-zA-Z0-9_.:-]+$`)
-	dataset  = regexp.MustCompile(`^` + ds + `$`)
-	snapshot = regexp.MustCompile(`^` + ds + `@[a-zA-Z0-9_.:-]+(%[a-zA-Z0-9_.:-]+)?$`)
-	poolArg  = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.:,-]*$`)
+	kstat       = regexp.MustCompile(`^/proc/spl/kstat/zfs/([a-zA-Z0-9_.:-]+/)*[a-zA-Z0-9_.:-]+$`)
+	dataset     = regexp.MustCompile(`^` + ds + `$`)
+	diffOperand = regexp.MustCompile(`^` + ds + `(@` + component + `)?$`)
+	snapshot    = regexp.MustCompile(`^` + ds + `@` + component + `(%` + component + `)?$`)
+	poolArg     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.:,-]*$`)
 )
 
 func flags(arg, allowed string) bool {

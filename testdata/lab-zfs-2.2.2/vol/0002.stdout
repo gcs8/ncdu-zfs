@@ -1,0 +1,14 @@
+NAME                                               SIZE       ALLOC         FREE  CKPOINT  EXPANDSZ   FRAG    CAP  DEDUP    HEALTH  ALTROOT
+qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f      2013265920   101928960   1911336960        -         -      0      5   1.00    ONLINE  -
+  /var/lib/ncdu-zfs-lab/qs.img              2147483648  101928960  1911336960        -         -      0      5      -    ONLINE
+tank                                        67645734912  4797808640  62847926272        -         -      0      7   1.00    ONLINE  -
+  raidz1-0                                  51002736640  4486397952  46516338688        -         -      0      8      -    ONLINE
+    wwn-0x6000c296793234dfbf12aceebcc3d39a  17169383424      -      -        -         -      -      -      -    ONLINE
+    wwn-0x6000c292a80ca20d34d54f5dfeee7a3b  17169383424      -      -        -         -      -      -      -    ONLINE
+    wwn-0x6000c29c69f53e2127ba42cf6d7ce425  17169383424      -      -        -         -      -      -      -    ONLINE
+special                                         -      -      -        -         -      -      -      -         -
+  mirror-1                                  16642998272  311410688  16331587584        -         -      0      1      -    ONLINE
+    wwn-0x6000c294049ed21bbdab625c93d8c163  17169383424      -      -        -         -      -      -      -    ONLINE
+    wwn-0x6000c297e76458ab1c902fbbca718d94  17169383424      -      -        -         -      -      -      -    ONLINE
+logs                                            -      -      -        -         -      -      -      -         -
+  wwn-0x6000c294df3a0a26cfee9291a40aa4db    17169383424  528384  16642469888        -         -      0      0      -    ONLINE

@@ -1,0 +1,116 @@
+[
+  {
+    "argv": [
+      "zfs",
+      "version"
+    ],
+    "timestamp": "2026-12-12T05:46:51.638363856Z",
+    "duration_ns": 12187254,
+    "exit": 0,
+    "stdout": "0000.stdout",
+    "stderr": "0000.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "list",
+      "-Hp",
+      "-o",
+      "name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"
+    ],
+    "timestamp": "2026-12-12T05:46:51.652278888Z",
+    "duration_ns": 22302833,
+    "exit": 0,
+    "stdout": "0001.stdout",
+    "stderr": "0001.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "list",
+      "-vp"
+    ],
+    "timestamp": "2026-12-12T05:46:51.675422705Z",
+    "duration_ns": 27422080,
+    "exit": 0,
+    "stdout": "0002.stdout",
+    "stderr": "0002.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,value,source",
+      "all"
+    ],
+    "timestamp": "2026-12-12T05:46:51.703730375Z",
+    "duration_ns": 20365048,
+    "exit": 0,
+    "stdout": "0003.stdout",
+    "stderr": "0003.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,value,source",
+      "-t",
+      "filesystem,volume",
+      "all"
+    ],
+    "timestamp": "2026-12-12T05:46:51.725224232Z",
+    "duration_ns": 61253310,
+    "exit": 0,
+    "stdout": "0004.stdout",
+    "stderr": "0004.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "snapshot",
+      "-s",
+      "createtxg",
+      "-o",
+      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
+    ],
+    "timestamp": "2026-12-12T05:46:51.787834975Z",
+    "duration_ns": 181566183,
+    "exit": 0,
+    "stdout": "0005.stdout",
+    "stderr": "0005.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "bookmark",
+      "-o",
+      "name,guid,createtxg,creation"
+    ],
+    "timestamp": "2026-12-12T05:46:51.970754674Z",
+    "duration_ns": 45121523,
+    "exit": 0,
+    "stdout": "0006.stdout",
+    "stderr": "0006.stderr"
+  },
+  {
+    "argv": [
+      "cat",
+      "/proc/spl/kstat/zfs/arcstats"
+    ],
+    "timestamp": "2026-12-12T05:46:52.016498456Z",
+    "duration_ns": 1651741,
+    "exit": 0,
+    "stdout": "0007.stdout",
+    "stderr": "0007.stderr"
+  }
+]

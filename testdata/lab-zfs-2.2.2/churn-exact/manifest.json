@@ -1,0 +1,1676 @@
+[
+  {
+    "argv": [
+      "zfs",
+      "version"
+    ],
+    "timestamp": "2026-12-12T05:46:52.953184114Z",
+    "duration_ns": 6835851,
+    "exit": 0,
+    "stdout": "0000.stdout",
+    "stderr": "0000.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "list",
+      "-Hp",
+      "-o",
+      "name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"
+    ],
+    "timestamp": "2026-12-12T05:46:52.961891607Z",
+    "duration_ns": 24854752,
+    "exit": 0,
+    "stdout": "0001.stdout",
+    "stderr": "0001.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "list",
+      "-vp"
+    ],
+    "timestamp": "2026-12-12T05:46:52.987774149Z",
+    "duration_ns": 23971651,
+    "exit": 0,
+    "stdout": "0002.stdout",
+    "stderr": "0002.stderr"
+  },
+  {
+    "argv": [
+      "zpool",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,value,source",
+      "all"
+    ],
+    "timestamp": "2026-12-12T05:46:53.012712616Z",
+    "duration_ns": 24211437,
+    "exit": 0,
+    "stdout": "0003.stdout",
+    "stderr": "0003.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "get",
+      "-Hp",
+      "-o",
+      "name,property,value,source",
+      "-t",
+      "filesystem,volume",
+      "all"
+    ],
+    "timestamp": "2026-12-12T05:46:53.038063685Z",
+    "duration_ns": 66246540,
+    "exit": 0,
+    "stdout": "0004.stdout",
+    "stderr": "0004.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "snapshot",
+      "-s",
+      "createtxg",
+      "-o",
+      "name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
+    ],
+    "timestamp": "2026-12-12T05:46:53.105623386Z",
+    "duration_ns": 194651176,
+    "exit": 0,
+    "stdout": "0005.stdout",
+    "stderr": "0005.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "list",
+      "-Hp",
+      "-t",
+      "bookmark",
+      "-o",
+      "name,guid,createtxg,creation"
+    ],
+    "timestamp": "2026-12-12T05:46:53.301867256Z",
+    "duration_ns": 46860211,
+    "exit": 0,
+    "stdout": "0006.stdout",
+    "stderr": "0006.stderr"
+  },
+  {
+    "argv": [
+      "cat",
+      "/proc/spl/kstat/zfs/arcstats"
+    ],
+    "timestamp": "2026-12-12T05:46:53.34977327Z",
+    "duration_ns": 1653782,
+    "exit": 0,
+    "stdout": "0007.stdout",
+    "stderr": "0007.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-001"
+    ],
+    "timestamp": "2026-12-12T05:46:53.352543921Z",
+    "duration_ns": 237951489,
+    "exit": 0,
+    "stdout": "0008.stdout",
+    "stderr": "0008.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-002"
+    ],
+    "timestamp": "2026-12-12T05:46:53.591539632Z",
+    "duration_ns": 249493706,
+    "exit": 0,
+    "stdout": "0009.stdout",
+    "stderr": "0009.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-003"
+    ],
+    "timestamp": "2026-12-12T05:46:53.842151085Z",
+    "duration_ns": 246127183,
+    "exit": 0,
+    "stdout": "0010.stdout",
+    "stderr": "0010.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-004"
+    ],
+    "timestamp": "2026-12-12T05:46:54.089372721Z",
+    "duration_ns": 247497975,
+    "exit": 0,
+    "stdout": "0011.stdout",
+    "stderr": "0011.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-005"
+    ],
+    "timestamp": "2026-12-12T05:46:54.337645313Z",
+    "duration_ns": 253161685,
+    "exit": 0,
+    "stdout": "0012.stdout",
+    "stderr": "0012.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-006"
+    ],
+    "timestamp": "2026-12-12T05:46:54.59146233Z",
+    "duration_ns": 257961524,
+    "exit": 0,
+    "stdout": "0013.stdout",
+    "stderr": "0013.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-007"
+    ],
+    "timestamp": "2026-12-12T05:46:54.85004201Z",
+    "duration_ns": 253696585,
+    "exit": 0,
+    "stdout": "0014.stdout",
+    "stderr": "0014.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-008"
+    ],
+    "timestamp": "2026-12-12T05:46:55.104314421Z",
+    "duration_ns": 241596788,
+    "exit": 0,
+    "stdout": "0015.stdout",
+    "stderr": "0015.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-009"
+    ],
+    "timestamp": "2026-12-12T05:46:55.346540052Z",
+    "duration_ns": 256223483,
+    "exit": 0,
+    "stdout": "0016.stdout",
+    "stderr": "0016.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-010"
+    ],
+    "timestamp": "2026-12-12T05:46:55.603371998Z",
+    "duration_ns": 248436362,
+    "exit": 0,
+    "stdout": "0017.stdout",
+    "stderr": "0017.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-011"
+    ],
+    "timestamp": "2026-12-12T05:46:55.853042776Z",
+    "duration_ns": 237797853,
+    "exit": 0,
+    "stdout": "0018.stdout",
+    "stderr": "0018.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-012"
+    ],
+    "timestamp": "2026-12-12T05:46:56.09146876Z",
+    "duration_ns": 235311554,
+    "exit": 0,
+    "stdout": "0019.stdout",
+    "stderr": "0019.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-013"
+    ],
+    "timestamp": "2026-12-12T05:46:56.327392475Z",
+    "duration_ns": 236939975,
+    "exit": 0,
+    "stdout": "0020.stdout",
+    "stderr": "0020.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-014"
+    ],
+    "timestamp": "2026-12-12T05:46:56.564994472Z",
+    "duration_ns": 245441078,
+    "exit": 0,
+    "stdout": "0021.stdout",
+    "stderr": "0021.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-015"
+    ],
+    "timestamp": "2026-12-12T05:46:56.811631692Z",
+    "duration_ns": 257299699,
+    "exit": 0,
+    "stdout": "0022.stdout",
+    "stderr": "0022.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-016"
+    ],
+    "timestamp": "2026-12-12T05:46:57.070263231Z",
+    "duration_ns": 241340661,
+    "exit": 0,
+    "stdout": "0023.stdout",
+    "stderr": "0023.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-017"
+    ],
+    "timestamp": "2026-12-12T05:46:57.312986815Z",
+    "duration_ns": 239749276,
+    "exit": 0,
+    "stdout": "0024.stdout",
+    "stderr": "0024.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-018"
+    ],
+    "timestamp": "2026-12-12T05:46:57.553418108Z",
+    "duration_ns": 242867851,
+    "exit": 0,
+    "stdout": "0025.stdout",
+    "stderr": "0025.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-019"
+    ],
+    "timestamp": "2026-12-12T05:46:57.796976599Z",
+    "duration_ns": 245085133,
+    "exit": 0,
+    "stdout": "0026.stdout",
+    "stderr": "0026.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-020"
+    ],
+    "timestamp": "2026-12-12T05:46:58.042730834Z",
+    "duration_ns": 241287461,
+    "exit": 0,
+    "stdout": "0027.stdout",
+    "stderr": "0027.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-021"
+    ],
+    "timestamp": "2026-12-12T05:46:58.285440577Z",
+    "duration_ns": 256189293,
+    "exit": 0,
+    "stdout": "0028.stdout",
+    "stderr": "0028.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-022"
+    ],
+    "timestamp": "2026-12-12T05:46:58.542373816Z",
+    "duration_ns": 251844167,
+    "exit": 0,
+    "stdout": "0029.stdout",
+    "stderr": "0029.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-023"
+    ],
+    "timestamp": "2026-12-12T05:46:58.794998578Z",
+    "duration_ns": 245348951,
+    "exit": 0,
+    "stdout": "0030.stdout",
+    "stderr": "0030.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-024"
+    ],
+    "timestamp": "2026-12-12T05:46:59.041149415Z",
+    "duration_ns": 239167484,
+    "exit": 0,
+    "stdout": "0031.stdout",
+    "stderr": "0031.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-025"
+    ],
+    "timestamp": "2026-12-12T05:46:59.281166266Z",
+    "duration_ns": 244866986,
+    "exit": 0,
+    "stdout": "0032.stdout",
+    "stderr": "0032.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-026"
+    ],
+    "timestamp": "2026-12-12T05:46:59.526879491Z",
+    "duration_ns": 252946047,
+    "exit": 0,
+    "stdout": "0033.stdout",
+    "stderr": "0033.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-027"
+    ],
+    "timestamp": "2026-12-12T05:46:59.781402714Z",
+    "duration_ns": 245657050,
+    "exit": 0,
+    "stdout": "0034.stdout",
+    "stderr": "0034.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-028"
+    ],
+    "timestamp": "2026-12-12T05:47:00.028565358Z",
+    "duration_ns": 255190911,
+    "exit": 0,
+    "stdout": "0035.stdout",
+    "stderr": "0035.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-029"
+    ],
+    "timestamp": "2026-12-12T05:47:00.285223184Z",
+    "duration_ns": 258652439,
+    "exit": 0,
+    "stdout": "0036.stdout",
+    "stderr": "0036.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-030"
+    ],
+    "timestamp": "2026-12-12T05:47:00.546245027Z",
+    "duration_ns": 252771871,
+    "exit": 0,
+    "stdout": "0037.stdout",
+    "stderr": "0037.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-031"
+    ],
+    "timestamp": "2026-12-12T05:47:00.800622565Z",
+    "duration_ns": 254117721,
+    "exit": 0,
+    "stdout": "0038.stdout",
+    "stderr": "0038.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-032"
+    ],
+    "timestamp": "2026-12-12T05:47:01.056270485Z",
+    "duration_ns": 257912513,
+    "exit": 0,
+    "stdout": "0039.stdout",
+    "stderr": "0039.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-033"
+    ],
+    "timestamp": "2026-12-12T05:47:01.316005146Z",
+    "duration_ns": 240589756,
+    "exit": 0,
+    "stdout": "0040.stdout",
+    "stderr": "0040.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-034"
+    ],
+    "timestamp": "2026-12-12T05:47:01.558065568Z",
+    "duration_ns": 239615220,
+    "exit": 0,
+    "stdout": "0041.stdout",
+    "stderr": "0041.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-035"
+    ],
+    "timestamp": "2026-12-12T05:47:01.799276792Z",
+    "duration_ns": 254986159,
+    "exit": 0,
+    "stdout": "0042.stdout",
+    "stderr": "0042.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-036"
+    ],
+    "timestamp": "2026-12-12T05:47:02.05513767Z",
+    "duration_ns": 253829897,
+    "exit": 0,
+    "stdout": "0043.stdout",
+    "stderr": "0043.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-037"
+    ],
+    "timestamp": "2026-12-12T05:47:02.310568995Z",
+    "duration_ns": 266238566,
+    "exit": 0,
+    "stdout": "0044.stdout",
+    "stderr": "0044.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-038"
+    ],
+    "timestamp": "2026-12-12T05:47:02.578013174Z",
+    "duration_ns": 261872849,
+    "exit": 0,
+    "stdout": "0045.stdout",
+    "stderr": "0045.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-039"
+    ],
+    "timestamp": "2026-12-12T05:47:02.841482382Z",
+    "duration_ns": 250357406,
+    "exit": 0,
+    "stdout": "0046.stdout",
+    "stderr": "0046.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-040"
+    ],
+    "timestamp": "2026-12-12T05:47:03.093443607Z",
+    "duration_ns": 249860577,
+    "exit": 0,
+    "stdout": "0047.stdout",
+    "stderr": "0047.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-041"
+    ],
+    "timestamp": "2026-12-12T05:47:03.344844466Z",
+    "duration_ns": 254620672,
+    "exit": 0,
+    "stdout": "0048.stdout",
+    "stderr": "0048.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-042"
+    ],
+    "timestamp": "2026-12-12T05:47:03.600281564Z",
+    "duration_ns": 252368562,
+    "exit": 0,
+    "stdout": "0049.stdout",
+    "stderr": "0049.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-043"
+    ],
+    "timestamp": "2026-12-12T05:47:03.853719116Z",
+    "duration_ns": 259880099,
+    "exit": 0,
+    "stdout": "0050.stdout",
+    "stderr": "0050.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-044"
+    ],
+    "timestamp": "2026-12-12T05:47:04.114597408Z",
+    "duration_ns": 243076718,
+    "exit": 0,
+    "stdout": "0051.stdout",
+    "stderr": "0051.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-045"
+    ],
+    "timestamp": "2026-12-12T05:47:04.358535758Z",
+    "duration_ns": 251226458,
+    "exit": 0,
+    "stdout": "0052.stdout",
+    "stderr": "0052.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-046"
+    ],
+    "timestamp": "2026-12-12T05:47:04.610591724Z",
+    "duration_ns": 264839004,
+    "exit": 0,
+    "stdout": "0053.stdout",
+    "stderr": "0053.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-047"
+    ],
+    "timestamp": "2026-12-12T05:47:04.877062278Z",
+    "duration_ns": 260700968,
+    "exit": 0,
+    "stdout": "0054.stdout",
+    "stderr": "0054.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-048"
+    ],
+    "timestamp": "2026-12-12T05:47:05.13945317Z",
+    "duration_ns": 249883561,
+    "exit": 0,
+    "stdout": "0055.stdout",
+    "stderr": "0055.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-049"
+    ],
+    "timestamp": "2026-12-12T05:47:05.390355652Z",
+    "duration_ns": 262975211,
+    "exit": 0,
+    "stdout": "0056.stdout",
+    "stderr": "0056.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-050"
+    ],
+    "timestamp": "2026-12-12T05:47:05.654251956Z",
+    "duration_ns": 252237165,
+    "exit": 0,
+    "stdout": "0057.stdout",
+    "stderr": "0057.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-051"
+    ],
+    "timestamp": "2026-12-12T05:47:05.907376119Z",
+    "duration_ns": 268427087,
+    "exit": 0,
+    "stdout": "0058.stdout",
+    "stderr": "0058.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-052"
+    ],
+    "timestamp": "2026-12-12T05:47:06.177683435Z",
+    "duration_ns": 257236489,
+    "exit": 0,
+    "stdout": "0059.stdout",
+    "stderr": "0059.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-053"
+    ],
+    "timestamp": "2026-12-12T05:47:06.436773336Z",
+    "duration_ns": 264306835,
+    "exit": 0,
+    "stdout": "0060.stdout",
+    "stderr": "0060.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-054"
+    ],
+    "timestamp": "2026-12-12T05:47:06.702830237Z",
+    "duration_ns": 250146112,
+    "exit": 0,
+    "stdout": "0061.stdout",
+    "stderr": "0061.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-055"
+    ],
+    "timestamp": "2026-12-12T05:47:06.954751837Z",
+    "duration_ns": 244019427,
+    "exit": 0,
+    "stdout": "0062.stdout",
+    "stderr": "0062.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-056"
+    ],
+    "timestamp": "2026-12-12T05:47:07.19967816Z",
+    "duration_ns": 241354734,
+    "exit": 0,
+    "stdout": "0063.stdout",
+    "stderr": "0063.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-057"
+    ],
+    "timestamp": "2026-12-12T05:47:07.442817469Z",
+    "duration_ns": 250469056,
+    "exit": 0,
+    "stdout": "0064.stdout",
+    "stderr": "0064.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-058"
+    ],
+    "timestamp": "2026-12-12T05:47:07.69416659Z",
+    "duration_ns": 241925768,
+    "exit": 0,
+    "stdout": "0065.stdout",
+    "stderr": "0065.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-059"
+    ],
+    "timestamp": "2026-12-12T05:47:07.936977949Z",
+    "duration_ns": 259551929,
+    "exit": 0,
+    "stdout": "0066.stdout",
+    "stderr": "0066.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-060"
+    ],
+    "timestamp": "2026-12-12T05:47:08.19754599Z",
+    "duration_ns": 253635752,
+    "exit": 0,
+    "stdout": "0067.stdout",
+    "stderr": "0067.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-061"
+    ],
+    "timestamp": "2026-12-12T05:47:08.452211045Z",
+    "duration_ns": 269053621,
+    "exit": 0,
+    "stdout": "0068.stdout",
+    "stderr": "0068.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-062"
+    ],
+    "timestamp": "2026-12-12T05:47:08.722341526Z",
+    "duration_ns": 264682416,
+    "exit": 0,
+    "stdout": "0069.stdout",
+    "stderr": "0069.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-063"
+    ],
+    "timestamp": "2026-12-12T05:47:08.988191389Z",
+    "duration_ns": 253605611,
+    "exit": 0,
+    "stdout": "0070.stdout",
+    "stderr": "0070.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-064"
+    ],
+    "timestamp": "2026-12-12T05:47:09.242691709Z",
+    "duration_ns": 253120819,
+    "exit": 0,
+    "stdout": "0071.stdout",
+    "stderr": "0071.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-065"
+    ],
+    "timestamp": "2026-12-12T05:47:09.499748914Z",
+    "duration_ns": 262550656,
+    "exit": 0,
+    "stdout": "0072.stdout",
+    "stderr": "0072.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-066"
+    ],
+    "timestamp": "2026-12-12T05:47:09.764220998Z",
+    "duration_ns": 248770987,
+    "exit": 0,
+    "stdout": "0073.stdout",
+    "stderr": "0073.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-067"
+    ],
+    "timestamp": "2026-12-12T05:47:10.015064266Z",
+    "duration_ns": 238453341,
+    "exit": 0,
+    "stdout": "0074.stdout",
+    "stderr": "0074.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-068"
+    ],
+    "timestamp": "2026-12-12T05:47:10.255216971Z",
+    "duration_ns": 258663985,
+    "exit": 0,
+    "stdout": "0075.stdout",
+    "stderr": "0075.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-069"
+    ],
+    "timestamp": "2026-12-12T05:47:10.514985231Z",
+    "duration_ns": 251093291,
+    "exit": 0,
+    "stdout": "0076.stdout",
+    "stderr": "0076.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-070"
+    ],
+    "timestamp": "2026-12-12T05:47:10.767183281Z",
+    "duration_ns": 250843470,
+    "exit": 0,
+    "stdout": "0077.stdout",
+    "stderr": "0077.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-071"
+    ],
+    "timestamp": "2026-12-12T05:47:11.020159522Z",
+    "duration_ns": 249846035,
+    "exit": 0,
+    "stdout": "0078.stdout",
+    "stderr": "0078.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-072"
+    ],
+    "timestamp": "2026-12-12T05:47:11.272058954Z",
+    "duration_ns": 250927317,
+    "exit": 0,
+    "stdout": "0079.stdout",
+    "stderr": "0079.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-073"
+    ],
+    "timestamp": "2026-12-12T05:47:11.525084162Z",
+    "duration_ns": 246408241,
+    "exit": 0,
+    "stdout": "0080.stdout",
+    "stderr": "0080.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-074"
+    ],
+    "timestamp": "2026-12-12T05:47:11.773078755Z",
+    "duration_ns": 245143411,
+    "exit": 0,
+    "stdout": "0081.stdout",
+    "stderr": "0081.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-075"
+    ],
+    "timestamp": "2026-12-12T05:47:12.020177869Z",
+    "duration_ns": 257318878,
+    "exit": 0,
+    "stdout": "0082.stdout",
+    "stderr": "0082.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-076"
+    ],
+    "timestamp": "2026-12-12T05:47:12.279400766Z",
+    "duration_ns": 257461867,
+    "exit": 0,
+    "stdout": "0083.stdout",
+    "stderr": "0083.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-077"
+    ],
+    "timestamp": "2026-12-12T05:47:12.537845779Z",
+    "duration_ns": 250679609,
+    "exit": 0,
+    "stdout": "0084.stdout",
+    "stderr": "0084.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-078"
+    ],
+    "timestamp": "2026-12-12T05:47:12.789536855Z",
+    "duration_ns": 273606010,
+    "exit": 0,
+    "stdout": "0085.stdout",
+    "stderr": "0085.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-079"
+    ],
+    "timestamp": "2026-12-12T05:47:13.064205662Z",
+    "duration_ns": 255210915,
+    "exit": 0,
+    "stdout": "0086.stdout",
+    "stderr": "0086.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-080"
+    ],
+    "timestamp": "2026-12-12T05:47:13.32066711Z",
+    "duration_ns": 243501531,
+    "exit": 0,
+    "stdout": "0087.stdout",
+    "stderr": "0087.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-081"
+    ],
+    "timestamp": "2026-12-12T05:47:13.565205622Z",
+    "duration_ns": 278928917,
+    "exit": 0,
+    "stdout": "0088.stdout",
+    "stderr": "0088.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-082"
+    ],
+    "timestamp": "2026-12-12T05:47:13.84628062Z",
+    "duration_ns": 257023662,
+    "exit": 0,
+    "stdout": "0089.stdout",
+    "stderr": "0089.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-083"
+    ],
+    "timestamp": "2026-12-12T05:47:14.10548851Z",
+    "duration_ns": 236344214,
+    "exit": 0,
+    "stdout": "0090.stdout",
+    "stderr": "0090.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-084"
+    ],
+    "timestamp": "2026-12-12T05:47:14.342864737Z",
+    "duration_ns": 278443313,
+    "exit": 0,
+    "stdout": "0091.stdout",
+    "stderr": "0091.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-085"
+    ],
+    "timestamp": "2026-12-12T05:47:14.622409223Z",
+    "duration_ns": 275484790,
+    "exit": 0,
+    "stdout": "0092.stdout",
+    "stderr": "0092.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-086"
+    ],
+    "timestamp": "2026-12-12T05:47:14.899044308Z",
+    "duration_ns": 269639784,
+    "exit": 0,
+    "stdout": "0093.stdout",
+    "stderr": "0093.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-087"
+    ],
+    "timestamp": "2026-12-12T05:47:15.170160369Z",
+    "duration_ns": 266435332,
+    "exit": 0,
+    "stdout": "0094.stdout",
+    "stderr": "0094.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-088"
+    ],
+    "timestamp": "2026-12-12T05:47:15.437621093Z",
+    "duration_ns": 265653121,
+    "exit": 0,
+    "stdout": "0095.stdout",
+    "stderr": "0095.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-089"
+    ],
+    "timestamp": "2026-12-12T05:47:15.70450225Z",
+    "duration_ns": 266400811,
+    "exit": 0,
+    "stdout": "0096.stdout",
+    "stderr": "0096.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-090"
+    ],
+    "timestamp": "2026-12-12T05:47:15.972186907Z",
+    "duration_ns": 253887317,
+    "exit": 0,
+    "stdout": "0097.stdout",
+    "stderr": "0097.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-091"
+    ],
+    "timestamp": "2026-12-12T05:47:16.227173428Z",
+    "duration_ns": 251350284,
+    "exit": 0,
+    "stdout": "0098.stdout",
+    "stderr": "0098.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-092"
+    ],
+    "timestamp": "2026-12-12T05:47:16.479578349Z",
+    "duration_ns": 258482376,
+    "exit": 0,
+    "stdout": "0099.stdout",
+    "stderr": "0099.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-093"
+    ],
+    "timestamp": "2026-12-12T05:47:16.740376025Z",
+    "duration_ns": 247357663,
+    "exit": 0,
+    "stdout": "0100.stdout",
+    "stderr": "0100.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-094"
+    ],
+    "timestamp": "2026-12-12T05:47:16.990598777Z",
+    "duration_ns": 256925884,
+    "exit": 0,
+    "stdout": "0101.stdout",
+    "stderr": "0101.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-095"
+    ],
+    "timestamp": "2026-12-12T05:47:17.248674307Z",
+    "duration_ns": 255273502,
+    "exit": 0,
+    "stdout": "0102.stdout",
+    "stderr": "0102.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-096"
+    ],
+    "timestamp": "2026-12-12T05:47:17.506104933Z",
+    "duration_ns": 266338978,
+    "exit": 0,
+    "stdout": "0103.stdout",
+    "stderr": "0103.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-097"
+    ],
+    "timestamp": "2026-12-12T05:47:17.774708547Z",
+    "duration_ns": 252786297,
+    "exit": 0,
+    "stdout": "0104.stdout",
+    "stderr": "0104.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-098"
+    ],
+    "timestamp": "2026-12-12T05:47:18.028622094Z",
+    "duration_ns": 247580648,
+    "exit": 0,
+    "stdout": "0105.stdout",
+    "stderr": "0105.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-099"
+    ],
+    "timestamp": "2026-12-12T05:47:18.277316618Z",
+    "duration_ns": 246262981,
+    "exit": 0,
+    "stdout": "0106.stdout",
+    "stderr": "0106.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-100"
+    ],
+    "timestamp": "2026-12-12T05:47:18.525341947Z",
+    "duration_ns": 261072236,
+    "exit": 0,
+    "stdout": "0107.stdout",
+    "stderr": "0107.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-101"
+    ],
+    "timestamp": "2026-12-12T05:47:18.787532032Z",
+    "duration_ns": 265316022,
+    "exit": 0,
+    "stdout": "0108.stdout",
+    "stderr": "0108.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-102"
+    ],
+    "timestamp": "2026-12-12T05:47:19.053961933Z",
+    "duration_ns": 253981309,
+    "exit": 0,
+    "stdout": "0109.stdout",
+    "stderr": "0109.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-103"
+    ],
+    "timestamp": "2026-12-12T05:47:19.30993117Z",
+    "duration_ns": 257376688,
+    "exit": 0,
+    "stdout": "0110.stdout",
+    "stderr": "0110.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-104"
+    ],
+    "timestamp": "2026-12-12T05:47:19.568516231Z",
+    "duration_ns": 265084981,
+    "exit": 0,
+    "stdout": "0111.stdout",
+    "stderr": "0111.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-105"
+    ],
+    "timestamp": "2026-12-12T05:47:19.83479417Z",
+    "duration_ns": 263980819,
+    "exit": 0,
+    "stdout": "0112.stdout",
+    "stderr": "0112.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-106"
+    ],
+    "timestamp": "2026-12-12T05:47:20.099920597Z",
+    "duration_ns": 267106271,
+    "exit": 0,
+    "stdout": "0113.stdout",
+    "stderr": "0113.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-107"
+    ],
+    "timestamp": "2026-12-12T05:47:20.368110971Z",
+    "duration_ns": 271831257,
+    "exit": 0,
+    "stdout": "0114.stdout",
+    "stderr": "0114.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-108"
+    ],
+    "timestamp": "2026-12-12T05:47:20.641315853Z",
+    "duration_ns": 264580068,
+    "exit": 0,
+    "stdout": "0115.stdout",
+    "stderr": "0115.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-109"
+    ],
+    "timestamp": "2026-12-12T05:47:20.90703693Z",
+    "duration_ns": 257456580,
+    "exit": 0,
+    "stdout": "0116.stdout",
+    "stderr": "0116.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-110"
+    ],
+    "timestamp": "2026-12-12T05:47:21.165614283Z",
+    "duration_ns": 255193483,
+    "exit": 0,
+    "stdout": "0117.stdout",
+    "stderr": "0117.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-111"
+    ],
+    "timestamp": "2026-12-12T05:47:21.421843779Z",
+    "duration_ns": 266800326,
+    "exit": 0,
+    "stdout": "0118.stdout",
+    "stderr": "0118.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-112"
+    ],
+    "timestamp": "2026-12-12T05:47:21.689790488Z",
+    "duration_ns": 262331725,
+    "exit": 0,
+    "stdout": "0119.stdout",
+    "stderr": "0119.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-113"
+    ],
+    "timestamp": "2026-12-12T05:47:21.953324959Z",
+    "duration_ns": 254078147,
+    "exit": 0,
+    "stdout": "0120.stdout",
+    "stderr": "0120.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-114"
+    ],
+    "timestamp": "2026-12-12T05:47:22.209419871Z",
+    "duration_ns": 251530151,
+    "exit": 0,
+    "stdout": "0121.stdout",
+    "stderr": "0121.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-115"
+    ],
+    "timestamp": "2026-12-12T05:47:22.463101694Z",
+    "duration_ns": 252346045,
+    "exit": 0,
+    "stdout": "0122.stdout",
+    "stderr": "0122.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-116"
+    ],
+    "timestamp": "2026-12-12T05:47:22.717670157Z",
+    "duration_ns": 257660434,
+    "exit": 0,
+    "stdout": "0123.stdout",
+    "stderr": "0123.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-117"
+    ],
+    "timestamp": "2026-12-12T05:47:22.977593548Z",
+    "duration_ns": 257800945,
+    "exit": 0,
+    "stdout": "0124.stdout",
+    "stderr": "0124.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-118"
+    ],
+    "timestamp": "2026-12-12T05:47:23.237796046Z",
+    "duration_ns": 255501791,
+    "exit": 0,
+    "stdout": "0125.stdout",
+    "stderr": "0125.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-119"
+    ],
+    "timestamp": "2026-12-12T05:47:23.494383985Z",
+    "duration_ns": 261510333,
+    "exit": 0,
+    "stdout": "0126.stdout",
+    "stderr": "0126.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/churn@auto-001%auto-120"
+    ],
+    "timestamp": "2026-12-12T05:47:23.757282405Z",
+    "duration_ns": 265576627,
+    "exit": 0,
+    "stdout": "0127.stdout",
+    "stderr": "0127.stderr"
+  }
+]

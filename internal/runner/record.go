@@ -20,6 +20,7 @@ type entry struct {
 	Stdout    string        `json:"stdout"`
 	Stderr    string        `json:"stderr"`
 	Error     string        `json:"error,omitempty"`
+	Transport bool          `json:"transport,omitempty"`
 }
 
 // ErrRecord is fatal even when the command being recorded is optional.
@@ -62,6 +63,7 @@ func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
 	res, err := r.next.Run(ctx, a)
 	if err != nil {
 		e.Error = err.Error()
+		e.Transport = errors.Is(err, ErrTransport)
 	}
 	e.Exit, e.Duration = res.Exit, res.Duration
 	if saveErr := r.save(e, res); saveErr != nil {
@@ -92,6 +94,8 @@ func (r *Record) save(e entry, res Result) error {
 	}
 	return os.Rename(tmp, filepath.Join(r.dir, "manifest.json"))
 }
+
+var ErrNotRecorded = errors.New("not recorded")
 
 type Replay struct {
 	dir     string
@@ -127,7 +131,7 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 	}
 	e, ok := r.entries[strings.Join(a, "\x00")]
 	if !ok {
-		return Result{}, fmt.Errorf("not recorded: %q", a)
+		return Result{}, fmt.Errorf("%w: %q", ErrNotRecorded, a)
 	}
 	root, err := os.OpenRoot(r.dir)
 	if err != nil {
@@ -140,6 +144,9 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 	}
 	if res.Stderr, err = root.ReadFile(e.Stderr); err != nil {
 		return Result{}, err
+	}
+	if e.Transport {
+		return res, fmt.Errorf("%w: %s", ErrTransport, strings.TrimPrefix(e.Error, ErrTransport.Error()+": "))
 	}
 	if e.Error != "" {
 		return res, errors.New(e.Error)

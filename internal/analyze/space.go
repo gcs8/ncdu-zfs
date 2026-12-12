@@ -56,24 +56,28 @@ func difference(a, b *int64) *int64 {
 type Compression struct {
 	LogicalUsed       *int64   `json:"logicalused"`
 	LogicalReferenced *int64   `json:"logicalreferenced"`
-	Ratio             *float64 `json:"logical_to_used"`
+	Physical          *int64   `json:"physical"`
+	CompressRatio     *float64 `json:"compressratio"`
+	RefCompressRatio  *float64 `json:"refcompressratio"`
 	Saved             *int64   `json:"saved"`
-	CompressRatio     string   `json:"compressratio,omitempty"`
-	RefCompressRatio  string   `json:"refcompressratio,omitempty"`
+	Overhead          *int64   `json:"allocation_overhead"`
 }
 
 func Compress(p model.Properties) Compression {
 	c := Compression{
 		LogicalUsed:       p.Number("logicalused"),
 		LogicalReferenced: p.Number("logicalreferenced"),
-		CompressRatio:     p["compressratio"].Value,
-		RefCompressRatio:  p["refcompressratio"].Value,
+		Physical:          difference(p.Number("used"), p.Number("usedbyrefreservation")),
+		CompressRatio:     model.Ratio(p["compressratio"].Value),
+		RefCompressRatio:  model.Ratio(p["refcompressratio"].Value),
 	}
-	used := p.Number("used")
-	c.Saved = difference(c.LogicalUsed, used)
-	if used != nil && *used != 0 && c.LogicalUsed != nil {
-		ratio := float64(*c.LogicalUsed) / float64(*used)
-		c.Ratio = &ratio
+	if c.Physical != nil && *c.Physical < 0 {
+		c.Physical = nil
+	}
+	if delta := difference(c.LogicalUsed, c.Physical); delta != nil && *delta < 0 {
+		c.Overhead = new(-*delta)
+	} else {
+		c.Saved = delta
 	}
 	return c
 }

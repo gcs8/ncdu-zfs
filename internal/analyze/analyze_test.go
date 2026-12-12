@@ -84,7 +84,7 @@ func TestSampledTarget(t *testing.T) {
 	t.Fatal("large jump was not resolved")
 }
 
-func TestUnknownSpaceAndNegativeSavings(t *testing.T) {
+func TestUnknownSpaceAndAllocationOverhead(t *testing.T) {
 	p := model.Properties{
 		"used":            {Value: "100"},
 		"logicalused":     {Value: "60"},
@@ -92,11 +92,12 @@ func TestUnknownSpaceAndNegativeSavings(t *testing.T) {
 		"usedbysnapshots": {Value: "20"},
 		"usedbychildren":  {Value: "0"},
 	}
-	if Breakdown(p).Gap != nil || *Compress(p).Saved != -40 {
-		t.Fatal("missing data or negative savings clamped")
+	if Breakdown(p).Gap != nil || Compress(p).Physical != nil {
+		t.Fatal("missing reservation treated as zero")
 	}
 	p["usedbyrefreservation"] = model.Property{Value: "12"}
-	if *Breakdown(p).Gap != -2 {
-		t.Fatal("hidden space mismatch")
+	c := Compress(p)
+	if *Breakdown(p).Gap != -2 || *c.Physical != 88 || c.Saved != nil || *c.Overhead != 28 {
+		t.Fatal("hidden space mismatch or reservation counted as overhead")
 	}
 }

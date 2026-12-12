@@ -14,6 +14,10 @@ special - - - -
   mirror-1 10 20 10 ONLINE
     a - 20 - ONLINE
     b - 20 - ONLINE
+dedup - - - -
+  dedup0 2 4 2 ONLINE
+cache - - - -
+  cache0 - 4 - ONLINE
 spare - - - -
   c - 20 - AVAIL
 next 1 2 1 ONLINE -
@@ -27,6 +31,7 @@ next 1 2 1 ONLINE -
 		*mirror.Allocated != 10 ||
 		mirror.Children[1].Class != "special" ||
 		mirror.Children[0].Allocated != nil ||
+		trees["tank"][2].Class != "dedup" || trees["tank"][3].Class != "cache" ||
 		trees["next"][0].Class != "normal" {
 		t.Fatal("misattributed allocation")
 	}
@@ -35,13 +40,14 @@ next 1 2 1 ONLINE -
 func TestSnapshotGraph(t *testing.T) {
 	props, err := ParseProperties([]byte("tank/a\torigin\ttank@base\t-\n" +
 		"tank/a\tquantastor:name\tpool\tinherited from tank\n" +
-		"tank/a\tused\t-\t-\n"))
+		"tank/a\torg.truenas:description\tfirst\r\nsecond\tline\tinherited from tank\r\n" +
+		"tank/a\tused\t-\t-\r\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := props["tank/a"]
 	if _, ok := p["absent"]; ok ||
-		p["used"].Value != "-" ||
+		p["used"].Value != "-" || p["org.truenas:description"].Value != "first\nsecond\tline" ||
 		p.Number("used") != nil ||
 		p["quantastor:name"].Source != "inherited from tank" {
 		t.Fatal("property information lost")

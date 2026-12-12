@@ -88,6 +88,9 @@ func poolSummary(p *model.Pool) pool {
 	}
 	// Only top-level vdevs count. A missing member makes the sum unknown.
 	for _, v := range p.Vdevs {
+		if strings.HasPrefix(v.Name, "indirect-") && v.Allocated == nil {
+			continue
+		}
 		total, ok := out.Classes[v.Class]
 		if !ok {
 			total = new(int64)

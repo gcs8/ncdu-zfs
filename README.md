@@ -14,12 +14,12 @@ M2. See [DESIGN.md](DESIGN.md) for the safety contract and roadmap.
 
 ```sh
 go build ./cmd/ncdu-zfs
-./ncdu-zfs --replay testdata/demo report
-./ncdu-zfs --replay testdata/demo snapshots --target 2GiB tank/vm/disk0
-./ncdu-zfs --replay testdata/demo snapshots --exact --json tank/history
+./ncdu-zfs --replay testdata/lab-zfs-2.2.2/report report
+./ncdu-zfs --replay testdata/lab-zfs-2.2.2/snaptest2 snapshots --target 200MiB tank/snaptest2
+./ncdu-zfs --replay testdata/lab-zfs-2.2.2/churn-exact snapshots --exact --json tank/churn
 ```
 
-The demo contains synthetic pools, names, properties and dry-run results.
+These recordings come from synthetic workloads on an OpenZFS 2.2.2 lab VM.
 Omit `--replay` to inspect local ZFS, or use `--ssh user@host` for a remote
 system. `--timeout` limits each command (default `30s`). `--record DIR`
 captures raw output, including private names and user properties. Keep it
@@ -35,3 +35,5 @@ samples unless you specify `--exact`. A target in bytes or IEC units asks
 for the smallest oldest-first range that reaches it. The suggested destroy
 command is **not executed**. Recheck the dataset and range before acting:
 recordings and live measurements can go stale.
+
+Developer note: run `go test -race -count=1 ./...` locally with cgo; the CI runner lacks a C compiler.

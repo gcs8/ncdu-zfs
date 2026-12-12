@@ -12,6 +12,9 @@ import (
 // other trailing pool-only columns need not appear on child rows.
 func ParseVdevs(data []byte) (map[string][]*model.Vdev, error) {
 	trees := map[string][]*model.Vdev{}
+	if strings.TrimSpace(string(data)) == "no pools available" {
+		return trees, nil
+	}
 	var header []string
 	var pool, class string
 	var stack []*model.Vdev

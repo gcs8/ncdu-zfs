@@ -15,7 +15,8 @@ const (
 	poolList     = "zpool list -Hp -o name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"
 	poolGet      = "zpool get -Hp -o name,property,value,source all"
 	datasetGet   = "zfs get -Hp -o name,property,value,source -t filesystem,volume all"
-	snapList     = "zfs list -Hp -t snapshot -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
+	snapList     = "zfs list -Hp -t snapshot" + snapOrder
+	snapOrder    = " -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
 	bookmarkList = "zfs list -Hp -t bookmark -o name,guid,createtxg,creation"
 )
 
@@ -32,8 +33,8 @@ func (c Collector) run(ctx context.Context, a []string) (runner.Result, error) {
 	return r, nil
 }
 
-func collect[T any](ctx context.Context, c Collector, command string, parse func([]byte) (T, error)) (T, error) {
-	r, err := c.run(ctx, strings.Fields(command))
+func collect[T any](ctx context.Context, c Collector, command string, parse func([]byte) (T, error), operands ...string) (T, error) {
+	r, err := c.run(ctx, append(strings.Fields(command), operands...))
 	if err != nil {
 		var zero T
 		return zero, err
@@ -45,10 +46,50 @@ func collect[T any](ctx context.Context, c Collector, command string, parse func
 	return value, nil
 }
 
+// Optional commands may be unsupported, but lost sessions and recording
+// failures invalidate the collection.
+func fatal(err error) bool {
+	return errors.Is(err, runner.ErrRecord) || errors.Is(err, runner.ErrTransport)
+}
+
+// Dataset reads only the requested dataset and its immediate snapshots.
+func (c Collector) Dataset(ctx context.Context, name string) (*model.Dataset, error) {
+	if !runner.ValidDataset(name) {
+		return nil, fmt.Errorf("invalid dataset %q", name)
+	}
+	props, err := collect(ctx, c, datasetGet, ParseProperties, name)
+	// Replay recordings made before targeted collection have only the two
+	// global listings. Never retry a live failure with a wider command.
+	legacy := errors.Is(err, runner.ErrNotRecorded)
+	if legacy {
+		props, err = collect(ctx, c, datasetGet, ParseProperties)
+	}
+	if err != nil {
+		return nil, err
+	}
+	p, ok := props[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown dataset %q", name)
+	}
+	var snaps []*model.Snapshot
+	if legacy {
+		snaps, err = collect(ctx, c, snapList, ParseSnapshots)
+	} else {
+		snaps, err = collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	d := &model.Dataset{Name: name, Type: p["type"].Value, Props: p}
+	i := model.Inventory{Datasets: map[string]*model.Dataset{name: d}}
+	i.Link(snaps, nil)
+	return d, nil
+}
+
 func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 	i := &model.Inventory{Datasets: map[string]*model.Dataset{}}
 	version, err := c.run(ctx, []string{"zfs", "version"})
-	if errors.Is(err, runner.ErrRecord) {
+	if fatal(err) {
 		return nil, err
 	}
 	if err == nil {
@@ -59,6 +100,9 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 	i.Pools, err = collect(ctx, c, poolList, ParsePools)
 	if err != nil {
 		return nil, err
+	}
+	if len(i.Pools) == 0 {
+		return i, ctx.Err()
 	}
 	trees, err := collect(ctx, c, "zpool list -vp", ParseVdevs)
 	if err != nil {
@@ -83,7 +127,7 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 		return nil, err
 	}
 	marks, err := collect(ctx, c, bookmarkList, ParseBookmarks)
-	if errors.Is(err, runner.ErrRecord) {
+	if fatal(err) {
 		return nil, err
 	}
 	if err != nil {
@@ -94,7 +138,7 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 	// Probe the inspected machine, not the client OS (SSH and replay).
 	for _, command := range []string{"cat /proc/spl/kstat/zfs/arcstats", "sysctl -q kstat.zfs.misc.arcstats"} {
 		r, err := c.run(ctx, strings.Fields(command))
-		if errors.Is(err, runner.ErrRecord) {
+		if fatal(err) {
 			return nil, err
 		}
 		if err == nil {

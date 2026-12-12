@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,7 +22,7 @@ func size(n *int64) string {
 	}
 	x := float64(*n)
 	for _, unit := range []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"} {
-		if x > -1024 && x < 1024 {
+		if math.Abs(math.Round(x*100)/100) < 1024 {
 			if unit == "B" {
 				return fmt.Sprintf("%d B", *n)
 			}
@@ -64,8 +66,9 @@ func Report(w io.Writer, i *model.Inventory, scope string, asJSON bool) error {
 		fmt.Fprintln(&b, "Warning:", text(msg))
 	}
 	for _, p := range r.Pools {
-		fmt.Fprintf(&b, "Pool %s  %s  size %s  allocated %s  free %s  allocated - root used %s\n",
-			label(p.Name, p.Display), text(p.Health), size(p.Size), size(p.Allocated), size(p.Free), size(p.Gap))
+		fmt.Fprintf(&b, "Pool %s  %s  size %s  allocated %s  free %s\n",
+			label(p.Name, p.Display), text(p.Health), size(p.Size), size(p.Allocated), size(p.Free))
+		fmt.Fprintf(&b, "  pool-only overhead %s (allocated minus root dataset used: parity, metadata, reservations)\n", size(p.Gap))
 		for _, class := range slices.Sorted(maps.Keys(p.Classes)) {
 			fmt.Fprintf(&b, "  %s: %s allocated\n", class, size(p.Classes[class]))
 		}
@@ -76,7 +79,12 @@ func Report(w io.Writer, i *model.Inventory, scope string, asJSON bool) error {
 		fmt.Fprintf(&b, "  %s  used %s  dataset %s  snapshots %s  children %s  refreservation %s  gap %s\n",
 			label(d.Name, d.Display), size(s.Used), size(s.Dataset), size(s.Snapshots),
 			size(s.Children), size(s.Reservation), size(s.Gap))
-		fmt.Fprintf(&b, "    compression: logical %s  logical/used %s  saved %s\n", size(c.LogicalUsed), ratio(c.Ratio), size(c.Saved))
+		kind, amount := "saved", c.Saved
+		if c.Overhead != nil {
+			kind, amount = "allocation overhead", c.Overhead
+		}
+		fmt.Fprintf(&b, "    compression %s  logical %s  physical %s  %s %s\n",
+			ratio(c.CompressRatio), size(c.LogicalUsed), size(c.Physical), kind, size(amount))
 	}
 	fmt.Fprintln(&b, "Top datasets by snapshot space")
 	for _, d := range r.BySnapshots {
@@ -97,14 +105,22 @@ func Report(w io.Writer, i *model.Inventory, scope string, asJSON bool) error {
 	return err
 }
 
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_.:@%/-]+$`)
+
 func Snapshots(w io.Writer, c analyze.Curve, asJSON bool) error {
 	var command string
 	if c.Minimum != nil {
 		_, last, _ := strings.Cut(c.Minimum.Snapshot, "@")
-		target := c.Points[0].Snapshot + "%" + last
-		// Only print shell-safe, fully qualified ranges accepted for dry runs.
+		target := c.Points[0].Snapshot
+		if c.Minimum.N > 1 {
+			target += "%" + last
+		}
+		// Validate the range and quote it as a single shell word.
 		if err := runner.Check([]string{"zfs", "destroy", "-nvp", target}); err != nil {
 			return err
+		}
+		if !shellSafe.MatchString(target) {
+			target = runner.Quote(target)
 		}
 		command = "zfs destroy " + target
 	}

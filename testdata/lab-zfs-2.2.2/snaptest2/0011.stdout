@@ -1,0 +1,5 @@
+destroy	tank/snaptest2@s1
+destroy	tank/snaptest2@s2
+destroy	tank/snaptest2@s3
+destroy	tank/snaptest2@s4
+reclaim	629235712

@@ -1,3 +1,0 @@
-destroy	tank/vm/disk0@a
-destroy	tank/vm/disk0@b
-reclaim	2147483648

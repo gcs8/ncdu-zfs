@@ -3,8 +3,6 @@ package zfs
 
 import (
 	"fmt"
-	"math"
-	"strconv"
 	"strings"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
@@ -12,22 +10,16 @@ import (
 
 func ParseVersion(data []byte) string {
 	v, _, _ := strings.Cut(strings.TrimSpace(string(data)), "\n")
-	return v
+	return strings.TrimSuffix(v, "\r")
 }
 
-func ratio(s string) *float64 {
-	n, err := strconv.ParseFloat(strings.TrimSuffix(s, "x"), 64)
-	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
-		return nil
-	}
-	return &n
-}
+func trimLine(s string) string { return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r") }
 
 func rows(data []byte, columns int, add func([]string) error) error {
 	line := 0
 	for raw := range strings.Lines(string(data)) {
 		line++
-		f := strings.Split(strings.TrimSuffix(raw, "\n"), "\t")
+		f := strings.Split(trimLine(raw), "\t")
 		if len(f) != columns || f[0] == "" {
 			return fmt.Errorf("line %d: expected %d tab-separated columns", line, columns)
 		}
@@ -39,6 +31,9 @@ func rows(data []byte, columns int, add func([]string) error) error {
 }
 
 func ParsePools(data []byte) ([]*model.Pool, error) {
+	if strings.TrimSpace(string(data)) == "no pools available" {
+		return []*model.Pool{}, nil
+	}
 	var pools []*model.Pool
 	err := rows(data, 11, func(f []string) error {
 		pools = append(pools, &model.Pool{
@@ -50,7 +45,7 @@ func ParsePools(data []byte) ([]*model.Pool, error) {
 			ExpandSize:    model.Number(f[5]),
 			Fragmentation: model.Number(f[6]),
 			Capacity:      model.Number(f[7]),
-			DedupRatio:    ratio(f[8]),
+			DedupRatio:    model.Ratio(f[8]),
 			Health:        f[9],
 			GUID:          f[10],
 		})
@@ -59,22 +54,48 @@ func ParsePools(data []byte) ([]*model.Pool, error) {
 	return pools, err
 }
 
+func validSource(s string) bool {
+	switch s {
+	case "-", "default", "local", "temporary", "received":
+		return true
+	}
+	return strings.HasPrefix(s, "inherited from ")
+}
+
 func ParseProperties(data []byte) (map[string]model.Properties, error) {
 	result := map[string]model.Properties{}
-	for line := range strings.Lines(string(data)) {
-		f := strings.SplitN(strings.TrimSuffix(line, "\n"), "\t", 3)
-		if len(f) != 3 || f[0] == "" || f[1] == "" {
-			return nil, fmt.Errorf("invalid property row")
+	var name, key string
+	var pending strings.Builder
+	for raw := range strings.Lines(string(data)) {
+		line := trimLine(raw)
+		if pending.Len() == 0 {
+			fields := strings.SplitN(line, "\t", 3)
+			if len(fields) != 3 || fields[0] == "" || fields[1] == "" {
+				return nil, fmt.Errorf("invalid property row")
+			}
+			name, key, line = fields[0], fields[1], fields[2]
 		}
-		// User properties may contain tabs. Source is always the last field.
-		j := strings.LastIndexByte(f[2], '\t')
-		if j < 0 {
-			return nil, fmt.Errorf("missing source for %q", f[1])
+		// A user property can contain tabs and newlines. Only the source
+		// field terminates the logical row.
+		j := strings.LastIndexByte(line, '\t')
+		if j < 0 || !validSource(line[j+1:]) {
+			pending.WriteString(line)
+			pending.WriteByte('\n')
+			continue
 		}
-		if result[f[0]] == nil {
-			result[f[0]] = model.Properties{}
+		value := line[:j]
+		if pending.Len() != 0 {
+			pending.WriteString(value)
+			value = pending.String()
+			pending.Reset()
 		}
-		result[f[0]][f[1]] = model.Property{Value: f[2][:j], Source: f[2][j+1:]}
+		if result[name] == nil {
+			result[name] = model.Properties{}
+		}
+		result[name][key] = model.Property{Value: value, Source: line[j+1:]}
+	}
+	if pending.Len() != 0 {
+		return nil, fmt.Errorf("missing source for %q", key)
 	}
 	return result, nil
 }
@@ -101,7 +122,7 @@ func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
 			Referenced:        model.Number(f[5]),
 			Written:           model.Number(f[6]),
 			LogicalReferenced: model.Number(f[7]),
-			CompressRatio:     ratio(f[8]),
+			CompressRatio:     model.Ratio(f[8]),
 			UserRefs:          model.Number(f[9]),
 		}
 		if f[10] != "-" {

@@ -136,20 +136,20 @@ func Reclaim(ctx context.Context, d *model.Dataset, run DryRun, opt Options) (Cu
 func sample(k int, opt Options, values map[int]int64, probe func(int) error) error {
 	budget := opt.Budget
 	if budget <= 0 {
-		budget = 48
+		budget = 64
 	}
 	if budget < 2 {
 		return fmt.Errorf("sampling needs at least two calls")
-	}
-	threshold := opt.Threshold
-	if threshold <= 0 {
-		threshold = 1 << 30
 	}
 	intervals := min(8, budget-1)
 	for j := 0; j <= intervals; j++ {
 		if err := probe(1 + j*(k-1)/intervals); err != nil {
 			return err
 		}
+	}
+	threshold := opt.Threshold
+	if threshold <= 0 {
+		threshold = max(1<<20, values[k]/64)
 	}
 	for {
 		var mid int
