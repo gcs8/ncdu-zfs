@@ -13,15 +13,15 @@ import (
 // Check checks an unprivileged invocation. Sudo is never inferred from argv.
 func Check(argv []string) error { return check(argv, false) }
 
-var denied = errors.New("command outside read-only allowlist")
+var errDenied = errors.New("command outside read-only allowlist")
 
 func check(a []string, sudo bool) error {
 	if len(a) < 2 || slices.ContainsFunc(a, func(s string) bool { return strings.ContainsAny(s, "\x00\r\n") }) {
-		return denied
+		return errDenied
 	}
 	if a[0] == "sudo" {
 		if !sudo || a[1] != "-n" || len(a) < 4 || !(a[2] == "zdb" || a[2] == "zfs" && a[3] == "diff") {
-			return denied
+			return errDenied
 		}
 		a = a[2:]
 	}
@@ -38,11 +38,11 @@ func check(a []string, sudo bool) error {
 				args = args[1:]
 			}
 			if len(args) < 1 || len(args) > 2 {
-				return denied
+				return errDenied
 			}
 			for _, arg := range args {
 				if !diffOperand.MatchString(arg) {
-					return denied
+					return errDenied
 				}
 			}
 			return nil
@@ -68,7 +68,7 @@ func check(a []string, sudo bool) error {
 					continue
 				}
 				if _, err := strconv.ParseFloat(arg, 64); err == nil || !poolArg.MatchString(arg) {
-					return denied
+					return errDenied
 				}
 			}
 			return nil
@@ -76,7 +76,7 @@ func check(a []string, sudo bool) error {
 	case "zdb":
 		for i, arg := range a[1:] {
 			if !flags(arg, "bLsdDCP") && !(i > 0 && i == len(a)-2 && dataset.MatchString(arg)) {
-				return denied
+				return errDenied
 			}
 		}
 		return nil
@@ -89,7 +89,7 @@ func check(a []string, sudo bool) error {
 			return nil
 		}
 	}
-	return denied
+	return errDenied
 }
 
 const component = `[a-zA-Z0-9_.:][a-zA-Z0-9_.: -]*`

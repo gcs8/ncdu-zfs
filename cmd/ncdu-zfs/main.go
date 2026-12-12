@@ -93,6 +93,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if invalid != "" {
 		return fmt.Errorf("--%s requires a non-empty value", invalid)
 	}
+	if command == "" && f.NArg() > 1 {
+		return errors.New("expected at most one pool or dataset (quote names containing spaces)")
+	}
 	if f.NArg() > 1 || command == "snapshots" && f.NArg() != 1 {
 		return fmt.Errorf("invalid arguments to %s (see --help)", command)
 	}

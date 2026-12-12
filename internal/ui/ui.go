@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io"
 	"path"
-	"slices"
-	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -20,7 +18,8 @@ import (
 type browser struct {
 	ctx           context.Context
 	collector     zfs.Collector
-	work          sync.Mutex
+	idle          chan struct{} // single token: collection and reclaim share the runner
+	collecting    bool
 	active        context.Context
 	cancel        context.CancelFunc
 	frame         int
@@ -28,7 +27,7 @@ type browser struct {
 	width, height int
 	inv           *model.Inventory
 	dir           string // empty at the pool list
-	children      []*model.Dataset
+	rows          []datasetRow
 	largest       int64
 	order         string
 	ascending     bool
@@ -36,6 +35,7 @@ type browser struct {
 	panel         string
 	lines         []string
 	help          bool
+	helpScroll    cursor
 	exact         bool
 	curve         *analyze.Curve
 	points        map[int]analyze.Point
@@ -57,13 +57,14 @@ func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer) erro
 	// Bubble Tea does not join outstanding commands. Drain the active IO
 	// before the CLI closes the SSH master or the recording directory.
 	cancel()
-	m.work.Lock()
-	m.work.Unlock()
+	<-m.idle
 	return err
 }
 
 func newBrowser(ctx context.Context, c zfs.Collector, scope string) *browser {
-	return &browser{ctx: ctx, collector: c, dir: scope, order: "s", width: 80, height: 24}
+	idle := make(chan struct{}, 1)
+	idle <- struct{}{}
+	return &browser{idle: idle, ctx: ctx, collector: c, dir: scope, order: "s", width: 80, height: 24}
 }
 
 func (m *browser) Init() tea.Cmd { return m.start(nil) }
@@ -76,6 +77,7 @@ func (m *browser) stop() {
 	if m.active != nil {
 		m.cancel()
 		m.active = nil
+		m.collecting = false
 	}
 }
 
@@ -86,11 +88,18 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.active, m.cancel = ctx, cancel
 	m.notice = ""
-	m.curve, m.points, m.peak = nil, nil, 0
+	m.collecting = d == nil
+	if !m.collecting {
+		m.curve, m.points, m.peak = nil, nil, 0
+	}
 	exact := m.exact
 	return tea.Batch(pulse(ctx), func() tea.Msg {
-		m.work.Lock()
-		defer m.work.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-m.idle:
+		}
+		defer func() { m.idle <- struct{}{} }()
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -123,23 +132,33 @@ func (m *browser) finish(r result) {
 		}
 		return
 	}
-	var focus string
-	if d := m.selected(); d != nil {
-		focus = d.Name
-	}
+	focus := m.focusID()
 	m.inv = r.inventory
 	if m.dir != "" && m.inv.Datasets[m.dir] == nil {
-		m.notice = fmt.Sprintf("Dataset %q not found", m.dir)
-		m.dir = ""
+		missing := m.dir
+		m.open("", "")
+		m.setPanel("")
+		m.notice = fmt.Sprintf("Dataset %q not found", missing)
+		return
 	}
 	m.open(m.dir, focus)
+	// Never silently retarget an open panel if the selected dataset vanished.
+	if m.panel != "ARC" && focus != m.focusID() {
+		m.setPanel("")
+	} else {
+		m.setPanel(m.panel)
+	}
 }
 
 func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
+		reflow := v.Width != m.width && m.panel == "Properties"
 		m.width, m.height = max(1, v.Width), max(1, v.Height)
-		m.panelLines()
+		if reflow {
+			m.panelLines()
+		}
+		m.scrollHelp("")
 		m.fit()
 	case result:
 		m.finish(v)
@@ -154,7 +173,7 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			var cmds []tea.Cmd
 			for _, r := range v.Runes {
 				cmds = append(cmds, m.key(string(r)))
-				if r == 'q' {
+				if r == 'q' && cmds[len(cmds)-1] != nil {
 					break
 				}
 			}
@@ -165,66 +184,102 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *browser) setPanel(panel string) {
+	m.stop()
+	m.panel = panel
+	m.detail = cursor{}
+	m.exact = false
+	m.curve, m.points, m.lines = nil, nil, nil
+	m.notice = ""
+	m.panelLines()
+}
+
+var panels = map[string]string{"i": "Properties", "o": "Ancestry", "t": "Snapshots", "A": "ARC"}
+
 func (m *browser) key(k string) tea.Cmd {
-	switch k {
-	case "q", "ctrl+c":
+	if k == "ctrl+c" || k == "q" && !m.help && m.panel == "" {
 		m.stop()
 		return tea.Quit
-	case "?":
+	}
+	if k == "?" {
 		m.help = !m.help
+		m.helpScroll = cursor{}
 		return nil
 	}
 	if m.help {
-		if k == "esc" {
+		if k == "esc" || k == "q" {
 			m.help = false
+			return nil
+		}
+		if panels[k] == "" {
+			m.scrollHelp(k)
+			return nil
+		}
+		m.help = false
+	}
+	if m.collecting {
+		if k == "q" {
+			m.setPanel("")
+		} else if k == "esc" {
+			m.stop()
+			m.notice = "Refresh canceled"
 		}
 		return nil
 	}
 	if k == "R" {
-		m.panel = ""
 		return m.start(nil)
-	}
-	if m.active != nil && m.panel != "Snapshots" {
-		return nil
 	}
 	if m.inv == nil {
 		return nil
 	}
+	if k == "esc" && m.active != nil {
+		m.stop()
+		m.notice = "Dry run canceled"
+		return nil
+	}
+	m.notice = ""
+	d := m.selected()
+	if panel, ok := panels[k]; ok {
+		if panel == m.panel {
+			panel = ""
+		}
+		if d != nil || k == "A" {
+			m.setPanel(panel)
+		}
+		return nil
+	}
 	if m.panel != "" {
 		switch k {
-		case "esc", "h", "left", "backspace":
-			if k == "esc" && m.active != nil {
-				m.stop()
-				m.notice = "Dry run canceled"
-				return nil
-			}
-			m.stop()
-			m.panel = ""
-			m.notice = ""
-			m.curve = nil
-			m.points = nil
+		case "esc", "q", "h", "left", "backspace":
+			m.setPanel("")
 		case "r", "x":
 			if m.panel == "Snapshots" {
 				if k == "x" {
 					m.exact = !m.exact
 				}
-				return m.start(m.selected())
+				return m.start(d)
 			}
 		default:
+			count := max(1, len(m.lines)-m.page()+1)
 			if m.panel == "Snapshots" {
-				m.detail.move(k, len(m.selected().Snapshots), m.page())
-			} else {
-				m.detail.move(k, max(1, len(m.lines)-m.page()+1), m.page())
+				count = len(d.Snapshots)
 			}
+			m.detail.move(k, count, m.page())
 		}
 		return nil
 	}
-	d := m.selected()
 	switch k {
 	case "enter", "l", "right":
-		if m.dir != "" && m.list.at == 0 {
+		switch {
+		case m.dir != "" && m.list.at == 0:
 			m.up()
-		} else if d != nil {
+		case d == nil:
+			return nil
+		case m.dir != "" && m.rows[m.list.at-1].part == snapshots:
+			m.setPanel("Snapshots")
+		case m.dir != "" && (m.rows[m.list.at-1].part != "" || len(d.Children) == 0):
+			m.setPanel("Properties")
+		default:
 			m.open(d.Name, "")
 		}
 	case "h", "left", "backspace", "esc":
@@ -236,17 +291,8 @@ func (m *browser) key(k string) tea.Cmd {
 			} else {
 				m.order, m.ascending = k, k == "n"
 			}
-			m.open(m.dir, d.Name)
+			m.sortRows(m.focusID())
 		}
-	case "i", "o", "t", "A":
-		if d == nil && k != "A" {
-			return nil
-		}
-		m.panel = map[string]string{"i": "Properties", "o": "Ancestry", "t": "Snapshots", "A": "ARC"}[k]
-		m.detail = cursor{}
-		m.notice = ""
-		m.exact = false
-		m.panelLines()
 	default:
 		m.list.move(k, m.count(), m.page())
 	}
@@ -257,10 +303,10 @@ func (m *browser) count() int {
 	if m.dir == "" {
 		return len(m.inv.Pools)
 	}
-	return len(m.children) + 1
+	return len(m.rows) + 1
 }
 
-// On the .. row, details describe the directory itself (including leaves).
+// The parent row and the space breakdown rows describe the open dataset.
 func (m *browser) selected() *model.Dataset {
 	if m.inv == nil {
 		return nil
@@ -274,36 +320,44 @@ func (m *browser) selected() *model.Dataset {
 	if m.list.at == 0 {
 		return m.inv.Datasets[m.dir]
 	}
-	return m.children[m.list.at-1]
+	return m.rows[m.list.at-1].dataset
+}
+
+func (m *browser) focusID() string {
+	if m.inv == nil {
+		return ""
+	}
+	if m.dir != "" && m.list.at > 0 {
+		return m.rows[m.list.at-1].id()
+	}
+	if d := m.selected(); d != nil {
+		return d.Name
+	}
+	return ""
 }
 
 func (m *browser) open(dir, focus string) {
 	m.dir = dir
 	m.list = cursor{}
-	m.children = nil
+	m.rows = nil
 	m.largest = 0
 	if dir == "" {
 		for j, p := range m.inv.Pools {
 			if p.Name == focus {
 				m.list.at = j
+				break
 			}
 		}
-	} else {
-		m.children = slices.Clone(m.inv.Datasets[dir].Children)
-		sortChildren(m.children, m.order, m.ascending)
-		if len(m.children) > 0 && focus != dir {
-			m.list.at = 1
-		}
-		for j, d := range m.children {
-			if d.Name == focus {
-				m.list.at = j + 1
-			}
-			if used := d.Props.Number("used"); used != nil {
-				m.largest = max(m.largest, *used)
-			}
+		m.list.move("", m.count(), m.page())
+		return
+	}
+	m.rows = directoryRows(m.inv.Datasets[dir])
+	for _, row := range m.rows {
+		if row.used != nil {
+			m.largest = max(m.largest, *row.used)
 		}
 	}
-	m.fit()
+	m.sortRows(focus)
 }
 
 func (m *browser) up() {

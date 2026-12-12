@@ -12,18 +12,15 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
-// tzdata is embedded so a standalone binary also works on minimal appliances.
-var eastern, _ = time.LoadLocation("America/New_York")
-
 func creation(seconds *int64, full bool) string {
 	if seconds == nil {
 		return "?"
 	}
 	t := time.Unix(*seconds, 0)
 	if full {
-		return t.In(eastern).Format("2006-01-02 15:04:05 MST") + " / " + t.UTC().Format("2006-01-02 15:04:05 UTC")
+		return t.Local().Format("2006-01-02 15:04:05 MST") + " / " + t.UTC().Format("2006-01-02 15:04:05 UTC")
 	}
-	return t.In(eastern).Format("2006-01-02 15:04")
+	return t.Local().Format("2006-01-02 15:04")
 }
 
 func (m *browser) panelLines() {
@@ -58,7 +55,7 @@ func (m *browser) textView() string {
 		subtitle = "Adaptive replacement cache   ·   host-wide"
 	}
 	pos := fmt.Sprintf("Lines %d–%d of %d", start+1, end, len(m.lines))
-	return m.screen(title, subtitle, header, m.lines[start:end], "", dim.Render(pos), "↑↓ scroll   PgUp PgDn page   g G first/last   Esc close   ? help   q quit")
+	return m.screen(title, subtitle, header, m.lines[start:end], "", dim.Render(pos), "↑↓ scroll   PgUp PgDn page   g G first/last   Esc or q close   ? help")
 }
 
 var groups = []struct{ name, keys string }{
@@ -74,6 +71,40 @@ var groups = []struct{ name, keys string }{
 func propWidths(w int) (int, int) {
 	k := min(32, w/3)
 	return k, min(80, w-k-min(44, w/4))
+}
+
+func propText(s string) string {
+	if s == "" {
+		return "?"
+	}
+	return report.Text(s)
+}
+
+func propertyValue(p model.Properties, key string) string {
+	v := p[key].Value
+	if v == "-" {
+		return v
+	}
+	switch key {
+	case "creation":
+		return creation(model.Number(v), true)
+	case "compressratio", "refcompressratio":
+		return report.Ratio(model.Ratio(v))
+	case "quota", "refquota", "reservation", "refreservation":
+		if v == "none" || v == "0" {
+			return dim.Render("none")
+		}
+		fallthrough
+	case "recordsize", "volblocksize", "special_small_blocks":
+	default:
+		if !slices.Contains(strings.Fields(groups[0].keys), key) {
+			return propText(v)
+		}
+	}
+	if n := model.Number(v); n != nil {
+		return report.Size(n) + " (" + v + ")"
+	}
+	return "?"
 }
 
 func properties(d *model.Dataset, width int) []string {
@@ -102,17 +133,10 @@ func properties(d *model.Dataset, width int) []string {
 		slices.Sort(keys)
 		for _, key := range keys {
 			p := d.Props[key]
-			value := known(p.Value)
-			if key == "creation" {
-				value = creation(model.Number(p.Value), true)
-			} else if i == 0 || i == 4 || key == "recordsize" || key == "volblocksize" || key == "special_small_blocks" {
-				if n := model.Number(p.Value); n != nil {
-					value = report.Size(n) + " (" + p.Value + ")"
-				}
-			}
+			value := propertyValue(d.Props, key)
 			// Preserve complete long values and sources on continuation lines.
 			wrap := func(s string, w int) []string { return strings.Split(lipgloss.NewStyle().Width(w-1).Render(s), "\n") }
-			names, vals, sources := wrap(report.Text(key), keyWidth), wrap(value, valWidth), wrap(known(p.Source), width-keyWidth-valWidth)
+			names, vals, sources := wrap(report.Text(key), keyWidth), wrap(value, valWidth), wrap(propText(p.Source), width-keyWidth-valWidth)
 			part := func(xs []string, j int) string {
 				if j >= len(xs) {
 					return ""
@@ -151,15 +175,19 @@ func ancestry(i *model.Inventory, d *model.Dataset) []string {
 	if len(d.Snapshots) == 0 {
 		lines = append(lines, "No snapshots")
 	}
+	free := 0
 	for _, s := range d.Snapshots {
-		label := "  @" + report.Text(s.ShortName())
 		if len(s.Clones) == 0 {
-			label += dim.Render("  ·  no clones")
+			free++
+			continue
 		}
-		lines = append(lines, label)
+		lines = append(lines, "  @"+report.Text(s.ShortName()))
 		for _, clone := range s.Clones {
 			lines = append(lines, "    ↳ "+report.Text(clone))
 		}
+	}
+	if free > 0 {
+		lines = append(lines, dim.Render(fmt.Sprintf("%d snapshots without clones", free)))
 	}
 	return lines
 }

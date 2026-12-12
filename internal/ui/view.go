@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
@@ -20,7 +21,7 @@ var (
 // Use the terminal's own palette, with distinct symbols even without color.
 func ink(color string) lipgloss.Style {
 	style := lipgloss.NewStyle()
-	if _, off := os.LookupEnv("NO_COLOR"); off {
+	if os.Getenv("NO_COLOR") != "" {
 		return style
 	}
 	return style.Foreground(lipgloss.Color(color))
@@ -30,13 +31,7 @@ func clip(s string, w int) string {
 	if w < 1 {
 		return ""
 	}
-	if lipgloss.Width(s) <= w {
-		return s
-	}
-	if w == 1 {
-		return "…"
-	}
-	return lipgloss.NewStyle().MaxWidth(w-1).Render(s) + "…"
+	return ansi.Truncate(s, w, "…")
 }
 func pad(s string, w int) string {
 	s = clip(s, w)
@@ -69,23 +64,26 @@ func nameCell(name, raw, comment string, w int, selected bool) string {
 	if selected {
 		main = focus.Render(main)
 	}
-	if raw != "" && name != raw {
+	if raw != "" && name != raw && w-lipgloss.Width(main) >= 6 {
 		main += dim.Render("  " + report.Text(raw))
 	}
-	if comment != "" && w-lipgloss.Width(main) >= 16 {
+	if comment != "" && w-lipgloss.Width(main) >= 6 {
 		main += dim.Render("  · " + report.Text(comment))
 	}
 	return pad(main, w)
 }
 
 func (m *browser) View() string {
-	if m.width < 40 || m.height < 10 {
+	if m.width < 68 {
+		return clip("Terminal too narrow (minimum 68 columns)", m.width)
+	}
+	if m.height < 10 {
 		return clip("Enlarge terminal  ·  q quit", m.width)
 	}
 	if m.help {
 		return m.helpView()
 	}
-	if m.inv == nil || m.active != nil && m.panel != "Snapshots" {
+	if m.inv == nil {
 		return m.screen("Pools", "", "", nil, "", "", "R retry   ? help   q quit")
 	}
 	switch m.panel {
@@ -107,7 +105,9 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 	tag := dim.Render("READ ONLY")
 	if m.active != nil {
 		status := "Collecting…"
-		if m.panel == "Snapshots" {
+		if m.collecting {
+			keys = "Esc cancel"
+		} else {
 			status = "Running reclaim dry runs…  Esc cancel"
 		}
 		summary = accent.Render(string([]rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")[m.frame%10]) + " " + status)
@@ -128,30 +128,39 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 	return strings.Join(lines, "\n")
 }
 
+var helpLines = []string{
+	accent.Render("ncdu-zfs  /  Keyboard help"), "",
+	bold.Render("Browse"),
+	"  ↑ ↓  k j          Move selection or scroll",
+	"  PgUp  PgDn        Move one page",
+	"  Home  End  g G    First / last",
+	"  →  l  Enter       Open pool or dataset",
+	"  ←  h  Backspace   Up one level",
+	"  n s S C           Sort: name, used, snapshots, compression",
+	"                    Repeat to reverse; unknown values sort last.", "",
+	bold.Render("Inspect"),
+	"  i  o  A           Properties, ancestry, ARC",
+	"  t                 Snapshots, oldest first",
+	"  r  x              Reclaim dry run / toggle exact and recompute",
+	"  Esc               Cancel dry run or close panel",
+	"  R                 Refresh inventory",
+	"  ?  q              Help / close panel or quit from a list", "",
+	dim.Render("Read only. Reclaim uses zfs destroy -nvp, never a live destroy."),
+}
+
+func (m *browser) scrollHelp(k string) {
+	page := max(1, m.height-3)
+	m.helpScroll.move(k, max(1, len(helpLines)-page+1), page)
+}
+
 func (m *browser) helpView() string {
-	lines := []string{
-		accent.Render("ncdu-zfs  /  Keyboard help"), "",
-		bold.Render("Browse"),
-		"  ↑ ↓  k j          Move selection or scroll",
-		"  PgUp  PgDn        Move one page",
-		"  Home  End  g G    First / last",
-		"  →  l  Enter       Open pool or dataset",
-		"  ←  h  Backspace   Up one level",
-		"  n s S C           Sort: name, used, snapshots, compression",
-		"                    Repeat to reverse; unknown values sort last.", "",
-		bold.Render("Inspect"),
-		"  i  o  A           Properties, ancestry, ARC",
-		"  t                 Snapshots, oldest first",
-		"  r  x              Reclaim dry run / toggle exact and recompute",
-		"  Esc               Cancel dry run or close panel",
-		"  R                 Refresh inventory",
-		"  ?  q              Close help / quit", "",
-		dim.Render("Read only. Reclaim uses zfs destroy -nvp, never a live destroy."),
+	lines := helpLines
+	if len(lines)+2 > m.height {
+		start := m.helpScroll.at
+		end := min(len(lines), start+m.height-3)
+		hint := fmt.Sprintf("↑↓ scroll  %d–%d/%d    Esc or q close", start+1, end, len(lines))
+		lines = append(lines[start:end:end], accent.Render(hint))
 	}
-	w := min(68, m.width-4)
-	for i, line := range lines {
-		lines[i] = clip(line, w-2)
-	}
-	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Padding(0, 1).Render(strings.Join(lines, "\n"))
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).MaxWidth(m.width).Padding(0, 1).Render(strings.Join(lines, "\n"))
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 }

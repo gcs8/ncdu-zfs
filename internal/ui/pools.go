@@ -10,6 +10,14 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
+func classSize(a map[string]*int64, key string) string {
+	n, ok := a[key]
+	if !ok && len(a) > 0 {
+		return "—"
+	}
+	return report.Size(n)
+}
+
 func poolFields(p *model.Pool, w int) string {
 	health, size, alloc, free, frag, cap := "HEALTH", "SIZE", "ALLOC", "FREE", "FRAG", "CAP"
 	ratio, dedup, over := "COMP", "DEDUP", "OVERHEAD"
@@ -25,10 +33,13 @@ func poolFields(p *model.Pool, w int) string {
 		dedup, over = report.Ratio(p.DedupRatio), report.Size(analyze.PoolGap(p))
 		totals := report.Allocations(p)
 		for j, k := range []string{"normal", "special", "dedup", "logs"} {
-			classes[j] = report.Size(totals[k])
+			classes[j] = classSize(totals, k)
 		}
 	}
-	fields := cell(health, 8) + cell(size, 11) + cell(alloc, 11) + cell(free, 11) + cell(frag, 5) + cell(cap, 5)
+	fields := cell(health, 8) + cell(size, 11) + cell(alloc, 11) + cell(free, 11)
+	if w >= 90 {
+		fields += cell(frag, 5) + cell(cap, 5)
+	}
 	if w >= 104 {
 		fields += cell(ratio, 7) + cell(dedup, 7)
 	}
@@ -61,8 +72,11 @@ func (m *browser) poolsView() string {
 		rows = append(rows, marker(selected)+nameCell(name, p.Name, "", nameWidth, selected)+poolFields(p, m.width))
 		if selected {
 			a := report.Allocations(p)
-			note = fmt.Sprintf("Normal %s   Special %s   Dedup %s   Log %s", report.Size(a["normal"]), report.Size(a["special"]), report.Size(a["dedup"]), report.Size(a["logs"]))
-			detail = fmt.Sprintf("Compression %s   Dedup %s   Pool-only overhead %s", ratio, report.Ratio(p.DedupRatio), report.Size(analyze.PoolGap(p)))
+			note = fmt.Sprintf("Normal %s   Special %s   Dedup %s   Log %s", classSize(a, "normal"), classSize(a, "special"), classSize(a, "dedup"), classSize(a, "logs"))
+			detail = fmt.Sprintf("Comp %s  Dedup %s  Overhead %s", ratio, report.Ratio(p.DedupRatio), report.Size(analyze.PoolGap(p)))
+			if m.width < 90 {
+				detail += "  Frag " + number(p.Fragmentation, "%") + "  Cap " + number(p.Capacity, "%")
+			}
 		}
 	}
 	if len(rows) == 0 {
@@ -72,5 +86,5 @@ func (m *browser) poolsView() string {
 	if len(m.inv.Warnings) > 0 {
 		summary += "   " + warning.Render(report.Text(strings.Join(m.inv.Warnings, "; ")))
 	}
-	return m.screen("Pools", summary, header, rows, note, detail, "↑↓ move  Enter open  i info  t snapshots  A ARC  R refresh  ? help  q quit")
+	return m.screen("Pools", summary, header, rows, note, detail, "↑↓ move  Enter open  i info  t snaps  o tree  A ARC  R refresh  ? help  q quit")
 }

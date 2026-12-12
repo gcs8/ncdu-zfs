@@ -15,7 +15,8 @@ Use the arrows or `hjkl` to navigate, `n`/`s`/`S`/`C` to sort, `i` for
 properties, `o` for ancestry, `A` for ARC and `t` for snapshots. On `..`,
 these panels describe the current dataset. In snapshots, `r` measures reclaim,
 `x` toggles exact mode and recomputes, and Esc cancels. `R` refreshes the
-inventory. Press `?` for help or `q` to quit.
+inventory; Esc cancels a refresh. Press `?` for help. `q` closes the current
+panel or quits from the pool and dataset lists.
 
 ## Try it without ZFS
 
