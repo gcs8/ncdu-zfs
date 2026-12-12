@@ -93,7 +93,8 @@ func check(a []string, sudo bool) error {
 }
 
 const component = `[a-zA-Z0-9_.:][a-zA-Z0-9_.: -]*`
-const ds = `[a-zA-Z][a-zA-Z0-9_.:-]*(/` + component + `)*`
+const pool = `[a-zA-Z]( ?[a-zA-Z0-9_.:-])*`
+const ds = pool + `(/` + component + `)*`
 
 // ValidDataset excludes flags, snapshot syntax and range delimiters.
 func ValidDataset(name string) bool { return dataset.MatchString(name) }
@@ -103,7 +104,7 @@ var (
 	dataset     = regexp.MustCompile(`^` + ds + `$`)
 	diffOperand = regexp.MustCompile(`^` + ds + `(@` + component + `)?$`)
 	snapshot    = regexp.MustCompile(`^` + ds + `@` + component + `(%` + component + `)?$`)
-	poolArg     = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.:,-]*$`)
+	poolArg     = regexp.MustCompile(`^` + pool + `(,[a-zA-Z0-9_.:-]+)*$`) // also -o column lists
 )
 
 func flags(arg, allowed string) bool {

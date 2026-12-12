@@ -1,0 +1,20 @@
+lab pool	type	filesystem	-
+lab pool	used	10712576	-
+lab pool	compressratio	1.00	-
+lab pool	usedbysnapshots	0	-
+lab pool	usedbydataset	24576	-
+lab pool	usedbychildren	10688000	-
+lab pool	usedbyrefreservation	0	-
+lab pool	refcompressratio	1.00	-
+lab pool	logicalused	10573312	-
+lab pool	logicalreferenced	12288	-
+lab pool/My Data	type	filesystem	-
+lab pool/My Data	used	10532864	-
+lab pool/My Data	compressratio	1.00	-
+lab pool/My Data	usedbysnapshots	10508288	-
+lab pool/My Data	usedbydataset	24576	-
+lab pool/My Data	usedbychildren	0	-
+lab pool/My Data	usedbyrefreservation	0	-
+lab pool/My Data	refcompressratio	1.00	-
+lab pool/My Data	logicalused	10509312	-
+lab pool/My Data	logicalreferenced	12288	-

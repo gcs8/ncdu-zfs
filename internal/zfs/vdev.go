@@ -8,8 +8,7 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/model"
 )
 
-// ParseVdevs requires -vp, not -Hvp: -H destroys nesting. ALTROOT and
-// other trailing pool-only columns need not appear on child rows.
+// ParseVdevs requires -vp, not -Hvp: -H destroys nesting.
 func ParseVdevs(data []byte) (map[string][]*model.Vdev, error) {
 	trees := map[string][]*model.Vdev{}
 	if strings.TrimSpace(string(data)) == "no pools available" {
@@ -30,6 +29,19 @@ func ParseVdevs(data []byte) (map[string][]*model.Vdev, error) {
 		if header == nil {
 			return nil, fmt.Errorf("missing zpool list -vp header")
 		}
+		// Count columns from the right: names can contain spaces. Only
+		// pools have ALTROOT; class headers are unindented but one field short.
+		indent := len(line) - len(strings.TrimLeft(line, " "))
+		width := len(header)
+		if header[width-1] == "ALTROOT" && (indent > 0 || len(f) == width-1) {
+			width--
+		}
+		if len(f) < width {
+			return nil, fmt.Errorf("short zpool list -vp row for %q", f[0])
+		}
+		extra := len(f) - width
+		f[extra] = strings.Join(f[:extra+1], " ")
+		f = f[extra:]
 		col := func(key string) string {
 			j := slices.Index(header, key)
 			if j < 0 || j >= len(f) {
@@ -37,7 +49,6 @@ func ParseVdevs(data []byte) (map[string][]*model.Vdev, error) {
 			}
 			return f[j]
 		}
-		indent := len(line) - len(strings.TrimLeft(line, " "))
 		depth := indent / 2
 		if depth == 0 {
 			stack = nil

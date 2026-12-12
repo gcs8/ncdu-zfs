@@ -133,7 +133,7 @@ func (i *Inventory) Link(snaps []*Snapshot, marks []Bookmark) {
 		}
 	}
 	for _, d := range i.Datasets {
-		if parent := i.Datasets[path.Dir(d.Name)]; parent != nil {
+		if parent := i.Datasets[path.Dir(d.Name)]; parent != nil && parent != d {
 			parent.Children = append(parent.Children, d)
 		}
 		d.Origin = byName[d.Props["origin"].Value]

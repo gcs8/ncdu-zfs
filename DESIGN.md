@@ -131,9 +131,10 @@ level reconciles `zpool list` allocated vs root dataset `used` (raidz parity,
 metadata, reservations, `.reserved` style datasets on QuantaStor) and shows
 the gap instead of hiding it.
 
-Compression: `logicalused/used`, `compressratio`, `refcompressratio`,
-`logicalreferenced`. Saved bytes = `logicalused - used` (can be negative with
-`copies>1` or raidz padding — shown, not clamped).
+Compression: physical bytes = `used` minus `usedbyrefreservation` summed over
+this dataset and all descendants. If any reservation is unknown, physical bytes
+are unknown. Saved bytes = `logicalused - physical`; a negative result is
+shown as allocation overhead (e.g. `copies>1` or raidz padding).
 
 ### Snapshot reclaim
 

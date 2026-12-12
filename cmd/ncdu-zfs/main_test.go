@@ -22,7 +22,10 @@ func TestReplay(t *testing.T) {
 		}
 	}
 	var r struct {
-		Datasets []struct{ Display string } `json:"top_by_used"`
+		Datasets []struct {
+			Name, Display string
+			Compression   analyze.Compression
+		} `json:"top_by_used"`
 	}
 	invoke("report", &r, "report", "--json", "qs-5e1f0c2a-0000-4b1d-9a77-1a2b3c4d5e6f")
 	if len(r.Datasets) != 3 ||
@@ -30,6 +33,30 @@ func TestReplay(t *testing.T) {
 		r.Datasets[1].Display != "Lab-ESXi-Boot" ||
 		r.Datasets[2].Display != "lab-share" {
 		t.Fatal(r.Datasets)
+	}
+	invoke("report", &r, "report", "--json", "tank")
+	if len(r.Datasets) == 0 || r.Datasets[0].Name != "tank" {
+		t.Fatal(r.Datasets)
+	}
+	if c := r.Datasets[0].Compression; c.Saved == nil || *c.Saved != 38014848 || c.Overhead != nil {
+		t.Errorf("tank includes unused descendant reservation: %+v", c)
+	}
+	var lab struct {
+		Pools []struct {
+			Name    string
+			Classes map[string]int64 `json:"allocated_by_class"`
+		}
+	}
+	invoke("spaces", &lab, "report", "--json", "lab pool")
+	if len(lab.Pools) != 1 || lab.Pools[0].Name != "lab pool" || lab.Pools[0].Classes["normal"] != 10716672 {
+		t.Errorf("lab pool vdev allocation: %+v", lab.Pools)
+	}
+	var spaces analyze.Curve
+	invoke("spaces", &spaces, "snapshots", "--json", "lab pool/My Data")
+	if len(spaces.Points) != 2 ||
+		spaces.Points[1].Snapshot != "lab pool/My Data@snap two" ||
+		spaces.Points[1].Reclaim != 10508288 {
+		t.Errorf("space names: %+v", spaces)
 	}
 	var held analyze.Curve
 	invoke("snaptest2", &held, "snapshots", "--json", "--target", "200MiB", "tank/snaptest2")

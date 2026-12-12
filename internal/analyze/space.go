@@ -63,11 +63,28 @@ type Compression struct {
 	Overhead          *int64   `json:"allocation_overhead"`
 }
 
-func Compress(p model.Properties) Compression {
+// used and logicalused cover the subtree, but usedbyrefreservation is local.
+func subtreeReservation(d *model.Dataset) *int64 {
+	total := d.Props.Number("usedbyrefreservation")
+	if total == nil {
+		return nil
+	}
+	for _, child := range d.Children {
+		n := subtreeReservation(child)
+		if n == nil || *n > math.MaxInt64-*total {
+			return nil
+		}
+		*total += *n
+	}
+	return total
+}
+
+func Compress(d *model.Dataset) Compression {
+	p := d.Props
 	c := Compression{
 		LogicalUsed:       p.Number("logicalused"),
 		LogicalReferenced: p.Number("logicalreferenced"),
-		Physical:          difference(p.Number("used"), p.Number("usedbyrefreservation")),
+		Physical:          difference(p.Number("used"), subtreeReservation(d)),
 		CompressRatio:     model.Ratio(p["compressratio"].Value),
 		RefCompressRatio:  model.Ratio(p["refcompressratio"].Value),
 	}

@@ -60,8 +60,26 @@ func TestAllowlist(t *testing.T) {
 			t.Errorf("allowed %s", cmd)
 		}
 	}
-	if err := Check([]string{"zfs", "destroy", "-nvp", "tank/my share@first snap%last snap"}); err != nil {
-		t.Error(err)
+	for _, argv := range [][]string{
+		{"zpool", "list", "lab pool"},
+		{"zfs", "diff", "lab pool/My Data@snap one", "lab pool/My Data"},
+		{"zfs", "destroy", "-nvp", "lab pool/My Data@snap one%snap two"},
+	} {
+		if err := Check(argv); err != nil {
+			t.Errorf("%q: %v", argv, err)
+		}
+	}
+	for _, argv := range [][]string{
+		{"zpool", "list", "-lab pool"},
+		{"zpool", "status", "lab pool "},
+		{"zpool", "iostat", "lab  pool"},
+		{"zfs", "destroy", "-nvp", "-lab pool/My Data@snap one"},
+		{"zfs", "destroy", "-nvp", "lab pool/-My Data@snap one"},
+		{"zfs", "destroy", "-nvp", "lab pool/My Data@-snap one"},
+	} {
+		if Check(argv) == nil {
+			t.Errorf("allowed %q", argv)
+		}
 	}
 	for _, sep := range []string{"\x00", "\r", "\n"} {
 		if Check([]string{"zfs", "get", "tank" + sep + "other"}) == nil {

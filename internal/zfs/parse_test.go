@@ -20,8 +20,8 @@ cache - - - -
   cache0 - 4 - ONLINE
 spare - - - -
   c - 20 - AVAIL
-next 1 2 1 ONLINE -
-  d 1 2 1 ONLINE
+next pool 1 2 1 ONLINE -
+  /mnt/file vdev 1 2 1 ONLINE
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,8 @@ next 1 2 1 ONLINE -
 		mirror.Children[1].Class != "special" ||
 		mirror.Children[0].Allocated != nil ||
 		trees["tank"][2].Class != "dedup" || trees["tank"][3].Class != "cache" ||
-		trees["next"][0].Class != "normal" {
+		len(trees["next pool"]) != 1 || trees["next pool"][0].Class != "normal" ||
+		trees["next pool"][0].Name != "/mnt/file vdev" || trees["next pool"][0].Health != "ONLINE" {
 		t.Fatal("misattributed allocation")
 	}
 }

@@ -92,12 +92,17 @@ func TestUnknownSpaceAndAllocationOverhead(t *testing.T) {
 		"usedbysnapshots": {Value: "20"},
 		"usedbychildren":  {Value: "0"},
 	}
-	if Breakdown(p).Gap != nil || Compress(p).Physical != nil {
+	d := &model.Dataset{Props: p}
+	if Breakdown(p).Gap != nil || Compress(d).Physical != nil {
 		t.Fatal("missing reservation treated as zero")
 	}
 	p["usedbyrefreservation"] = model.Property{Value: "12"}
-	c := Compress(p)
+	c := Compress(d)
 	if *Breakdown(p).Gap != -2 || *c.Physical != 88 || c.Saved != nil || *c.Overhead != 28 {
 		t.Fatal("hidden space mismatch or reservation counted as overhead")
+	}
+	d.Children = []*model.Dataset{{}}
+	if Compress(d).Physical != nil {
+		t.Fatal("missing child reservation treated as zero")
 	}
 }

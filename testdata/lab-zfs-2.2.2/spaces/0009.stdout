@@ -1,0 +1,3 @@
+destroy	lab pool/My Data@snap one
+destroy	lab pool/My Data@snap two
+reclaim	10508288
