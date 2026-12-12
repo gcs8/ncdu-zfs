@@ -17,6 +17,7 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/scan"
 	"github.com/gcs8/ncdu-zfs/internal/ui"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -47,9 +48,9 @@ func main() {
 }
 
 type options struct {
-	host, record, replay string
-	sudo                 bool
-	timeout, zdbTimeout  time.Duration
+	host, record, replay             string
+	sudo                             bool
+	timeout, zdbTimeout, scanTimeout time.Duration
 }
 
 func (o options) backend() (runner.Runner, error) {
@@ -60,9 +61,9 @@ func (o options) backend() (runner.Runner, error) {
 		return runner.NewReplay(o.replay, o.sudo)
 	}
 	if o.host != "" {
-		return runner.NewSSH(o.host, o.timeout, o.zdbTimeout, o.sudo)
+		return runner.NewSSH(o.host, o.timeout, o.zdbTimeout, o.scanTimeout, o.sudo)
 	}
-	return runner.Local{Timeout: o.timeout, ZDBTimeout: o.zdbTimeout, Sudo: o.sudo}, nil
+	return runner.Local{Timeout: o.timeout, ZDBTimeout: o.zdbTimeout, ScanTimeout: o.scanTimeout, Sudo: o.sudo}, nil
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
@@ -73,12 +74,14 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	f.BoolVar(&o.sudo, "sudo", false, "allow sudo -n only for opt-in zdb or zfs diff")
 	f.StringVar(&o.record, "record", "", "record commands in a new directory (private data)")
 	f.StringVar(&o.replay, "replay", "", "read a recorded directory instead of executing commands")
-	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per query, excluding zdb")
+	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per ordinary query")
+	f.DurationVar(&o.scanTimeout, "scan-timeout", runner.DefaultScanTimeout, "time limit for the file walk")
 	f.DurationVar(&o.zdbTimeout, "zdb-timeout", 12*time.Hour, "time limit for zdb")
 	f.Usage = func() {
 		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs --version
        ncdu-zfs [flags] [pool|dataset]
        ncdu-zfs [flags] report [--json] [pool|dataset]
+       ncdu-zfs [flags] files [--json] DATASET
        ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET
        ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL`)
 		f.PrintDefaults()
@@ -92,7 +95,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	var execute bool
 	asJSON := f.Bool("json", false, "emit JSON with exact byte counts")
 	switch command {
-	case "report":
+	case "report", "files":
 	case "metadata":
 		f.BoolVar(&execute, "run", false, "run zdb (reads every block; may take hours)")
 		f.StringVar(&from, "from", "", "analyze an unscaled zdb output file offline")
@@ -123,7 +126,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if command == "" && f.NArg() > 1 {
 		return errors.New("expected at most one pool or dataset (quote names containing spaces)")
 	}
-	if f.NArg() > 1 || (command == "snapshots" || command == "metadata") && f.NArg() != 1 {
+	if f.NArg() > 1 || (command == "snapshots" || command == "metadata" || command == "files") && f.NArg() != 1 {
 		return fmt.Errorf("invalid arguments to %s (see --help)", command)
 	}
 	if target != "" {
@@ -147,6 +150,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			}
 			return metadataFile(out, scope, from, *asJSON)
 		}
+	}
+	if o.scanTimeout <= 0 {
+		return errors.New("scan-timeout must be positive")
 	}
 	if o.zdbTimeout <= 0 {
 		return errors.New("zdb-timeout must be positive")
@@ -173,6 +179,17 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if command == "metadata" {
 		return o.metadata(ctx, out, c, scope, execute, *asJSON)
+	}
+	if command == "files" {
+		plan, err := scan.Prepare(ctx, r, scope)
+		if err != nil {
+			return err
+		}
+		tree, err := plan.Run(ctx, r)
+		if err != nil {
+			return err
+		}
+		return report.Files(out, tree, *asJSON)
 	}
 	if command == "report" {
 		i, err := c.Collect(ctx)

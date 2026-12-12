@@ -15,6 +15,7 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/scan"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -484,4 +485,44 @@ func BenchmarkBrowse(b *testing.B) {
 			ancestry(m.inv, root)
 		}
 	})
+}
+
+func TestFiles(t *testing.T) {
+	d := &model.Dataset{Name: "tank/fs", Type: "filesystem", Props: model.Properties{"guid": {Value: "12"}, "mounted": {Value: "yes"}, "mountpoint": {Value: "/mnt/fs"}}}
+	m := newBrowser(t.Context(), zfs.Collector{}, d.Name)
+	m.inv = &model.Inventory{Datasets: map[string]*model.Dataset{d.Name: d}}
+	m.open(d.Name, own)
+	p := scan.Plan{Dataset: d.Name, GUID: "12", Mount: "/mnt/fs", Referenced: new(int64(51 << 30))}
+	p.Argv, _ = runner.Find("Linux", p.Mount)
+	m.setPanel("Files")
+	m.files.plan = p
+	m.cacheFiles(&scan.Tree{Plan: p, Incomplete: true, Root: &scan.Node{Dir: true}})
+	if m.scans[p.GUID] != nil {
+		t.Fatal("cached incomplete scan")
+	}
+	if m.key("enter") != nil || !m.files.armed {
+		t.Fatal("large scan not gated")
+	}
+	m.key("esc")
+	child := &scan.Node{Name: "- λ\n\xff", Dir: true, Apparent: 999}
+	m.cacheFiles(&scan.Tree{Plan: p, Root: &scan.Node{Dir: true, Children: []*scan.Node{child, {Name: "allocated", Allocated: 256}}}})
+	if m.key("enter") != nil || m.files.dir == nil || m.files.dir.Children[0] == child {
+		t.Fatal("not using allocated order or cache")
+	}
+	m.key("a")
+	m.key("j")
+	m.key("enter")
+	if m.files.dir != child || !strings.Contains(m.View(), `- λ\n\xff`) {
+		t.Fatal(m.View())
+	}
+	m.key("enter")
+	if m.detail.at != 1 || m.files.dir == child {
+		t.Fatal(".. lost focus")
+	}
+	m.key("q")
+	d.Props["guid"] = model.Property{Value: "13"}
+	if m.key("enter") == nil || m.files.tree != nil {
+		t.Fatal("reused stale dataset")
+	}
+	m.key("esc")
 }

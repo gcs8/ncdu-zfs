@@ -5,11 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/creack/pty"
@@ -24,19 +26,20 @@ type Runner interface {
 type Result struct {
 	Stdout, Stderr []byte
 	Exit           int
+	StderrLines    int
 	Duration       time.Duration
 }
 
 type Local struct {
-	Timeout, ZDBTimeout time.Duration
-	Sudo                bool
+	Timeout, ZDBTimeout, ScanTimeout time.Duration
+	Sudo                             bool
 }
 
 func (l Local) Run(ctx context.Context, a []string) (Result, error) {
 	if err := check(a, l.Sudo); err != nil {
 		return Result{}, err
 	}
-	return execute(ctx, commandTimeout(l.Timeout, l.ZDBTimeout, a), a, false)
+	return execute(ctx, commandTimeout(l.Timeout, l.ZDBTimeout, a), a, false, nil)
 }
 
 var ErrTransport = errors.New("SSH transport error")
@@ -44,13 +47,13 @@ var ErrTransport = errors.New("SSH transport error")
 var destination = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9_:][a-zA-Z0-9_.:%-]*$`)
 
 type SSH struct {
-	host, dir           string
-	timeout, zdbTimeout time.Duration
-	sudo                bool
+	host, dir                        string
+	timeout, zdbTimeout, scanTimeout time.Duration
+	sudo                             bool
 }
 
 // NewSSH scopes a private multiplexed connection to this invocation.
-func NewSSH(host string, timeout, zdbTimeout time.Duration, sudo bool) (*SSH, error) {
+func NewSSH(host string, timeout, zdbTimeout, scanTimeout time.Duration, sudo bool) (*SSH, error) {
 	if !destination.MatchString(host) {
 		return nil, fmt.Errorf("invalid SSH destination %q", host)
 	}
@@ -64,7 +67,7 @@ func NewSSH(host string, timeout, zdbTimeout time.Duration, sudo bool) (*SSH, er
 	if err != nil {
 		return nil, fmt.Errorf("SSH control directory: %w", err)
 	}
-	return &SSH{host: host, dir: dir, timeout: timeout, zdbTimeout: zdbTimeout, sudo: sudo}, nil
+	return &SSH{host: host, dir: dir, timeout: timeout, zdbTimeout: zdbTimeout, scanTimeout: scanTimeout, sudo: sudo}, nil
 }
 
 func (s *SSH) args() []string {
@@ -81,7 +84,7 @@ func (s *SSH) Close() {
 		return
 	}
 	// Cleanup must also run after an interrupt. ControlPersist bounds orphan lifetime.
-	_, _ = execute(context.Background(), 3*time.Second, append(s.args(), "-S", s.control(), "-O", "exit", "--", s.host), false)
+	_, _ = execute(context.Background(), 3*time.Second, append(s.args(), "-S", s.control(), "-O", "exit", "--", s.host), false, nil)
 	_ = os.RemoveAll(s.dir)
 	s.dir = ""
 }
@@ -98,10 +101,10 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 	watch := a[0] == "zdb"
 	privileged := isZDB(a) && !watch
 	if watch || privileged {
-		args = append(args, "-S", "none", "-o", "ControlMaster=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3")
+		args = s.dedicated()
 		if watch {
 			args = append(args, "-T")
-			command = remote(append([]string{"/bin/sh", "-c", watchZDB, "watch-zdb"}, a...))
+			command = watched(a, watchCommand)
 		} else {
 			args = append(args, "-tt")
 			command = remote(append([]string{"/bin/sh", "-c", requireTTY, "run-zdb"}, a...))
@@ -110,14 +113,22 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 		args = append(args, "-T", "-S", s.control(), "-o", "ControlMaster=auto", "-o", "ControlPersist=60s")
 	}
 	args = append(args, "--", s.host, command)
-	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch)
+	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch, nil)
+	var stdinHint error
+	if watch {
+		stdinHint = ErrZDBStdin
+	}
+	return sshResult(r, err, stdinHint, privileged)
+}
+
+func sshResult(r Result, err error, stdinHint error, privileged bool) (Result, error) {
 	if err != nil {
 		return r, fmt.Errorf("%w: %w", ErrTransport, err)
 	}
 	// Cancellation and timeouts already returned above. An unsolicited
 	// TERM or KILL can mean the watchdog received immediate EOF.
-	if watch && (r.Exit == 143 || r.Exit == 137) {
-		return r, fmt.Errorf("%w: %w (exit %d)", ErrTransport, ErrZDBStdin, r.Exit)
+	if stdinHint != nil && (r.Exit == 143 || r.Exit == 137) {
+		return r, fmt.Errorf("%w: %w (exit %d)", ErrTransport, stdinHint, r.Exit)
 	}
 	if privileged && (r.Exit == 97 && bytes.Contains(r.Stderr, []byte(ttyRefused)) ||
 		r.Exit == 255 && bytes.Contains(r.Stderr, []byte("PTY allocation request failed"))) {
@@ -131,6 +142,14 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 		r.Stderr = bytes.Clone(r.Stdout[max(0, len(r.Stdout)-4096):])
 	}
 	return r, nil
+}
+
+func (s *SSH) dedicated() []string {
+	return append(s.args(), "-S", "none", "-o", "ControlMaster=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3")
+}
+
+func watched(a []string, script string) string {
+	return remote(append([]string{"/bin/sh", "-c", script, "watch-" + a[0]}, a...))
 }
 
 // Quote encodes one argument for the remote shell or a copyable command.
@@ -153,13 +172,15 @@ func isZDB(a []string) bool {
 // The login shell may not be sh. Pass the fixed script as one argument to
 // /bin/sh and the checked argv as positional parameters, never shell source.
 // Save ssh stdin before backgrounding: POSIX sh can give async jobs /dev/null.
-const watchZDB = `exec 3<&0; "$@" </dev/null 3<&- & pid=$!; ` +
+const watchCommand = `exec 3<&0; "$@" </dev/null 3<&- & pid=$!; ` +
 	`(IFS= read -r line; kill -TERM "$pid" && sleep 2 && kill -KILL "$pid") <&3 >/dev/null 2>&1 & wd=$!; ` +
-	`wait "$pid" 2>/dev/null; rc=$?; kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null; exit "$rc"`
+	waitWatched
+const waitWatched = `wait "$pid" 2>/dev/null; rc=$?; kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null; exit "$rc"`
 
 const ttyRefused = "PTY refused by remote sshd; refusing un-cancellable zdb"
 
 var ErrNoPTY = errors.New(ttyRefused)
+var ErrFindStdin = errors.New("remote find stopped; check SSH StdinNull or -n for closed stdin")
 var ErrZDBStdin = errors.New("remote zdb stopped; check SSH StdinNull or -n for closed stdin")
 
 const requireTTY = `test -t 0 || { echo '` + ttyRefused + `' >&2; exit 97; }; exec "$@"`
@@ -177,14 +198,23 @@ func commandTimeout(timeout, zdbTimeout time.Duration, a []string) time.Duration
 	return timeout
 }
 
-func execute(ctx context.Context, timeout time.Duration, a []string, watch bool) (Result, error) {
+func execute(ctx context.Context, timeout time.Duration, a []string, watch bool, dst io.Writer) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, a[0], a[1:]...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	cmd.WaitDelay = time.Second
 	var out, stderr bytes.Buffer
+	var diag limitedDiagnostic
 	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if dst != nil {
+		cmd.Stdout = dst
+		cmd.Stderr = &diag
+		if !watch {
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+		}
+	}
 	if watch {
 		// Keep stdin open until cancel or process death. Allow the watchdog's
 		// TERM/KILL sequence to finish before forcibly closing the SSH client.
@@ -204,12 +234,19 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool)
 		if errors.As(err, &orphan) {
 			return Result{Exit: -1, Duration: time.Since(start)}, err
 		}
-	} else if a[0] == "ssh" {
-		err = runSSH(cmd)
+	} else if a[0] == "ssh" || dst != nil {
+		err = runChild(cmd)
 	} else {
 		err = cmd.Run()
 	}
-	r := Result{out.Bytes(), stderr.Bytes(), cmd.ProcessState.ExitCode(), time.Since(start)}
+	r := Result{Stdout: out.Bytes(), Stderr: stderr.Bytes(), Exit: cmd.ProcessState.ExitCode(), Duration: time.Since(start)}
+	if dst != nil {
+		r.Stderr = diag.sample.Bytes()
+		r.StderrLines = diag.lines
+		if diag.partial {
+			r.StderrLines++
+		}
+	}
 	if ctx.Err() != nil {
 		return r, ctx.Err()
 	}

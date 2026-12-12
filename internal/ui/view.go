@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
@@ -90,6 +91,8 @@ func (m *browser) View() string {
 		return m.screen("Pools", "", "", nil, "", "", "R retry")
 	}
 	switch m.panel {
+	case "Files":
+		return m.filesView()
 	case "Metadata":
 		return m.metadataView()
 	case "Snapshots":
@@ -109,6 +112,9 @@ func (m *browser) keybar(hints ...string) string {
 	tail := "? help  q quit"
 	if m.panel != "" {
 		tail = "? help  q close"
+	}
+	if m.panel == "Files" && m.active != nil {
+		return "Esc cancel  q close"
 	}
 	if m.panel == "Metadata" {
 		switch {
@@ -141,7 +147,13 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 	tag := dim.Render("READ ONLY")
 	if m.active != nil {
 		status := "Collecting…"
-		if m.panel == "Metadata" {
+		if m.panel == "Files" {
+			status = "Checking filesystem…"
+			if !m.files.start.IsZero() {
+				status = fmt.Sprintf("Scanning · %s · %d entries", time.Since(m.files.start).Truncate(time.Second), m.files.plan.Progress.Load())
+			}
+			hints = nil
+		} else if m.panel == "Metadata" {
 			status = m.meta.status()
 			hints = []string{"Esc cancel"}
 		} else if m.collecting {
@@ -173,8 +185,10 @@ var helpLines = []string{
 	"  ↑ ↓  k j          Move selection or scroll",
 	"  PgUp  PgDn        Move one page",
 	"  Home  End  g G    First / last",
-	"  →  l  Enter       Open pool or dataset; leaf → Properties",
+	"  →  l  Enter       Open pool or filesystem; volume → Properties",
 	"                    On [snapshots] → Snapshots",
+	"  f / [own data]    Preview a filesystem walk; Enter confirms",
+	"  Files             a allocated/apparent, R rescan, Esc cancel",
 	"  ←  h  Backspace   Up one level",
 	"  n s S C           Sort: name, used, snapshots, compression",
 	"                    Repeat to reverse; unknown values sort last.", "",

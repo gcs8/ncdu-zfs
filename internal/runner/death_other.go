@@ -4,4 +4,4 @@ package runner
 
 import "os/exec"
 
-func runSSH(cmd *exec.Cmd) error { return cmd.Run() }
+func runChild(cmd *exec.Cmd) error { return cmd.Run() }

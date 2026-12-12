@@ -13,7 +13,12 @@ import (
 )
 
 // Check checks an unprivileged invocation. Sudo is never inferred from argv.
-func Check(argv []string) error { return check(argv, false) }
+func Check(argv []string) error {
+	if len(argv) > 0 && argv[0] == "find" {
+		return checkFind(argv)
+	}
+	return check(argv, false)
+}
 
 var errDenied = errors.New("command outside read-only allowlist")
 
@@ -28,6 +33,10 @@ func check(a []string, sudo bool) error {
 		a = a[2:]
 	}
 	switch a[0] {
+	case "uname":
+		if len(a) == 2 && a[1] == "-s" {
+			return nil
+		}
 	case "zfs":
 		switch a[1] {
 		case "version":

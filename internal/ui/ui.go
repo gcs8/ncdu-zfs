@@ -15,6 +15,7 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/scan"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -43,6 +44,8 @@ type browser struct {
 	snapshotState
 	metadata MetadataOptions
 	meta     metadataPanel
+	files    filePanel
+	scans    map[string]*scan.Tree // one host per browser, keyed by dataset GUID
 	cache    *reclaimCache
 	progress *progress
 	latency  time.Duration
@@ -55,6 +58,7 @@ type result struct {
 	inventory *model.Inventory
 	baseline  time.Duration
 	meta      *metadataPanel
+	files     *filePanel
 	curve     *analyze.Curve
 	freed     *int64
 	err       error
@@ -187,6 +191,17 @@ func (m *browser) finish(r result) {
 		return
 	}
 	m.stop()
+	if r.files != nil {
+		m.files = *r.files
+		if errors.Is(r.err, runner.ErrFindStdin) {
+			m.notice = runner.ErrFindStdin.Error()
+		} else if r.err != nil {
+			m.notice = r.err.Error()
+		} else if m.files.tree != nil {
+			m.cacheFiles(m.files.tree)
+		}
+		return
+	}
 	if r.meta != nil {
 		m.meta = *r.meta
 		m.notice = ""
@@ -254,6 +269,7 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		reflow := v.Width != m.width && (m.panel == "Properties" || m.panel == "Metadata")
 		m.meta.armed = false
+		m.files.armed = false
 		m.width, m.height = max(1, v.Width), max(1, v.Height)
 		if reflow {
 			m.panelLines()
@@ -303,6 +319,7 @@ func (m *browser) setPanel(panel string) {
 	}
 	m.panel = panel
 	m.meta = metadataPanel{}
+	m.files = filePanel{}
 	m.detail = cursor{}
 	m.snapshotState = snapshotState{anchor: -1}
 	m.lines = nil
@@ -335,6 +352,14 @@ func (m *browser) key(k string) tea.Cmd {
 			m.setPanel("")
 		} else if panels[k] == "" || k == "M" {
 			return m.metadataKey(k)
+		}
+	}
+	if m.panel == "Files" && !m.help {
+		if k != "enter" {
+			m.files.armed = false
+		}
+		if k != "?" || m.active != nil {
+			return m.fileKey(k)
 		}
 	}
 	if k == "?" {
@@ -408,13 +433,17 @@ func (m *browser) key(k string) tea.Cmd {
 			return nil
 		case m.dir != "" && m.rows[m.list.at-1].part == snapshots:
 			m.setPanel("Snapshots")
-		case m.dir != "" && (m.rows[m.list.at-1].part != "" || len(d.Children) == 0):
+		case m.dir != "" && m.rows[m.list.at-1].part == own && d.Type == "filesystem":
+			return m.openFiles(false)
+		case m.dir != "" && (m.rows[m.list.at-1].part != "" || len(d.Children) == 0 && d.Type != "filesystem"):
 			m.setPanel("Properties")
 		default:
 			m.open(d.Name, "")
 		}
 	case "h", "left", "backspace", "esc":
 		m.up()
+	case "f":
+		return m.openFiles(false)
 	case "s", "n", "S", "C":
 		if m.dir != "" {
 			if m.order == k {
@@ -508,7 +537,9 @@ func (m *browser) fit() {
 		return
 	}
 	m.list.move("", m.count(), m.page())
-	if m.panel == "Snapshots" {
+	if m.panel == "Files" && m.files.dir != nil {
+		m.detail.move("", len(m.files.dir.Children)+1, m.page())
+	} else if m.panel == "Snapshots" {
 		m.detail.move("", len(m.selected().Snapshots), m.page())
 	} else {
 		m.detail.at = min(m.detail.at, max(0, len(m.lines)-m.page()))
