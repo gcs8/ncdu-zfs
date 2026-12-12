@@ -90,6 +90,8 @@ func (m *browser) View() string {
 		return m.screen("Pools", "", "", nil, "", "", "R retry")
 	}
 	switch m.panel {
+	case "Metadata":
+		return m.metadataView()
 	case "Snapshots":
 		return m.snapshotsView()
 	case "":
@@ -107,6 +109,16 @@ func (m *browser) keybar(hints ...string) string {
 	tail := "? help  q quit"
 	if m.panel != "" {
 		tail = "? help  q close"
+	}
+	if m.panel == "Metadata" {
+		switch {
+		case m.active != nil:
+			tail = "q close"
+		case m.meta.how:
+			tail = "? / h results  q close"
+		case m.meta.data != nil && m.meta.plan == nil:
+			tail = "? / h how  q close"
+		}
 	}
 	remaining := m.width - 2 - lipgloss.Width(tail)
 	var b strings.Builder
@@ -127,7 +139,10 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 	tag := dim.Render("READ ONLY")
 	if m.active != nil {
 		status := "Collecting…"
-		if m.collecting {
+		if m.panel == "Metadata" {
+			status = m.meta.status()
+			hints = []string{"Esc cancel"}
+		} else if m.collecting {
 			hints = []string{"Esc cancel"}
 		} else {
 			status = m.progress.status()
@@ -163,6 +178,7 @@ var helpLines = []string{
 	"                    Repeat to reverse; unknown values sort last.", "",
 	bold.Render("Inspect"),
 	"  i  o  A           Properties, ancestry, ARC",
+	"  M                 Metadata (preview; Enter twice to run zdb)",
 	"  t                 Snapshots, oldest first",
 	"  UNIQUE            Bytes held by this snapshot alone",
 	"  HELD              Extra bytes freed after all older snaps go",

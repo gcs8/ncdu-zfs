@@ -274,7 +274,11 @@ Views:
    `T` finds minimal N. Space toggles marks; `v` extends a range. Enter measures
    the marked range. `c` previews commands; `y` requests clipboard copy only.
 5. **Ancestry** (`o`): origin chain and clones.
-6. **Metadata** (`M`): zdb tier, cache status, special vdev sizing table.
+6. **Metadata** (`M`): open cached results for the pool or preview zdb.
+   Enter twice confirms a read-only traversal. Esc cancels, `r` previews
+   another traversal and `?`/`h` toggles the calculations. SSH gives zdb
+   a dedicated PTY so disconnect hangs up the traversal without closing
+   the query master.
 7. **ARC** (`A`): size/target/max, data vs metadata, demand metadata hit rate.
 8. **Files** (`f`): file scan of the dataset mountpoint.
 

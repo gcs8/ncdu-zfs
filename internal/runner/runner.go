@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -34,7 +35,7 @@ func (l Local) Run(ctx context.Context, a []string) (Result, error) {
 	if err := check(a, l.Sudo); err != nil {
 		return Result{}, err
 	}
-	return execute(ctx, l.Timeout, a)
+	return execute(ctx, commandTimeout(l.Timeout, a), a)
 }
 
 var ErrTransport = errors.New("SSH transport error")
@@ -62,13 +63,16 @@ func NewSSH(host string, timeout time.Duration, sudo bool) (*SSH, error) {
 	if err != nil {
 		return nil, fmt.Errorf("SSH control directory: %w", err)
 	}
-	return &SSH{host: host, dir: dir, timeout: commandTimeout(timeout), sudo: sudo}, nil
+	return &SSH{host: host, dir: dir, timeout: timeout, sudo: sudo}, nil
 }
 
 func (s *SSH) args() []string {
-	seconds := max(1, min(10, int(s.timeout/time.Second)))
-	return []string{"ssh", "-T", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes",
-		"-o", fmt.Sprintf("ConnectTimeout=%d", seconds), "-S", strings.ReplaceAll(filepath.Join(s.dir, "c"), "%", "%%")}
+	seconds := max(1, min(10, int(commandTimeout(s.timeout, nil)/time.Second)))
+	return []string{"ssh", "-o", "BatchMode=yes", "-o", "ClearAllForwardings=yes", "-o", fmt.Sprintf("ConnectTimeout=%d", seconds)}
+}
+
+func (s *SSH) control() string {
+	return strings.ReplaceAll(filepath.Join(s.dir, "c"), "%", "%%")
 }
 
 func (s *SSH) Close() {
@@ -76,7 +80,7 @@ func (s *SSH) Close() {
 		return
 	}
 	// Cleanup must also run after an interrupt. ControlPersist bounds orphan lifetime.
-	_, _ = execute(context.Background(), 3*time.Second, append(s.args(), "-O", "exit", "--", s.host))
+	_, _ = execute(context.Background(), 3*time.Second, append(s.args(), "-S", s.control(), "-O", "exit", "--", s.host))
 	_ = os.RemoveAll(s.dir)
 	s.dir = ""
 }
@@ -88,10 +92,23 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 	if s.dir == "" {
 		return Result{}, fmt.Errorf("%w: closed session", ErrTransport)
 	}
-	args := append(s.args(), "-o", "ControlMaster=auto", "-o", "ControlPersist=60s", "--", s.host, remote(a))
-	r, err := execute(ctx, s.timeout, args)
+	args := s.args()
+	if isZDB(a) {
+		// A non-PTY SSH channel can leave the remote traversal running on
+		// disconnect. A dedicated controlling terminal delivers SIGHUP on close.
+		args = append(args, "-tt", "-S", "none", "-o", "ControlMaster=no")
+	} else {
+		args = append(args, "-T", "-S", s.control(), "-o", "ControlMaster=auto", "-o", "ControlPersist=60s")
+	}
+	args = append(args, "--", s.host, remote(a))
+	r, err := execute(ctx, commandTimeout(s.timeout, a), args)
 	if err != nil {
 		return r, fmt.Errorf("%w: %w", ErrTransport, err)
+	}
+	// A PTY merges the remote diagnostic into stdout. OpenSSH can also
+	// put its own connection-closed notice on stderr.
+	if isZDB(a) && r.Exit != 0 && len(r.Stdout) > 0 {
+		r.Stderr = bytes.Join([][]byte{bytes.TrimSpace(r.Stdout), r.Stderr}, []byte("\n"))
 	}
 	if r.Exit == 255 {
 		return r, fmt.Errorf("%w: %q", ErrTransport, bytes.TrimSpace(r.Stderr))
@@ -112,7 +129,14 @@ func remote(a []string) string {
 	return b.String()
 }
 
-func commandTimeout(timeout time.Duration) time.Duration {
+func isZDB(a []string) bool {
+	return len(a) > 0 && (a[0] == "zdb" || len(a) > 2 && a[0] == "sudo" && a[2] == "zdb")
+}
+
+func commandTimeout(timeout time.Duration, a []string) time.Duration {
+	if timeout <= 0 && isZDB(a) {
+		return 12 * time.Hour
+	}
 	if timeout <= 0 {
 		return 30 * time.Second
 	}
@@ -120,9 +144,13 @@ func commandTimeout(timeout time.Duration) time.Duration {
 }
 
 func execute(ctx context.Context, timeout time.Duration, a []string) (Result, error) {
-	ctx, cancel := context.WithTimeout(ctx, commandTimeout(timeout))
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, a[0], a[1:]...)
+	if a[0] == "sudo" && isZDB(a) {
+		// Let sudo forward termination to the privileged child before WaitDelay.
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	}
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	cmd.WaitDelay = time.Second
 	var out, stderr bytes.Buffer

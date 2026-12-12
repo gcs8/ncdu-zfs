@@ -53,9 +53,6 @@ type options struct {
 }
 
 func (o options) backend() (runner.Runner, error) {
-	if o.timeout <= 0 {
-		return nil, errors.New("timeout must be positive")
-	}
 	if o.replay != "" {
 		if o.record != "" || o.host != "" {
 			return nil, errors.New("--replay cannot be combined with --record or --ssh")
@@ -76,7 +73,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	f.BoolVar(&o.sudo, "sudo", false, "allow sudo -n only for opt-in zdb or zfs diff")
 	f.StringVar(&o.record, "record", "", "record commands in a new directory (private data)")
 	f.StringVar(&o.replay, "replay", "", "read a recorded directory instead of executing commands")
-	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per command")
+	f.DurationVar(&o.timeout, "timeout", 0, "time limit per command (default 30s, 12h for zdb)")
 	f.Usage = func() {
 		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs --version
        ncdu-zfs [flags] [pool|dataset]
@@ -153,9 +150,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			}
 			return metadataFile(out, scope, from, *asJSON)
 		}
-		if execute && !timeoutSet {
-			o.timeout = 12 * time.Hour
-		}
+	}
+	if timeoutSet && o.timeout <= 0 {
+		return errors.New("timeout must be positive")
 	}
 	r, err := o.backend()
 	if err != nil {
@@ -172,7 +169,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	c := zfs.Collector{Runner: r}
 	if command == "" {
-		return ui.Run(ctx, c, scope, out)
+		return ui.Run(ctx, c, scope, out, ui.MetadataOptions{Host: o.host, Sudo: o.sudo, Replay: o.replay != ""})
 	}
 	if command == "metadata" {
 		return o.metadata(ctx, out, c, scope, execute, *asJSON)
