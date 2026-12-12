@@ -1,0 +1,121 @@
+Traversing all blocks ...
+
+
+	bp count:                105283
+	ganged count:                 0
+	bp logical:          3519920128      avg:  33432
+	bp physical:         3174452736      avg:  30151     compression:   1.11
+	bp allocated:        4798337024      avg:  45575     compression:   0.73
+	bp deduped:                   0    ref>1:      0   deduplication:   1.00
+	bp cloned:                    0    count:      0
+	Normal class:        3996770304     used:  7.92%
+	Special class         310288384     used:  1.86%
+	Embedded log class              0     used:  0.00%
+
+Blocks	LSIZE	PSIZE	ASIZE	  avg	 comp	%Total	Type
+     -	    -	    -	    -	    -	    -	     -	unallocated
+     2	32768	 8192	24576	12288	 4.00	  0.00	object directory
+     -	    -	    -	    -	    -	    -	     -	object array
+     1	16384	 4096	12288	12288	 4.00	  0.00	packed nvlist
+     -	    -	    -	    -	    -	    -	     -	packed nvlist size
+     1	131072	 4096	12288	12288	32.00	  0.00	    L1 bpobj
+   255	33423360	1126400	3379200	13251	29.67	  0.07	    L0 bpobj
+   256	33554432	1130496	3391488	13248	29.68	  0.07	bpobj
+     -	    -	    -	    -	    -	    -	     -	bpobj header
+     -	    -	    -	    -	    -	    -	     -	SPA space map header
+    44	5767168	204800	614400	13963	28.16	  0.01	SPA space map
+     5	528384	528384	528384	105676	 1.00	  0.01	ZIL intent log
+   140	18350080	573440	1146880	 8192	32.00	  0.02	    L5 DMU dnode
+   140	18350080	573440	1146880	 8192	32.00	  0.02	    L4 DMU dnode
+   140	18350080	573440	1146880	 8192	32.00	  0.02	    L3 DMU dnode
+   140	18350080	573440	1146880	 8192	32.00	  0.02	    L2 DMU dnode
+   142	18612224	651264	1306624	 9201	28.58	  0.03	    L1 DMU dnode
+  1903	31178752	7794688	15728640	 8265	 4.00	  0.33	    L0 DMU dnode
+  2605	123191296	10739712	21622784	 8300	11.47	  0.45	DMU dnode
+   142	581632	581632	1167360	 8220	 1.00	  0.02	DMU objset
+     -	    -	    -	    -	    -	    -	     -	DSL directory
+    15	 8192	 1024	12288	  819	 8.00	  0.00	DSL directory child map
+    13	14336	 4096	12288	  945	 3.50	  0.00	DSL dataset snap map
+    16	39936	 8192	24576	 1536	 4.88	  0.00	DSL props
+     -	    -	    -	    -	    -	    -	     -	DSL dataset
+     -	    -	    -	    -	    -	    -	     -	ZFS znode
+     -	    -	    -	    -	    -	    -	     -	ZFS V0 ACL
+     4	524288	16384	32768	 8192	32.00	  0.00	    L2 ZFS plain file
+   188	24641536	1474560	2949120	15686	16.71	  0.06	    L1 ZFS plain file
+ 68944	2795921408	2632409088	3972759552	57622	 1.06	 82.79	    L0 ZFS plain file
+ 69136	2821087232	2633900032	3975741440	57506	 1.07	 82.86	ZFS plain file
+   196	3751424	942080	2080768	10616	 3.98	  0.04	ZFS directory
+     9	 4608	 4608	73728	 8192	 1.00	  0.00	ZFS master node
+     -	    -	    -	    -	    -	    -	     -	ZFS delete queue
+     2	262144	 8192	16384	 8192	32.00	  0.00	    L2 zvol object
+    32	4194304	1429504	2859008	89344	 2.93	  0.06	    L1 zvol object
+ 32000	524288000	524288000	786432000	24576	 1.00	 16.39	    L0 zvol object
+ 32034	528744448	525725696	789307392	24639	 1.01	 16.45	zvol object
+     -	    -	    -	    -	    -	    -	     -	zvol prop
+     -	    -	    -	    -	    -	    -	     -	other uint8[]
+     -	    -	    -	    -	    -	    -	     -	other uint64[]
+     -	    -	    -	    -	    -	    -	     -	other ZAP
+     -	    -	    -	    -	    -	    -	     -	persistent error log
+     2	262144	20480	61440	30720	12.80	  0.00	SPA history
+     -	    -	    -	    -	    -	    -	     -	SPA history offsets
+     -	    -	    -	    -	    -	    -	     -	Pool properties
+     -	    -	    -	    -	    -	    -	     -	DSL permissions
+     -	    -	    -	    -	    -	    -	     -	ZFS ACL
+     -	    -	    -	    -	    -	    -	     -	ZFS SYSACL
+     -	    -	    -	    -	    -	    -	     -	FUID table
+     -	    -	    -	    -	    -	    -	     -	FUID table size
+     2	 1536	 1024	12288	 6144	 1.50	  0.00	DSL dataset next clones
+     -	    -	    -	    -	    -	    -	     -	scan work queue
+     -	    -	    -	    -	    -	    -	     -	ZFS user/group/project used
+     -	    -	    -	    -	    -	    -	     -	ZFS user/group/project quota
+     -	    -	    -	    -	    -	    -	     -	snapshot refcount tags
+     -	    -	    -	    -	    -	    -	     -	DDT ZAP algorithm
+     -	    -	    -	    -	    -	    -	     -	DDT statistics
+     -	    -	    -	    -	    -	    -	     -	System attributes
+     -	    -	    -	    -	    -	    -	     -	SA master node
+     9	13824	13824	73728	 8192	 1.00	  0.00	SA attr registration
+    18	294912	73728	147456	 8192	 4.00	  0.00	SA attr layouts
+     -	    -	    -	    -	    -	    -	     -	scan translations
+     -	    -	    -	    -	    -	    -	     -	deduplicated block
+   147	528384	384000	1400832	 9529	 1.38	  0.03	DSL deadlist map
+     -	    -	    -	    -	    -	    -	     -	DSL deadlist map hdr
+     2	 1536	 1024	12288	 6144	 1.50	  0.00	DSL dir clones
+     -	    -	    -	    -	    -	    -	     -	bpobj subobj
+     -	    -	    -	    -	    -	    -	     -	deferred free
+     -	    -	    -	    -	    -	    -	     -	dedup ditto
+     4	524288	16384	49152	12288	32.00	  0.00	    L1 other
+   173	739840	159232	1966080	11364	 4.65	  0.04	    L0 other
+   177	1264128	175616	2015232	11385	 7.20	  0.04	other
+   140	18350080	573440	1146880	 8192	32.00	  0.02	    L5 Total
+   140	18350080	573440	1146880	 8192	32.00	  0.02	    L4 Total
+   140	18350080	573440	1146880	 8192	32.00	  0.02	    L3 Total
+   146	19136512	598016	1196032	 8192	32.00	  0.02	    L2 Total
+   367	48103424	3575808	7176192	19553	13.45	  0.15	    L1 Total
+104350	3397629952	3168558592	4786524160	45869	 1.07	 99.75	    L0 Total
+105283	3519920128	3174452736	4798337024	45575	 1.11	100.00	Total
+  3710	198215168	17580032	37130240	10008	11.28	  0.77	Metadata Total
+
+Block Size Histogram
+
+block	psize			lsize			  asize
+size	Count	Size	Cum.	Count	Size	Cum.	Count	Size	Cum.
+512	4297	2200064	2200064	4297	2200064	2200064	0	0	0
+1024	8447	10814464	13014528	8447	10814464	13014528	0	0	0
+2048	16767	47165440	60179968	16767	47165440	60179968	0	0	0
+4096	24116	120027136	180207104	21021	107579392	167759360	33401	136810496	136810496
+8192	118	1118208	181325312	6	49152	167808512	20226	168132608	304943104
+16384	32060	525733888	707059200	33942	556105728	723914240	32116	788832256	1093775360
+32768	122	4812800	711872000	50	3225600	727139840	102	4603904	1098379264
+65536	0	0	711872000	0	0	727139840	82	6348800	1104728064
+131072	18788	2462580736	3174452736	20025	2624716800	3351856640	18788	3693608960	4798337024
+262144	0	0	3174452736	0	0	3351856640	0	0	4798337024
+524288	0	0	3174452736	0	0	3351856640	0	0	4798337024
+1048576	0	0	3174452736	160	167772160	3519628800	0	0	4798337024
+2097152	0	0	3174452736	0	0	3519628800	0	0	4798337024
+4194304	0	0	3174452736	0	0	3519628800	0	0	4798337024
+8388608	0	0	3174452736	0	0	3519628800	0	0	4798337024
+16777216	0	0	3174452736	0	0	3519628800	0	0	4798337024
+
+                            capacity   operations   bandwidth  ---- errors ----
+description                used avail  read write  read write  read write cksum
+tank                      4.01G 59.0G 3.21K     0 18.7M     0     0     0     0

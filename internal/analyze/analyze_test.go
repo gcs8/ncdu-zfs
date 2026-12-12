@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
 func history(k int) *model.Dataset {
@@ -107,5 +108,24 @@ func TestUnknownSpaceAndAllocationOverhead(t *testing.T) {
 	}}}
 	if compress().Physical != nil {
 		t.Fatal("missing child reservation treated as zero")
+	}
+}
+
+func TestSpecialSizing(t *testing.T) {
+	// Two tiny blocks need two sectors; the 4K bucket already uses
+	// more than a sector. The 8K bucket must not contribute at 4K.
+	hist := []zfs.Bucket{
+		{Size: 512, Physical: zfs.Distribution{Count: 2, Size: 1024}},
+		{Size: 4096, Physical: zfs.Distribution{Count: 1, Size: 5120}},
+		{Size: 8192, Physical: zfs.Distribution{Count: 1, Size: 8192}},
+	}
+	s, err := sizeSpecial(hist, 4096, 12, 4096)
+	if err != nil || s.Small != 13312 || s.Used != (Range{13312, 17408}) ||
+		s.Usable != (Range{17750, 23211}) || s.Mirror2 != (Range{35500, 46422}) || s.Mirror3 != (Range{53250, 69633}) {
+		t.Fatal(s, err)
+	}
+	s, err = sizeSpecial(hist, 4096, 12, 0)
+	if err != nil || s.Usable != (Range{5462, 5462}) {
+		t.Fatal(s, err)
 	}
 }

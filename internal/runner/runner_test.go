@@ -19,6 +19,9 @@ func TestAllowlist(t *testing.T) {
 		"zfs holds tank@x",
 		"zpool iostat -v tank",
 		"zdb -P -Lbbbs tank",
+		"zdb -U /data/zfs/zpool.cache -P -Lbbbs Dev-Pool",
+		"zpool get -H -o value cachefile tank",
+		"zpool get -Hp -o value ashift tank",
 		"zdb -dd tank/fs",
 		"cat /proc/spl/kstat/zfs/arcstats",
 		"sysctl -q kstat.zfs.misc.arcstats",
@@ -53,6 +56,11 @@ func TestAllowlist(t *testing.T) {
 		"cat /proc/spl/kstat/zfs/../../keys",
 		"sysctl -q kstat.zfs.misc.arcstats=0",
 		"zdb -F",
+		"zdb -U relative/path -b tank",
+		"zdb -U /data/../cache -b tank",
+		"zdb -U -P -b tank",
+		"zdb -U /data/cache -F tank",
+		"zdb -U /data/cache tank",
 		"zdb -bRX tank",
 		"sudo -n zfs diff tank@x",
 	} {
@@ -93,7 +101,8 @@ func TestAllowlist(t *testing.T) {
 		}
 	}
 	for _, sep := range []string{"\x00", "\r", "\n"} {
-		if Check([]string{"zfs", "get", "tank" + sep + "other"}) == nil {
+		if Check([]string{"zfs", "get", "tank" + sep + "other"}) == nil ||
+			Check([]string{"zdb", "-U", "/data/" + sep + "cache", "-b", "tank"}) == nil {
 			t.Errorf("accepted %q", sep)
 		}
 	}

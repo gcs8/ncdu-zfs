@@ -122,3 +122,29 @@ func TestReplay(t *testing.T) {
 		t.Errorf("resolved %d steps in %d calls", steps, len(churn.Points))
 	}
 }
+
+func TestMetadataFrom(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // offline, even without zpool
+	for _, tc := range []struct {
+		version       string
+		want          int64
+		biggest, most string
+	}{
+		{"2.1.14", 63524864, "SPA space map", "ZFS plain file"},
+		{"2.2.2", 37130240, "DMU dnode", "DMU dnode"},
+	} {
+		var b bytes.Buffer
+		if err := run(t.Context(), []string{"metadata", "--json", "--from", "../../testdata/zdb/" + tc.version + ".txt", "lab pool"}, &b); err != nil {
+			t.Fatal(err)
+		}
+		var m analyze.Metadata
+		if err := json.Unmarshal(b.Bytes(), &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.Bytes != tc.want || m.Computed != tc.want || !m.Assumed || len(m.Sizing) != 7 ||
+			len(m.BySize) == 0 || m.BySize[0].Type != tc.biggest || len(m.ByCount) == 0 || m.ByCount[0].Type != tc.most ||
+			len(m.LevelsBySize) == 0 || m.LevelsBySize[0].Level != "L0" || m.LevelsBySize[0].Type != tc.biggest {
+			t.Errorf("%s: %+v", tc.version, m)
+		}
+	}
+}
