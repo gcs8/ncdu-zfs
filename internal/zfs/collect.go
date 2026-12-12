@@ -104,7 +104,9 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 	if len(i.Pools) == 0 {
 		return i, ctx.Err()
 	}
-	trees, err := collect(ctx, c, "zpool list -vp", ParseVdevs)
+	trees, err := collect(ctx, c, "zpool list -vp", func(data []byte) (map[string][]*model.Vdev, error) {
+		return ParseVdevs(data, i.Pools)
+	})
 	if err != nil {
 		return nil, err
 	}

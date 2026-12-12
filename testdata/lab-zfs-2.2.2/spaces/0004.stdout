@@ -1,5 +1,6 @@
 lab pool	type	filesystem	-
 lab pool	used	10712576	-
+lab pool	reservation	0	default
 lab pool	compressratio	1.00	-
 lab pool	usedbysnapshots	0	-
 lab pool	usedbydataset	24576	-
@@ -10,6 +11,7 @@ lab pool	logicalused	10573312	-
 lab pool	logicalreferenced	12288	-
 lab pool/My Data	type	filesystem	-
 lab pool/My Data	used	10532864	-
+lab pool/My Data	reservation	0	default
 lab pool/My Data	compressratio	1.00	-
 lab pool/My Data	usedbysnapshots	10508288	-
 lab pool/My Data	usedbydataset	24576	-

@@ -136,11 +136,12 @@ func summarize(i *model.Inventory, scope string) (summary, error) {
 	}
 	var datasets []dataset
 	var snaps []snapshot
+	reservations := analyze.ReservationCache{}
 	for name, d := range i.Datasets {
 		if scope != "" && name != scope && !strings.HasPrefix(name, scope+"/") {
 			continue
 		}
-		datasets = append(datasets, dataset{name, d.DisplayName(), analyze.Breakdown(d.Props), analyze.Compress(d)})
+		datasets = append(datasets, dataset{name, d.DisplayName(), analyze.Breakdown(d.Props), reservations.Compress(d)})
 		for _, s := range d.Snapshots {
 			snaps = append(snaps, snapshot{s.Name, s.DisplayName(), s.Used})
 		}

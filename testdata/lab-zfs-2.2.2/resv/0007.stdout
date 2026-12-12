@@ -1,0 +1,7 @@
+demand_metadata_hits            4    5288921
+demand_metadata_misses          4    15
+c                               4    3728661248
+c_max                           4    4163481600
+size                            4    3686574920
+data_size                       4    3428278272
+metadata_size                   4    64780800

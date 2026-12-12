@@ -22,7 +22,7 @@ spare - - - -
   c - 20 - AVAIL
 next pool 1 2 1 ONLINE -
   /mnt/file vdev 1 2 1 ONLINE
-`))
+`), []*model.Pool{{Name: "tank"}, {Name: "next pool"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,6 +35,21 @@ next pool 1 2 1 ONLINE -
 		len(trees["next pool"]) != 1 || trees["next pool"][0].Class != "normal" ||
 		trees["next pool"][0].Name != "/mnt/file vdev" || trees["next pool"][0].Health != "ONLINE" {
 		t.Fatal("misattributed allocation")
+	}
+}
+
+func TestVdevPoolNames(t *testing.T) {
+	for _, tc := range []struct{ name, values string }{
+		{"cache", "- - - UNAVAIL -"},
+		{"special", "- - - UNAVAIL -"},
+		{"NAME ALLOC", "80 40 40 ONLINE -"},
+		{"lab pool", "80 40 40 ONLINE /alt root"},
+	} {
+		data := "NAME SIZE ALLOC FREE HEALTH ALTROOT\n" + tc.name + " " + tc.values + "\n  disk 80 40 40 ONLINE\n"
+		trees, err := ParseVdevs([]byte(data), []*model.Pool{{Name: "lab"}, {Name: tc.name}})
+		if err != nil || len(trees[tc.name]) != 1 || trees[tc.name][0].Class != "normal" {
+			t.Errorf("pool %q: %v, %v", tc.name, trees, err)
+		}
 	}
 }
 

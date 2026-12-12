@@ -34,12 +34,23 @@ func TestReplay(t *testing.T) {
 		r.Datasets[2].Display != "lab-share" {
 		t.Fatal(r.Datasets)
 	}
-	invoke("report", &r, "report", "--json", "tank")
-	if len(r.Datasets) == 0 || r.Datasets[0].Name != "tank" {
-		t.Fatal(r.Datasets)
+	checkSavings := func(dir string, want int64) {
+		t.Helper()
+		invoke(dir, &r, "report", "--json", "tank")
+		if len(r.Datasets) == 0 || r.Datasets[0].Name != "tank" {
+			t.Fatal(r.Datasets)
+		}
+		if c := r.Datasets[0].Compression; c.Saved == nil || *c.Saved != want || c.Overhead != nil {
+			t.Errorf("%s: expected %d bytes saved on tank, got %+v", dir, want, c)
+		}
 	}
-	if c := r.Datasets[0].Compression; c.Saved == nil || *c.Saved != 38014848 || c.Overhead != nil {
-		t.Errorf("tank includes unused descendant reservation: %+v", c)
+	checkSavings("report", 38014848)
+	checkSavings("resv", 37647232)
+	invoke("resv", &r, "report", "--json", "tank/resv")
+	if len(r.Datasets) != 2 || r.Datasets[0].Name != "tank/resv" ||
+		r.Datasets[0].Compression.Physical == nil || *r.Datasets[0].Compression.Physical != 21164032 ||
+		r.Datasets[1].Compression.Physical == nil || *r.Datasets[1].Compression.Physical != 21065728 {
+		t.Errorf("nested reservations: %+v", r.Datasets)
 	}
 	var lab struct {
 		Pools []struct {

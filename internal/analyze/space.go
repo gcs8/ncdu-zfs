@@ -63,28 +63,41 @@ type Compression struct {
 	Overhead          *int64   `json:"allocation_overhead"`
 }
 
-// used and logicalused cover the subtree, but usedbyrefreservation is local.
-func subtreeReservation(d *model.Dataset) *int64 {
+// ReservationCache memoizes non-physical bytes in used for one inventory.
+type ReservationCache map[*model.Dataset]*int64
+
+func (cache ReservationCache) slack(d *model.Dataset) *int64 {
+	if n, ok := cache[d]; ok {
+		return n
+	}
+	cache[d] = nil // Unknown results are cached too.
 	total := d.Props.Number("usedbyrefreservation")
 	if total == nil {
 		return nil
 	}
 	for _, child := range d.Children {
-		n := subtreeReservation(child)
-		if n == nil || *n > math.MaxInt64-*total {
+		// Only the parent is charged max(child.used, child.reservation).
+		excess := difference(child.Props.Number("reservation"), child.Props.Number("used"))
+		n := cache.slack(child)
+		if n == nil || excess == nil {
 			return nil
 		}
-		*total += *n
+		unused := max(0, *excess)
+		if *n > math.MaxInt64-*total-unused {
+			return nil
+		}
+		*total += *n + unused
 	}
+	cache[d] = total
 	return total
 }
 
-func Compress(d *model.Dataset) Compression {
+func (cache ReservationCache) Compress(d *model.Dataset) Compression {
 	p := d.Props
 	c := Compression{
 		LogicalUsed:       p.Number("logicalused"),
 		LogicalReferenced: p.Number("logicalreferenced"),
-		Physical:          difference(p.Number("used"), subtreeReservation(d)),
+		Physical:          difference(p.Number("used"), cache.slack(d)),
 		CompressRatio:     model.Ratio(p["compressratio"].Value),
 		RefCompressRatio:  model.Ratio(p["refcompressratio"].Value),
 	}
