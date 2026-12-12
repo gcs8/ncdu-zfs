@@ -84,24 +84,17 @@ func check(a []string, sudo bool) error {
 			}
 			return nil
 		}
-	case "zdb":
-		args := a[1:]
-		if args[0] == "-U" {
-			if len(args) < 4 || !dataset.MatchString(args[len(args)-1]) {
-				return errDenied
-			}
-			file := args[1]
-			if file == "/" || file == "/dev" || file == "/proc" || strings.HasPrefix(file, "/dev/") || strings.HasPrefix(file, "/proc/") {
-				return errDenied
-			}
-			if !utf8.ValidString(file) || !path.IsAbs(file) || path.Clean(file) != file || strings.Contains(file, "..") ||
-				strings.IndexFunc(file, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
-				return errDenied
-			}
-			args = args[2:]
+	case "test":
+		if len(a) == 3 && (a[1] == "-f" || a[1] == "-s") && cachePath(a[2]) {
+			return nil
 		}
-		for i, arg := range args {
-			if !flags(arg, "bLsdDCP") && !(i > 0 && i == len(args)-1 && dataset.MatchString(arg)) {
+	case "zdb":
+		// Without an explicit -U, OpenZFS 2.3 can silently scan /dev.
+		if len(a) < 5 || a[1] != "-U" || !cachePath(a[2]) || !ValidDataset(a[len(a)-1]) {
+			return errDenied
+		}
+		for _, arg := range a[3 : len(a)-1] {
+			if !flags(arg, "bLsdDCP") {
 				return errDenied
 			}
 		}
@@ -134,6 +127,14 @@ var (
 	snapshot    = regexp.MustCompile(`^` + ds + `@` + component + `(%` + component + `)?$`)
 	poolArg     = regexp.MustCompile(`^` + pool + `(,[a-zA-Z0-9_.:-]+)*$`) // also -o column lists
 )
+
+func cachePath(file string) bool {
+	if file == "/" || file == "/dev" || file == "/proc" || strings.HasPrefix(file, "/dev/") || strings.HasPrefix(file, "/proc/") {
+		return false
+	}
+	return utf8.ValidString(file) && path.IsAbs(file) && path.Clean(file) == file && !strings.Contains(file, "..") &&
+		strings.IndexFunc(file, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
+}
 
 func flags(arg, allowed string) bool {
 	return len(arg) > 1 && arg[0] == '-' && strings.Trim(arg[1:], allowed) == ""

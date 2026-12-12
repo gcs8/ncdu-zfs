@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -157,7 +158,9 @@ func Quote(arg string) string { return "'" + strings.ReplaceAll(arg, "'", `'\''`
 
 func remote(a []string) string {
 	var b strings.Builder
-	b.WriteString("exec env LC_ALL=C")
+	// Clear even unknown ZDB_* overrides on the inspected host. Keep
+	// its search path (including /usr/local/sbin on FreeBSD).
+	b.WriteString(`exec env -i PATH="$PATH" LC_ALL=C`)
 	for _, arg := range a {
 		b.WriteByte(' ')
 		b.WriteString(Quote(arg))
@@ -202,7 +205,10 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, a[0], a[1:]...)
-	cmd.Env = append(os.Environ(), "LC_ALL=C")
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, "SPA_CONFIG_PATH=") || strings.HasPrefix(v, "ZDB_")
+	})
+	cmd.Env = append(cmd.Env, "LC_ALL=C")
 	cmd.WaitDelay = time.Second
 	var out, stderr bytes.Buffer
 	var diag limitedDiagnostic
