@@ -40,3 +40,21 @@ func TestWalkRecords(t *testing.T) {
 		})
 	}
 }
+
+func TestVanishedMidBatch(t *testing.T) {
+	// FreeBSD retried [dir, vanished, .zfs] as singletons. The next
+	// successful batch must not consume a missing row or shift the names.
+	raw := "1\n1 1 2 40755 4 1\n/tank\x00" +
+		"1\n1 2 2 40755 2 1\n/tank/dir\x00" +
+		"1\n1 4 1 100644 17 1\n/tank/dir/.zfs\x00" +
+		"2\n1 5 1 100644 41 2\n1 6 1 100644 81 4\n/tank/a\x00/tank/b\x00"
+	p := Plan{OS: "FreeBSD", Mount: "/tank"}
+	tree, err := p.parse(t.Context(), strings.NewReader(raw), 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := tree.Root.Children
+	if tree.Files != 3 || n[0].Children[0].Name != ".zfs" || n[1].Name != "a" || n[1].Apparent != 41 || n[2].Allocated != 2048 {
+		t.Fatal("lost framing after vanished file")
+	}
+}

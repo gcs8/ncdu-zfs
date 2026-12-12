@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,19 +24,28 @@ type filePanel struct {
 	apparent, armed bool
 }
 
-// Keep the total retained entry count bounded across dataset switches.
+// Drop the previous result for this dataset before a rescan, and avoid
+// retaining a large tree while building another. Entry cost is approximate.
+func (m *browser) trimFiles(guid string, limit int) {
+	delete(m.scans, guid)
+	for _, tree := range m.scans {
+		limit -= 1 + tree.Root.Items
+		if limit < 0 {
+			clear(m.scans)
+			break
+		}
+	}
+}
+
 func (m *browser) cacheFiles(t *scan.Tree) {
+	if t.Incomplete {
+		return
+	}
 	if m.scans == nil {
 		m.scans = make(map[string]*scan.Tree)
 	}
+	m.trimFiles(t.GUID, scan.Limit-1-t.Root.Items)
 	m.scans[t.GUID] = t
-	total := 0
-	for _, tree := range m.scans {
-		total += 1 + tree.Root.Items
-	}
-	if total > scan.Limit {
-		m.scans = map[string]*scan.Tree{t.GUID: t}
-	}
 }
 
 func (m *browser) openFiles(refresh bool) tea.Cmd {
@@ -91,6 +101,9 @@ func (m *browser) fileKey(k string) tea.Cmd {
 			return nil
 		}
 		f.armed = false
+		const budget = 64 << 20
+		m.trimFiles(f.plan.GUID, budget/130)
+		f.plan.Progress = new(atomic.Int64)
 		f.start = time.Now()
 		p := f.plan
 		return m.background(func(ctx context.Context) result {
@@ -178,7 +191,7 @@ func (m *browser) filePlanFits() bool {
 
 func fileRatio(n *scan.Node) string {
 	r := report.FileRatio(n)
-	if r != nil && *r >= 1000 {
+	if r != nil && *r >= 999.995 {
 		return ">999x"
 	}
 	return report.Ratio(r)
@@ -187,6 +200,9 @@ func fileRatio(n *scan.Node) string {
 func (m *browser) filesView() string {
 	f := m.files
 	title := "Files  /  " + report.Text(m.selected().Name)
+	if len(f.plan.Argv) == 0 && f.dir == nil {
+		return m.screen(title, "", "", nil, "", "", "R retry", "Esc back")
+	}
 	if f.dir == nil {
 		note := "Enter to scan · Esc back"
 		if f.plan.Heavy() {
@@ -198,7 +214,7 @@ func (m *browser) filesView() string {
 		if !m.filePlanFits() {
 			note = "Enlarge terminal to see the entire scan command"
 		}
-		if len(f.plan.Argv) == 0 || m.active != nil {
+		if m.active != nil {
 			note = "Esc back"
 		}
 		rows := append(m.fileCommand(), "", warning.Render("Read-only metadata walk · heavy I/O possible · 2M entry limit"))
@@ -258,5 +274,8 @@ func (m *browser) filesView() string {
 		rows = append(rows, marker(sel)+bar+" "+sizes+cell(fileRatio(n), 7)+cell(items, 7)+clip(name, names))
 	}
 	note := fmt.Sprintf("Scanned %s · %s · ~ratio includes holes", f.tree.Completed.Format("15:04:05 MST"), f.tree.Duration.Round(time.Millisecond))
+	if f.tree.Incomplete {
+		note = warning.Render(report.ScanWarning(f.tree))
+	}
 	return m.screen(title, summary, header+"NAME", rows, note, detail, "Enter open", "← up", "a size", "R rescan", "↑↓ move")
 }

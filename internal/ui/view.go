@@ -113,6 +113,9 @@ func (m *browser) keybar(hints ...string) string {
 	if m.panel != "" {
 		tail = "? help  q close"
 	}
+	if m.panel == "Files" && m.active != nil {
+		return "Esc cancel  q close"
+	}
 	if m.panel == "Metadata" {
 		switch {
 		case m.active != nil && !m.meta.started.IsZero():
@@ -147,7 +150,7 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 		if m.panel == "Files" {
 			status = "Checking filesystem…"
 			if !m.files.start.IsZero() {
-				status = fmt.Sprintf("Scanning · %s · Esc cancel", time.Since(m.files.start).Truncate(time.Second))
+				status = fmt.Sprintf("Scanning · %s · %d entries", time.Since(m.files.start).Truncate(time.Second), m.files.plan.Progress.Load())
 			}
 			hints = nil
 		} else if m.panel == "Metadata" {

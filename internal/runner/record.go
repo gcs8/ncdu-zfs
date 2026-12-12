@@ -14,14 +14,15 @@ import (
 )
 
 type entry struct {
-	Argv      []string      `json:"argv"`
-	Timestamp time.Time     `json:"timestamp"`
-	Duration  time.Duration `json:"duration_ns"`
-	Exit      int           `json:"exit"`
-	Stdout    string        `json:"stdout"`
-	Stderr    string        `json:"stderr"`
-	Error     string        `json:"error,omitempty"`
-	Transport bool          `json:"transport,omitempty"`
+	Argv        []string      `json:"argv"`
+	Timestamp   time.Time     `json:"timestamp"`
+	Duration    time.Duration `json:"duration_ns"`
+	Exit        int           `json:"exit"`
+	Stdout      string        `json:"stdout"`
+	Stderr      string        `json:"stderr"`
+	Error       string        `json:"error,omitempty"`
+	StderrLines int           `json:"stderr_lines,omitempty"`
+	Transport   bool          `json:"transport,omitempty"`
 }
 
 // ErrRecord is fatal even when the command being recorded is optional.
@@ -177,13 +178,17 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 	if res.Stderr, err = r.root.ReadFile(e.Stderr); err != nil {
 		return Result{}, err
 	}
+	return res, e.failure()
+}
+
+func (e entry) failure() error {
 	if e.Transport {
-		return res, fmt.Errorf("%w: %s", ErrTransport, strings.TrimPrefix(e.Error, ErrTransport.Error()+": "))
+		return fmt.Errorf("%w: %s", ErrTransport, strings.TrimPrefix(e.Error, ErrTransport.Error()+": "))
 	}
 	if e.Error != "" {
-		return res, errors.New(e.Error)
+		return errors.New(e.Error)
 	}
-	return res, nil
+	return nil
 }
 
 func (r *Record) stream(ctx context.Context, a []string, dst io.Writer) (Result, error) {
@@ -202,7 +207,9 @@ func (r *Record) stream(ctx context.Context, a []string, dst io.Writer) (Result,
 	err = errors.Join(err, f.Close())
 	if err != nil {
 		e.Error = err.Error()
+		e.Transport = errors.Is(err, ErrTransport)
 	}
+	e.StderrLines = res.StderrLines
 	e.Duration, e.Exit = res.Duration, res.Exit
 	if saveErr := r.saveLocked(e, res, true); saveErr != nil {
 		return res, fmt.Errorf("%w: %w", ErrRecord, saveErr)
@@ -215,15 +222,15 @@ func (r *Replay) stream(ctx context.Context, a []string, dst io.Writer) (Result,
 	if !ok {
 		return Result{}, ErrNotRecorded
 	}
-	if e.Error != "" {
-		return Result{}, errors.New(e.Error)
+	if err := e.failure(); err != nil {
+		return Result{Exit: e.Exit, Duration: e.Duration}, err
 	}
 	f, err := r.root.Open(e.Stdout)
 	if err != nil {
 		return Result{}, err
 	}
 	defer f.Close()
-	res := Result{Duration: e.Duration, Exit: e.Exit}
+	res := Result{Duration: e.Duration, Exit: e.Exit, StderrLines: e.StderrLines}
 	if res.Stderr, err = r.root.ReadFile(e.Stderr); err != nil {
 		return res, err
 	}

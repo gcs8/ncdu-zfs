@@ -496,6 +496,10 @@ func TestFiles(t *testing.T) {
 	p.Argv, _ = runner.Find("Linux", p.Mount)
 	m.setPanel("Files")
 	m.files.plan = p
+	m.cacheFiles(&scan.Tree{Plan: p, Incomplete: true, Root: &scan.Node{Dir: true}})
+	if m.scans[p.GUID] != nil {
+		t.Fatal("cached incomplete scan")
+	}
 	if m.key("enter") != nil || !m.files.armed {
 		t.Fatal("large scan not gated")
 	}

@@ -45,6 +45,7 @@ Allowed:
   explicit key press; results are cached.
 - `uname -s` and the two fixed `find` templates below, only for explicit
   streaming scans. No arbitrary predicates, commands, flags or sudo.
+  The exact `-path` predicate prunes only the mount root's `.zfs`.
 - `sysctl -q kstat.zfs.misc.arcstats` (FreeBSD) and plain file reads of
   `/proc/spl/kstat/zfs/*` (Linux).
 
@@ -256,12 +257,16 @@ Resolve a mounted filesystem with `zfs list -Hp`; verify the absolute path
 maps back to the dataset GUID before and after the walk. `uname -s` selects
 GNU find `-printf` on Linux (including QuantaStor) or FreeBSD find with
 batched `-exec /bin/sh -c` (fixed script: count, `stat -f` numeric rows,
-then `printf` NUL-terminated paths from positional arguments). Both use
-`-xdev`, prune `.zfs`, never follow symlinks and reject foreign devices.
+then `printf` NUL-terminated paths from positional arguments). Publish only
+successful batches. Retry individual paths on a failed batch. Both use
+`-xdev`, never follow symlinks and reject foreign devices.
 No helper install. Defer snapshot walks to avoid implicit snapshot mounts.
 
-Stream records under `--timeout` and a two-million-entry cap. Never cache
-partial/error results. Count hard-linked file bytes once, at first sight.
+Stream under `--scan-timeout` (30m) and a two-million-entry cap. Cancel
+the find process group, including stat children. A parsed tree with exit 1
+or diagnostics is incomplete: display the count and first 4 KiB, never
+cache it. Invalid framing, missing root, transport failures, exit >1,
+timeout and cap violations are fatal. Charge hard links once, at first sight.
 Show apparent (`st_size`), allocated (`st_blocks*512`), items and approximate
 ratio (sparse files and TXG lag matter). Keep file/inode counts and a
 power-of-two file histogram with recordsize and special_small_blocks for
@@ -293,7 +298,9 @@ Views:
 8. **Files** (Enter on `[own data]`, or `f`): show the command, confirm
    once, twice if REFER exceeds 50 GiB or is unknown. Esc cancels. Browse
    by allocated or apparent size. Cache completed trees by dataset GUID
-   and scan time in this host session, bounded by the same entry budget. `R` requests a new walk.
+   and scan time in this host session, bounded by the same entry budget.
+   Before a new walk, drop cached trees above an estimated 64 MiB total
+   (130 bytes per entry). `R` requests a new walk.
 
 Every computed figure can show its source command and formula (`?` on the
 row / "how" panel). Unknown values render as `?`, never `0`.
@@ -306,7 +313,7 @@ ncdu-zfs report [--json] [pool|dataset]  non-interactive summary
 ncdu-zfs files [--json] DATASET          largest top-level entries
 ncdu-zfs snapshots [--json] DATASET      reclaim curve report
 ncdu-zfs metadata [--json] [--run | --from FILE] [--sudo] POOL
-flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR  --zdb-timeout DUR
+flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR  --scan-timeout DUR  --zdb-timeout DUR
 ```
 
 ## Layout

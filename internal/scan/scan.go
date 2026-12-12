@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
@@ -20,6 +21,7 @@ const Limit = 2_000_000
 var ErrLimit = errors.New("scan exceeds 2,000,000 entries; no partial totals")
 
 type Plan struct {
+	Progress                        *atomic.Int64
 	Dataset, GUID, Mount, OS        string
 	Referenced, RecordSize, Special *int64
 	Argv                            []string
@@ -76,14 +78,14 @@ func Prepare(ctx context.Context, r runner.Runner, dataset string) (Plan, error)
 
 func (p Plan) Heavy() bool { return p.Referenced == nil || *p.Referenced > 50<<30 }
 
-func (p Plan) verify(ctx context.Context, r runner.Runner) error {
+func (p Plan) verify(ctx context.Context, r runner.Runner, before bool) error {
 	// Resolve by absolute path, not name: an unmounted filesystem can expose
 	// a directory on its parent. Check both sides of the non-atomic walk.
 	now, err := lookup(ctx, r, p.Mount)
 	if err != nil {
 		return err
 	}
-	if now.GUID != p.GUID || now.Mount != p.Mount || now.Dataset != p.Dataset || now.Heavy() && !p.Heavy() {
+	if now.GUID != p.GUID || now.Mount != p.Mount || now.Dataset != p.Dataset || before && now.Heavy() && !p.Heavy() {
 		return errors.New("filesystem or size changed; reopen the scan plan")
 	}
 	return nil
@@ -94,12 +96,12 @@ func (p Plan) Run(ctx context.Context, r runner.Runner) (*Tree, error) {
 	if err != nil || !slices.Equal(want, p.Argv) {
 		return nil, errors.New("file scan plan changed")
 	}
-	if err := p.verify(ctx, r); err != nil {
+	if err := p.verify(ctx, r, true); err != nil {
 		return nil, err
 	}
 	var tree *Tree
 	start := time.Now()
-	err = runner.Walk(ctx, r, want, func(rd io.Reader) error {
+	res, err := runner.Walk(ctx, r, want, func(rd io.Reader) error {
 		var err error
 		tree, err = p.parse(ctx, rd, Limit)
 		return err
@@ -107,9 +109,12 @@ func (p Plan) Run(ctx context.Context, r runner.Runner) (*Tree, error) {
 	if err != nil {
 		return nil, fmt.Errorf("scan %q: %w", p.Dataset, err)
 	}
-	if err = p.verify(ctx, r); err != nil {
+	if err = p.verify(ctx, r, false); err != nil {
 		return nil, err
 	}
+	tree.Incomplete = res.Exit == 1 || len(res.Stderr) > 0
+	tree.ErrorCount = res.StderrLines
+	tree.StderrSample = string(res.Stderr)
 	tree.Completed = time.Now()
 	tree.Duration = tree.Completed.Sub(start)
 	return tree, ctx.Err()

@@ -193,7 +193,9 @@ func (m *browser) finish(r result) {
 	m.stop()
 	if r.files != nil {
 		m.files = *r.files
-		if r.err != nil {
+		if errors.Is(r.err, runner.ErrFindStdin) {
+			m.notice = runner.ErrFindStdin.Error()
+		} else if r.err != nil {
 			m.notice = r.err.Error()
 		} else if m.files.tree != nil {
 			m.cacheFiles(m.files.tree)

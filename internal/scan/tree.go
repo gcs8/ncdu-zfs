@@ -20,6 +20,9 @@ type Tree struct {
 	Plan
 	Root          *Node
 	Files, Inodes int
+	Incomplete    bool
+	ErrorCount    int
+	StderrSample  string
 	Histogram     map[int64]int // upper inclusive apparent size, unique regular files
 	Completed     time.Time
 	Duration      time.Duration
@@ -125,7 +128,7 @@ func (b *builder) entry(meta, name string) error {
 				return err
 			}
 		}
-		if len(b.stack) == 0 || path.Clean(name) != name || path.Base(name) == ".zfs" {
+		if len(b.stack) == 0 || path.Clean(name) != name || parent == b.Mount && path.Base(name) == ".zfs" {
 			return errors.New("unexpected walk path or order")
 		}
 	}
@@ -240,6 +243,9 @@ func (p Plan) parse(ctx context.Context, src io.Reader, limit int) (*Tree, error
 			return nil, err
 		}
 		limit--
+		if p.Progress != nil {
+			p.Progress.Add(1)
+		}
 	}
 	if len(batch) > 0 || b.Root == nil {
 		return nil, io.ErrUnexpectedEOF

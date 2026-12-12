@@ -101,13 +101,17 @@ UTF-8. `--record` stores raw paths, so keep recordings private and outside
 the scanned tree.
 
 The walk reads metadata, not file contents. It requires a mounted filesystem
-with an absolute mountpoint other than `/`, never uses sudo, skips `.zfs`
+with an absolute mountpoint other than `/`, never uses sudo, skips root `.zfs`
 and child datasets, and does not follow symlinks. Hard-linked bytes count
 at the first name visited. Apparent/allocated is approximate: holes,
 compression, directory blocks and delayed accounting all affect it. It is
-not a reclaim estimate. The walk is live, not atomic. A changed mount,
-inaccessible directory, timeout (`--timeout`, default 30s) or more than two
-million entries aborts the scan rather than showing partial totals.
+not a reclaim estimate. The walk is live, not atomic. Unreadable paths or
+vanished files can leave **INCOMPLETE** totals. You can browse them, but the
+browser never caches them. Check `incomplete` in JSON even on success:
+`error_count` counts diagnostic lines, `stderr_sample` holds up to 4 KiB.
+A changed mount, malformed listing, timeout (`--scan-timeout`, default 30m)
+or more than two million entries aborts the scan. `--timeout` still applies
+to ordinary queries, including mount checks.
 
 ## Pool metadata (opt-in)
 

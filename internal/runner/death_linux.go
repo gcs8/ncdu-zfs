@@ -7,10 +7,13 @@ import (
 )
 
 // Pdeathsig follows the creating thread, not the Go process. Keep that
-// thread alive until Run has reaped ssh.
-func runSSH(cmd *exec.Cmd) error {
+// thread alive until Run has reaped ssh or find.
+func runChild(cmd *exec.Cmd) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Pdeathsig = syscall.SIGTERM
 	return cmd.Run()
 }
