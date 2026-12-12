@@ -16,7 +16,11 @@ writes `~/.config/ncdu-zfs/config` only on explicit Save. This is the only
 persistent application state besides local caches and explicitly requested
 recordings (`--record`). No configuration is written on an SSH peer. `i`
 opens an [info overlay](docs/ONDISK.md#block-inspector), never a traversal.
-Advanced mode and live meters do not grant zdb consent.
+Advanced mode and live meters do not grant zdb consent. The explicit-cache
+safety contract below depends on [PR #23](https://github.com/gcs8/ncdu-zfs/pull/23).
+Future MOS ZAP, history, intent-log and detailed object modes must refuse
+raw `--record` before launch. Their stdout can contain checksum salts, ioctl
+payloads, xattr values and symlink targets.
 
 ## Targets
 
@@ -273,7 +277,7 @@ start with a clean environment containing the remote PATH and `LC_ALL=C`.
   cache home. Allow symlinked home ancestors but require
   private app and GUID directories (0700) and regular files (0600) within
   an `os.Root`. Ignore corrupt headers. Age starts at capture end.
-- `zdb -d DATASET` header object counts have a separate parser. This report
+- `zdb -U PATH -d DATASET` header object counts have a separate parser. This report
   does not run per-dataset or dedup commands.
 
 ### File scan (opt-in, local or SSH)
