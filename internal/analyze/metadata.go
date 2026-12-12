@@ -22,14 +22,12 @@ type Range struct {
 }
 
 type Sizing struct {
-	Likely    *int64 `json:"likely"`
-	Reason    string `json:"likely_unavailable,omitempty"`
-	Threshold int64  `json:"threshold"`
-	Small     Range  `json:"small"`
-	Used      Range  `json:"used"`
-	Usable    Range  `json:"usable"`
-	Mirror2   Range  `json:"raw_mirror_2"`
-	Mirror3   Range  `json:"raw_mirror_3"`
+	Threshold int64 `json:"threshold"`
+	Small     Range `json:"small"`
+	Used      Range `json:"used"`
+	Usable    Range `json:"usable"`
+	Mirror2   Range `json:"raw_mirror_2"`
+	Mirror3   Range `json:"raw_mirror_3"`
 }
 
 type SpecialUsage struct {
@@ -39,28 +37,26 @@ type SpecialUsage struct {
 }
 
 type Metadata struct {
-	SpecialSource     string            `json:"special_source,omitempty"`
-	Notes             []string          `json:"notes,omitempty"`
-	RedundantMetadata string            `json:"redundant_metadata"`
-	AssumedPolicy     bool              `json:"redundant_metadata_assumed"`
-	Allocated         int64             `json:"allocated"`
-	Bytes             int64             `json:"metadata"`
-	Percent           *float64          `json:"metadata_pct"`
-	ZDB               *int64            `json:"zdb_metadata"`
-	Computed          int64             `json:"computed_metadata"`
-	Other             *int64            `json:"other_asize"`
-	Eligible          Range             `json:"special_metadata_asize"`
-	Footprint         Range             `json:"special_metadata_mirror"`
-	Warnings          []string          `json:"warnings,omitempty"`
-	BySize            []Offender        `json:"types_by_asize"`
-	ByCount           []Offender        `json:"types_by_blocks"`
-	LevelsBySize      []Offender        `json:"levels_by_asize"`
-	LevelsByCount     []Offender        `json:"levels_by_blocks"`
-	Special           *SpecialUsage     `json:"special"`
-	Ashift            int               `json:"ashift"`
-	Assumed           bool              `json:"ashift_assumed"`
-	Sizing            []Sizing          `json:"sizing"`
-	How               map[string]string `json:"how"`
+	SpecialSource string            `json:"special_source,omitempty"`
+	Notes         []string          `json:"notes,omitempty"`
+	Allocated     int64             `json:"allocated"`
+	Bytes         int64             `json:"metadata"`
+	Percent       *float64          `json:"metadata_pct"`
+	ZDB           *int64            `json:"zdb_metadata"`
+	Computed      int64             `json:"computed_metadata"`
+	Other         *int64            `json:"other_asize"`
+	Eligible      Range             `json:"special_metadata_asize"`
+	Footprint     Range             `json:"special_metadata_mirror"`
+	Warnings      []string          `json:"warnings,omitempty"`
+	BySize        []Offender        `json:"types_by_asize"`
+	ByCount       []Offender        `json:"types_by_blocks"`
+	LevelsBySize  []Offender        `json:"levels_by_asize"`
+	LevelsByCount []Offender        `json:"levels_by_blocks"`
+	Special       *SpecialUsage     `json:"special"`
+	Ashift        int               `json:"ashift"`
+	Assumed       bool              `json:"ashift_assumed"`
+	Sizing        []Sizing          `json:"sizing"`
+	How           map[string]string `json:"how"`
 }
 
 func top(rows []Offender, key func(Offender) int64) []Offender {
@@ -170,15 +166,7 @@ func AnalyzeMetadata(z *zfs.ZDB, capture zfs.Capture, command string) (*Metadata
 	if m.Ashift < 9 || m.Ashift > 16 {
 		return nil, fmt.Errorf("invalid ashift %d", ashift)
 	}
-	policy := capture.RedundantMetadata
-	switch policy {
-	case "all", "most", "some", "none":
-	default:
-		policy = "all"
-		m.AssumedPolicy = true
-	}
-	m.RedundantMetadata = policy
-	plan := mirrorPlan{sector: 1 << m.Ashift, policy: policy, raidzOnly: z.RAIDZOnly}
+	plan := mirrorPlan{sector: 1 << m.Ashift}
 	if err := m.classify(z, &plan); err != nil {
 		return nil, err
 	}
@@ -216,28 +204,18 @@ func AnalyzeMetadata(z *zfs.ZDB, capture zfs.Capture, command string) (*Metadata
 		"metadata":  command + ": Metadata Total or computed = Total ASIZE minus other, deferred free and L0 of plain file, zvol, other uint8[], other uint64[], other ZAP; % of Total ASIZE",
 		"offenders": command + ": top metadata types and levels by ASIZE and Blocks; unsplit types are L0",
 		"eligible":  command + ": computed minus ZIL and dedicated Dedup-class DDT; upper also includes deferred free and other (BRT, livelists)",
-		"mirror":    command + ": estimate metadata copies by type and root policy, no RAIDZ parity; one copy per type/level: [ceil(PSIZE/S), floor((PSIZE + phys*(S-512))/S)] sectors, S=2^ashift, phys=min(Count,PSIZE/512)",
-		"small":     command + ": PSIZE buckets [B,2B); only exact T qualifies at B=T. Low subtracts excluded blocks and one metadata copy; cap high at sector-rounded plain-file L0 PSIZE (one copy), never zvol L0",
+		"mirror":    command + ": 3 MOS copies, 1-3 dataset copies, no RAIDZ parity; one copy per type/level: [ceil(PSIZE/S), floor((PSIZE + phys*(S-512))/S)] sectors, S=2^ashift, phys=min(Count,PSIZE/512)",
+		"small":     command + ": PSIZE buckets [B,2B); only exact T qualifies at B=T. Low subtracts threshold-capped exclusions (including deferred frees) and one metadata copy; cap high at sector-rounded plain-file L0 PSIZE (one copy), never zvol L0",
 		"sizing":    command + ": used = mirror metadata + small file data; usable = ceil(used / 0.75) for recommended metadata-only headroom or default small-block spill reserve; raw = usable * mirror width",
-	}
-	m.How["likely"] = command + ": max(roundup(PSIZE,S),phys*S) per metadata row x 3 for MOS/other, x 2 for datasets (reduced by root policy); no deferred frees. Estimate bucket padding and exact fits, subtract one metadata copy for rows averaging <= T, clamp to bounds"
-	if z.RAIDZOnly {
-		m.How["likely"] += "; RAIDZ-only -s footer: cap estimated physical count at ASIZE/(2*S*copies), assuming matching source sectors"
 	}
 	if m.SpecialSource == "zdb" {
 		m.How["special"] = command + ": zdb, may lag live allocation (log spacemap)"
 	}
-	var priorLow, priorLikely int64
+	var priorLow int64
 	for _, t := range []int64{0, 4096, 8192, 16384, 32768, 65536, 131072} {
 		s, err := plan.size(z.Histogram, t, priorLow)
 		if err != nil {
 			return nil, err
-		}
-		// Mean-size overlap can shift a row into the next bucket,
-		// but a higher threshold cannot evict already eligible blocks.
-		if s.Likely != nil {
-			*s.Likely = max(*s.Likely, priorLikely)
-			priorLikely = *s.Likely
 		}
 		m.Sizing = append(m.Sizing, s)
 		priorLow = s.Small.Low

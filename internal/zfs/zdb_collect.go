@@ -84,14 +84,6 @@ func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string)
 	if err != nil || ashift != 0 && (ashift < 9 || ashift > 16) {
 		return nil, fmt.Errorf("invalid ashift %q", value)
 	}
-	// Older ZFS releases may not expose this dataset property.
-	var policy string
-	prop, err := c.run(ctx, []string{"zfs", "get", "-H", "-o", "value", "redundant_metadata", pool})
-	if err == nil {
-		policy = trimLine(string(prop.Stdout))
-	} else if fatal(err) || ctx.Err() != nil {
-		return nil, err
-	}
 	// Snapshot the kernel's class counters before the expensive walk.
 	listing, err := c.run(ctx, []string{"zpool", "list", "-vp", pool})
 	if err != nil {
@@ -111,6 +103,5 @@ func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string)
 		return nil, err
 	}
 	return &Capture{Argv: p.Argv, Host: host, Start: start, End: time.Now().UTC(),
-		Classes: classes, RedundantMetadata: policy,
-		Duration: result.Duration, Exit: result.Exit, Ashift: ashift, Stdout: result.Stdout}, nil
+		Duration: result.Duration, Exit: result.Exit, Ashift: ashift, Classes: classes, Stdout: result.Stdout}, nil
 }

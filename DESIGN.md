@@ -199,6 +199,8 @@ instead of trying `-e` or probing with zdb.
 - `--run` reads `zpool list -vp POOL` before the walk. Sum ALLOC and SIZE
   across top-level vdevs per class, not mirror children. Keep this snapshot
   with the capture. An absent special class in that listing means none.
+  During `zpool remove`, the reported used percentage still includes the
+  draining vdev's full size because `-vp` does not identify evacuating vdevs.
   Only offline files and older caches fall back to the `zdb -L` class line.
   With `log_spacemap` active, per-metaslab space maps flush lazily and `-L`
   can miss recent changes. On the 16K lab run, zdb reported 156,471,296
@@ -209,8 +211,9 @@ instead of trying `-e` or probing with zdb.
   (0) or offline input. Per metadata type/level, one copy requires at least
   PSIZE rounded up to S and at most `PSIZE + phys*(S-512)` rounded down to S,
   where `phys = min(Count, PSIZE/512)` limits the effect of embedded leaves.
-  Allow up to three metadata copies, not the source RAIDZ cost. The resulting
-  range is M.
+  Count three copies for MOS types. For dataset metadata use one to three:
+  the root policy cannot establish how child datasets or old blocks were
+  written. This gives mirror range M without source RAIDZ parity.
 - For `special_small_blocks` thresholds 4K through 128K, physical histogram
   bucket B covers `[B, 2B)` in 512-byte steps. For B below threshold, bound
   mirror bytes by `max(P, C*roundup(B,S))` and
@@ -218,33 +221,23 @@ instead of trying `-e` or probing with zdb.
   At B equal to threshold, count only exact fits. The other blocks each
   consume 512 to B-512 bytes of excess above `C*B`.
 - Only plain-file L0 data qualifies. The mixed histogram cannot identify
-  individual zvol blocks. Subtract possible excluded bytes and one copy
-  of metadata from the low estimate (floor zero); cap the high estimate at
-  the sector-rounded upper bound for file L0. Keep the strongest lower
-  bound across increasing thresholds. Assume one data copy. Warn
+  individual zvol blocks. For the lower bound subtract one metadata copy
+  and possible exclusions (including deferred frees), capped for exclusions
+  at `min(excluded bytes, excluded count * roundup(T,S))`. Floor at zero.
+  Cap the high estimate at the sector-rounded upper bound for file L0.
+  Keep the strongest lower bound across increasing thresholds. These data
+  ranges assume one data copy and can understate `copies>1`. Warn
   on zvol L0, ganging, deduplication and cloning. Add M to the small-file
   range. Divide by 0.75 and round up for usable capacity, then multiply by
   two or three for raw disk. The 25% reserve stops small data spilling into
   metadata headroom; for metadata alone 75% fill is advice, not a limit.
-- Likely estimates used bytes, not capacity to buy. Per row take
-  `max(roundup(PSIZE,S), phys*S)` times three for MOS and `other` or two for
-  dataset metadata. Ignore deferred frees. Read root `redundant_metadata`
-  on live runs (assume `all` otherwise). Reduce copies for L1 data indirects
-  under `most`, noncritical metadata under `some`, and dataset metadata under
-  `none`. Child policies and historical settings can differ. If the `-s`
-  footer shows only RAIDZ vdevs, cap the estimated physical count by
-  `ASIZE/(2*S*copies)` for this point only: each physical copy needs at least
-  one data sector and one parity sector, assuming matching source ashift.
-- For positive thresholds, withhold Likely unless excluded blocks are absent
-  or their upper allocation is below 5% of guaranteed qualifying histogram
-  PSIZE. Estimate partial-bucket excess at half the threshold, estimate
-  partial-sector padding, and subtract one copy of metadata rows whose mean
-  PSIZE fits. Clamp estimates to the ranges and keep them nondecreasing.
+- We dropped a point estimate after testing showed that aggregate block
+  statistics cannot reliably recover source geometry or historical copy counts.
 - Cache successful raw stdout as `zdb-blocks-<utc>-<nonce>.txt` under
   `$XDG_CACHE_HOME/ncdu-zfs/<pool-guid>/` (fallback `~/.cache`). Publish
   the JSON header last by rename (argv, SSH host if any, UTC start/end,
-  duration, exit, ashift, class counters and root metadata policy). Require
-  an absolute cache home. Allow symlinked home ancestors but require
+  duration, exit, ashift and class counters). Require an absolute cache home.
+  Allow symlinked home ancestors but require
   private app and GUID directories (0700) and regular files (0600) within
   an `os.Root`. Ignore corrupt headers. Age starts at capture end.
 - `zdb -d DATASET` header object counts have a separate parser. This report

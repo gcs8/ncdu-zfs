@@ -132,7 +132,7 @@ func TestSpecialSizing(t *testing.T) {
 	p.excludedMax = 16384
 	p.excludedCount = 4
 	s, err = p.size(hist, 4096, 0)
-	if err != nil || s.Used != p.metadata || s.Likely != nil || s.Reason == "" {
+	if err != nil || s.Used != p.metadata {
 		t.Fatal("no plain files", s, err)
 	}
 }
@@ -148,27 +148,37 @@ func TestMetadataRouting(t *testing.T) {
 	// Only dnode, ZIL and DDT count in Metadata Total. On special:
 	// dnode, plus possibly "other" and deferred frees, not ZIL or DDT.
 	if err != nil || m.Computed != 3*16384 || m.Eligible != (Range{16384, 3 * 16384}) ||
-		m.Footprint != (Range{2 * 4096, 9 * 4096}) || len(m.Warnings) != 4 || len(m.Notes) != 1 ||
-		m.Sizing[0].Likely == nil || *m.Sizing[0].Likely != 5*4096 {
+		m.Footprint != (Range{4096, 9 * 4096}) || len(m.Warnings) != 4 || len(m.Notes) != 1 {
 		t.Fatal(m, err)
 	}
 }
 
-func TestLikelyAllocation(t *testing.T) {
-	// Four directory BPs, but only two can have a data + parity sector
-	// per copy. Embedded leaves must not double the point estimate.
-	dir := zfs.TypeRow{Type: "ZFS directory", BlockStats: zfs.BlockStats{Count: 4, PSize: 4096, ASize: 32768}}
-	p := mirrorPlan{sector: 4096, raidzOnly: true, policy: "all"}
-	if err := p.account(dir, specialMetadata); err != nil || p.likely != 16384 {
-		t.Fatal(p, err)
+func TestMetadataBounds(t *testing.T) {
+	p := mirrorPlan{sector: 4096}
+	for _, name := range []string{"snapshot refcount tags", "deduplicated block", "dedup ditto"} {
+		row := zfs.TypeRow{Type: name, BlockStats: zfs.BlockStats{Count: 1, PSize: 4096}}
+		if err := p.account(row, specialMetadata); err != nil {
+			t.Fatal(err)
+		}
 	}
-	// At exactly 5% excluded, keep the interval but withhold Likely.
-	p = mirrorPlan{sector: 4096, excludedMax: 4096, excludedCount: 1, fileMax: 30 * 4096}
-	for _, n := range []int64{20, 21} {
-		h := []zfs.Bucket{{Size: 4096, Physical: zfs.Distribution{Count: n, Size: n * 4096}}}
-		s, err := p.size(h, 4096, 0)
-		if err != nil || (s.Likely != nil) != (n == 21) {
-			t.Fatal(s, err)
+	if p.metadata.Low != 9*4096 {
+		t.Errorf("MOS minimum: %d", p.metadata.Low)
+	}
+	// One pending 16K block can account for at most one 4K entry.
+	// At 16K exclude it entirely, without subtracting it twice.
+	p = mirrorPlan{sector: 4096, fileMax: 8192}
+	row := zfs.TypeRow{Type: "deferred free", BlockStats: zfs.BlockStats{Count: 1, PSize: 16384}}
+	if err := p.account(row, possibleMetadata); err != nil {
+		t.Fatal(err)
+	}
+	hist := []zfs.Bucket{
+		{Size: 4096, Physical: zfs.Distribution{Count: 2, Size: 8192}},
+		{Size: 16384, Physical: zfs.Distribution{Count: 1, Size: 16384}},
+	}
+	for threshold, want := range map[int64]int64{4096: 4096, 16384: 8192} {
+		got, err := p.size(hist, threshold, 0)
+		if err != nil || got.Used.Low != want {
+			t.Errorf("threshold %d: low %d, want %d: %v", threshold, got.Used.Low, want, err)
 		}
 	}
 }

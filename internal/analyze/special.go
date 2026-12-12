@@ -19,10 +19,6 @@ const (
 )
 
 type mirrorPlan struct {
-	policy               string
-	raidzOnly            bool
-	likely               int64
-	overlap              []metadataRow
 	sector               int64
 	metadata             Range // Includes metadata ditto copies, but no RAIDZ overhead.
 	oneCopy              int64 // Maximum metadata overlap with the physical histogram.
@@ -37,38 +33,20 @@ var errCapacity = errors.New("special vdev estimate exceeds sizing range")
 
 func roundup(n, sector int64) int64 { return (n + sector - 1) / sector * sector }
 
-type metadataRow struct{ avg, bytes int64 }
-
-// Approximate dmu_write_policy with the root's redundant_metadata and
-// copies=1. The type table does not identify individual object sets.
-func metadataCopies(r zfs.TypeRow, policy string) int64 {
+// MOS blocks always have three copies. Dataset blocks may have only
+// one: neither the root policy nor today's settings describe old blocks.
+func minCopies(name string) int64 {
 	for _, prefix := range []string{
 		"object directory", "object array", "packed nvlist", "bpobj", "SPA ", "DSL ",
 		"Pool properties", "persistent error log", "scan ", "DDT", "FDT",
+		"snapshot refcount tags", "deduplicated block", "dedup ditto",
 	} {
-		if strings.HasPrefix(r.Type, prefix) {
+		if strings.HasPrefix(name, prefix) {
 			return 3
 		}
 	}
-	if r.Type == "other" {
-		return 3
-	}
-	switch policy {
-	case "most":
-		if nonMetadata(r.Type) && r.Level == "L1" {
-			return 1
-		}
-	case "some":
-		if nonMetadata(r.Type) || r.Type == "DMU dnode" || r.Type == "ZFS directory" || r.Type == "System attributes" {
-			return 1
-		}
-	case "none":
-		return 1
-	}
-	return 2
+	return 1
 }
-
-func (r Range) clamp(n int64) int64 { return min(r.High, max(r.Low, n)) }
 
 // Type totals have no individual sizes. At least the aggregate PSIZE
 // needs space. Don't charge every counted object a sector on the low
@@ -94,34 +72,27 @@ func (p *mirrorPlan) account(r zfs.TypeRow, kind destination) error {
 			return errCapacity
 		}
 		p.fileMax += high
+	case specialMetadata, possibleMetadata:
+		if high > (maxUsed-p.metadata.High)/3 {
+			return errCapacity
+		}
+		if kind == specialMetadata {
+			p.metadata.Low += minCopies(r.Type) * low
+		}
+		p.metadata.High += 3 * high
+		// Pending frees may be from any class. Exclude them once at
+		// the threshold cap, not again as live metadata overlap.
+		if r.Type != "deferred free" {
+			p.oneCopy += high
+			return nil
+		}
+		fallthrough
 	case notSpecial:
 		if high > maxUsed-p.excludedMax {
 			return errCapacity
 		}
 		p.excludedMax += high
 		p.excludedCount += phys
-	case specialMetadata, possibleMetadata:
-		if high > (maxUsed-p.metadata.High)/3 {
-			return errCapacity
-		}
-		copies := metadataCopies(r, p.policy)
-		if kind == specialMetadata {
-			p.metadata.Low += min(2, copies) * low
-		}
-		if r.Type != "deferred free" {
-			// Count may include embedded leaves even when PSIZE/512 is
-			// large. On an all-RAIDZ source each physical copy needs
-			// at least a data and a parity sector. Use that constraint
-			// only for Likely: the actual source ashift can differ.
-			if p.raidzOnly {
-				phys = max(1, min(phys, r.ASize/(2*s*copies)))
-			}
-			one := max(low, phys*s)
-			p.likely += copies * one
-			p.overlap = append(p.overlap, metadataRow{(r.PSize + phys - 1) / phys, one})
-		}
-		p.oneCopy += high
-		p.metadata.High += 3 * high
 	}
 	return nil
 }
@@ -147,29 +118,8 @@ func bucketBytes(bucket zfs.Bucket, t, s int64) (Range, error) {
 	return Range{max(n, c*floor), min(n+c*(s-512), c*roundup(2*b-512, s))}, nil
 }
 
-// For the boundary bucket estimate the number above T assuming an
-// average excess of T/2. Inside a full bucket estimate half-sector
-// padding for non-exact sizes. Neither assumption affects the bounds.
-func likelyBucket(bucket zfs.Bucket, t, s int64, bounds Range) int64 {
-	b, c, n := bucket.Size, bucket.Physical.Count, bucket.Physical.Size
-	if b > t || bounds.Low == bounds.High {
-		return bounds.Low
-	}
-	extra := n - c*b
-	switch {
-	case b == t:
-		larger := min(c, (extra+b/4)/(b/2))
-		return bounds.clamp((c - larger) * roundup(b, s))
-	case b == s:
-		return bounds.clamp(n + extra)
-	default:
-		return bounds.clamp(n + min(c, extra/512)*(s-512)/2)
-	}
-}
-
 func (p mirrorPlan) size(hist []zfs.Bucket, t, priorLow int64) (Sizing, error) {
 	var small Range
-	var estimated, physical int64
 	for _, b := range hist {
 		r, err := bucketBytes(b, t, p.sector)
 		if err != nil {
@@ -180,13 +130,6 @@ func (p mirrorPlan) size(hist []zfs.Bucket, t, priorLow int64) (Sizing, error) {
 		}
 		small.Low += r.Low
 		small.High += r.High
-		estimated += likelyBucket(b, t, p.sector, r)
-		// Gate on guaranteed eligible histogram PSIZE, before rounding.
-		if b.Size < t {
-			physical += b.Physical.Size
-		} else if b.Size == t {
-			physical += r.Low / roundup(t, p.sector) * t
-		}
 	}
 	// The histogram includes one PSIZE per reference, not the extra
 	// metadata copies. It cannot identify which buckets contain zvols.
@@ -207,18 +150,6 @@ func (p mirrorPlan) size(hist []zfs.Bucket, t, priorLow int64) (Sizing, error) {
 	}
 	used := Range{p.metadata.Low + small.Low, p.metadata.High + small.High}
 	usable := Range{(4*used.Low + 2) / 3, (4*used.High + 2) / 3}
-	result := Sizing{Threshold: t, Small: small, Used: used, Usable: usable,
-		Mirror2: Range{2 * usable.Low, 2 * usable.High}, Mirror3: Range{3 * usable.Low, 3 * usable.High}}
-	// Compare without multiplying a possibly large exclusion by 20.
-	if t > 0 && p.excludedMax > 0 && p.excludedMax >= (physical+19)/20 {
-		result.Reason = "zvol or other excluded blocks may account for at least 5% of eligible histogram bytes"
-		return result, nil
-	}
-	for _, row := range p.overlap {
-		if row.avg <= t {
-			estimated -= row.bytes
-		}
-	}
-	result.Likely = new(p.metadata.clamp(p.likely) + small.clamp(estimated))
-	return result, nil
+	return Sizing{Threshold: t, Small: small, Used: used, Usable: usable,
+		Mirror2: Range{2 * usable.Low, 2 * usable.High}, Mirror3: Range{3 * usable.Low, 3 * usable.High}}, nil
 }
