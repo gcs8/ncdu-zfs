@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -11,6 +13,17 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
+
+// Exact unscoped JSON from main at 9e55c62, including ranking ties and nulls.
+func TestLabReportJSON(t *testing.T) {
+	var b bytes.Buffer
+	if err := run(t.Context(), []string{"--replay", "../../testdata/lab-zfs-2.2.2/report", "report", "--json"}, &b); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%x", sha256.Sum256(b.Bytes())); got != "f1812c10a15c767da6d6e62b6af614b06fa97af9b06d2fd37c3c24ad3d2f6265" {
+		t.Fatalf("report JSON changed (%s): %s", got, b.Bytes())
+	}
+}
 
 func TestReplay(t *testing.T) {
 	const fixtures = "../../testdata/lab-zfs-2.2.2/"
@@ -68,6 +81,7 @@ func TestReplay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(replay.Close)
 		return zfs.Collector{Runner: replay}
 	}
 	inv, err := collector("report").Collect(t.Context())

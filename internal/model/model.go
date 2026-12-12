@@ -25,22 +25,29 @@ type Properties map[string]Property
 
 // Nil means no usable numeric reading. The raw property still distinguishes
 // an explicit dash from a property the command did not report.
-func Number(s string) *int64 {
+func Number(s string) *int64 { return NumberInto(new(int64), s) }
+
+// NumberInto and RatioInto let bulk parsers supply backing storage.
+func NumberInto(dst *int64, s string) *int64 {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || n < 0 {
 		return nil
 	}
-	return &n
+	*dst = n
+	return dst
 }
 
 func (p Properties) Number(key string) *int64 { return Number(p[key].Value) }
 
-func Ratio(s string) *float64 {
+func Ratio(s string) *float64 { return RatioInto(new(float64), s) }
+
+func RatioInto(dst *float64, s string) *float64 {
 	n, err := strconv.ParseFloat(strings.TrimSuffix(s, "x"), 64)
 	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
 		return nil
 	}
-	return &n
+	*dst = n
+	return dst
 }
 
 type Pool struct {
@@ -141,6 +148,30 @@ func (d *Dataset) DisplayName() string {
 	return path.Base(d.Name)
 }
 
+// Index large clone lists once. Avoid building a set for one or two clones.
+type cloneIndex map[*Snapshot]map[string]bool
+
+func (idx cloneIndex) add(s *Snapshot, name string) {
+	if len(s.Clones) < 16 {
+		if !slices.Contains(s.Clones, name) {
+			s.Clones = append(s.Clones, name)
+		}
+		return
+	}
+	set := idx[s]
+	if set == nil {
+		set = make(map[string]bool, len(s.Clones))
+		for _, clone := range s.Clones {
+			set[clone] = true
+		}
+		idx[s] = set
+	}
+	if !set[name] {
+		s.Clones = append(s.Clones, name)
+		set[name] = true
+	}
+}
+
 func (i *Inventory) Link(snaps []*Snapshot, marks []Bookmark) {
 	for _, p := range i.Pools {
 		p.Root = i.Datasets[p.Name]
@@ -159,13 +190,14 @@ func (i *Inventory) Link(snaps []*Snapshot, marks []Bookmark) {
 			d.Bookmarks = append(d.Bookmarks, b)
 		}
 	}
+	clones := cloneIndex{}
 	for _, d := range i.Datasets {
 		if parent := i.Datasets[path.Dir(d.Name)]; parent != nil && parent != d {
 			parent.Children = append(parent.Children, d)
 		}
 		d.Origin = byName[d.Props["origin"].Value]
-		if s := d.Origin; s != nil && !slices.Contains(s.Clones, d.Name) {
-			s.Clones = append(s.Clones, d.Name)
+		if d.Origin != nil {
+			clones.add(d.Origin, d.Name)
 		}
 		slices.SortStableFunc(d.Snapshots, func(a, b *Snapshot) int {
 			if a.CreateTXG == nil && b.CreateTXG == nil {

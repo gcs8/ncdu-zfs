@@ -83,7 +83,7 @@ func (c Collector) Dataset(ctx context.Context, name string) (*model.Dataset, er
 }
 
 func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
-	i := &model.Inventory{Datasets: map[string]*model.Dataset{}}
+	i := &model.Inventory{}
 	version, err := c.run(ctx, []string{"zfs", "version"})
 	if fatal(err) {
 		return nil, err
@@ -98,6 +98,7 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 		return nil, err
 	}
 	if len(i.Pools) == 0 {
+		i.Datasets = make(map[string]*model.Dataset)
 		return i, ctx.Err()
 	}
 	trees, err := collect(ctx, c, "zpool list -vp", func(data []byte) (map[string][]*model.Vdev, error) {
@@ -133,6 +134,7 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 	if err != nil {
 		return nil, err
 	}
+	i.Datasets = make(map[string]*model.Dataset, len(props))
 	for name, p := range props {
 		i.Datasets[name] = &model.Dataset{Name: name, Type: p["type"].Value, Props: p}
 	}

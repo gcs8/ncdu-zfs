@@ -27,11 +27,12 @@ type entry struct {
 var ErrRecord = errors.New("recording failed")
 
 type Record struct {
-	dir     string
-	next    Runner
-	sudo    bool
-	mu      sync.Mutex
-	entries []entry
+	dir      string
+	next     Runner
+	sudo     bool
+	mu       sync.Mutex
+	count    int
+	manifest []byte
 }
 
 func NewRecord(dir string, next Runner, sudo bool) (*Record, error) {
@@ -75,7 +76,7 @@ func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
 func (r *Record) save(e entry, res Result) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	prefix := fmt.Sprintf("%04d", len(r.entries))
+	prefix := fmt.Sprintf("%04d", r.count)
 	e.Stdout, e.Stderr = prefix+".stdout", prefix+".stderr"
 	if err := create(filepath.Join(r.dir, e.Stdout), res.Stdout); err != nil {
 		return err
@@ -83,43 +84,71 @@ func (r *Record) save(e entry, res Result) error {
 	if err := create(filepath.Join(r.dir, e.Stderr), res.Stderr); err != nil {
 		return err
 	}
-	r.entries = append(r.entries, e)
-	data, err := json.MarshalIndent(r.entries, "", "  ")
+	// Encode just the new entry. Keep the prefix without the closing
+	// bracket so every atomic replacement is still a complete JSON array.
+	data, err := json.MarshalIndent(e, "  ", "  ")
 	if err != nil {
 		return err
 	}
+	prefixJSON := r.manifest
+	if r.count == 0 {
+		prefixJSON = append(prefixJSON, '[')
+	} else {
+		prefixJSON = append(prefixJSON, ',')
+	}
+	prefixJSON = append(prefixJSON, "\n  "...)
+	prefixJSON = append(prefixJSON, data...)
 	tmp := filepath.Join(r.dir, "manifest.tmp")
-	if err = create(tmp, append(data, '\n')); err != nil {
+	if err = create(tmp, append(prefixJSON, "\n]\n"...)); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(r.dir, "manifest.json"))
+	if err = os.Rename(tmp, filepath.Join(r.dir, "manifest.json")); err != nil {
+		return err
+	}
+	r.manifest = prefixJSON
+	r.count++
+	return nil
 }
 
 var ErrNotRecorded = errors.New("not recorded")
 
 type Replay struct {
-	dir     string
+	root    *os.Root
 	sudo    bool
 	entries map[string]entry
 }
 
 func NewReplay(dir string, sudo bool) (*Replay, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "manifest.json"))
+	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
 	}
+	r := &Replay{root, sudo, make(map[string]entry)}
+	if err := r.load(); err != nil {
+		r.Close()
+		return nil, err
+	}
+	return r, nil
+}
+
+func (r *Replay) Close() { _ = r.root.Close() }
+
+func (r *Replay) load() error {
+	data, err := r.root.ReadFile("manifest.json")
+	if err != nil {
+		return err
+	}
 	var entries []entry
 	if err = json.Unmarshal(data, &entries); err != nil {
-		return nil, fmt.Errorf("manifest: %w", err)
+		return fmt.Errorf("manifest: %w", err)
 	}
-	r := &Replay{dir, sudo, make(map[string]entry)}
 	for _, e := range entries {
-		if err = check(e.Argv, sudo); err != nil {
-			return nil, fmt.Errorf("manifest: %w", err)
+		if err = check(e.Argv, r.sudo); err != nil {
+			return fmt.Errorf("manifest: %w", err)
 		}
 		r.entries[strings.Join(e.Argv, "\x00")] = e
 	}
-	return r, nil
+	return nil
 }
 
 func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
@@ -133,16 +162,12 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 	if !ok {
 		return Result{}, fmt.Errorf("%w: %q", ErrNotRecorded, a)
 	}
-	root, err := os.OpenRoot(r.dir)
-	if err != nil {
-		return Result{}, err
-	}
-	defer root.Close()
+	var err error
 	res := Result{Exit: e.Exit, Duration: e.Duration}
-	if res.Stdout, err = root.ReadFile(e.Stdout); err != nil {
+	if res.Stdout, err = r.root.ReadFile(e.Stdout); err != nil {
 		return Result{}, err
 	}
-	if res.Stderr, err = root.ReadFile(e.Stderr); err != nil {
+	if res.Stderr, err = r.root.ReadFile(e.Stderr); err != nil {
 		return Result{}, err
 	}
 	if e.Transport {
