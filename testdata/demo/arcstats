@@ -1,0 +1,9 @@
+1 1 0x01 7 1024 1 2
+name type data
+size 4 2147483648
+c 4 3221225472
+c_max 4 4294967296
+data_size 4 1073741824
+metadata_size 4 536870912
+demand_metadata_hits 4 91
+demand_metadata_misses 4 9

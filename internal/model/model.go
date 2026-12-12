@@ -1,0 +1,158 @@
+// Package model joins independent ZFS listings by their raw names.
+package model
+
+import (
+	"cmp"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type Inventory struct {
+	Version  string
+	Pools    []*Pool
+	Datasets map[string]*Dataset
+	ARC      map[string]int64
+	Warnings []string
+}
+
+type Property struct{ Value, Source string }
+
+type Properties map[string]Property
+
+// Nil means no usable numeric reading. The raw property still distinguishes
+// an explicit dash from a property the command did not report.
+func Number(s string) *int64 {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n < 0 {
+		return nil
+	}
+	return &n
+}
+
+func (p Properties) Number(key string) *int64 { return Number(p[key].Value) }
+
+type Pool struct {
+	Name, GUID, Health                                                     string
+	Size, Allocated, Free, Checkpoint, ExpandSize, Fragmentation, Capacity *int64
+	DedupRatio                                                             *float64
+	Props                                                                  Properties
+	Vdevs                                                                  []*Vdev
+	Root                                                                   *Dataset
+}
+
+type Vdev struct {
+	Name, Class, Health   string
+	Size, Allocated, Free *int64
+	Children              []*Vdev
+}
+
+type Dataset struct {
+	Name, Type string
+	Props      Properties
+	Children   []*Dataset
+	Snapshots  []*Snapshot
+	Bookmarks  []Bookmark
+	Origin     *Snapshot
+}
+
+type Bookmark struct {
+	Name, GUID          string
+	CreateTXG, Creation *int64
+}
+
+type Snapshot struct {
+	Bookmark
+	Used, Referenced, Written, LogicalReferenced, UserRefs *int64
+	CompressRatio                                          *float64
+	Clones                                                 []string
+	DeferDestroy                                           *bool
+}
+
+func (s *Snapshot) ShortName() string { _, name, _ := strings.Cut(s.Name, "@"); return name }
+
+func (s *Snapshot) DisplayName() string {
+	name := s.ShortName()
+	if strings.HasPrefix(name, "tvolsnap-") {
+		_, stamp, _ := strings.Cut(name, "_GMT")
+		if t, err := time.Parse("20060102_150405", stamp); err == nil {
+			return t.Format(time.RFC3339)
+		}
+	}
+	return name
+}
+
+func (d *Dataset) DisplayName() string {
+	keys := []string{"quantastor:sharename"}
+	if d.Type == "volume" {
+		keys[0] = "quantastor:volname"
+	}
+	if !strings.Contains(d.Name, "/") {
+		keys = append(keys, "quantastor:name")
+	}
+	keys = append(keys, "org.truenas:description", "org.freenas:description")
+	for _, k := range keys {
+		if v := strings.TrimSpace(d.Props[k].Value); v != "" && v != "-" {
+			return v
+		}
+	}
+	return path.Base(d.Name)
+}
+
+func (i *Inventory) Link(snaps []*Snapshot, marks []Bookmark) {
+	for _, p := range i.Pools {
+		p.Root = i.Datasets[p.Name]
+	}
+	byName := make(map[string]*Snapshot, len(snaps))
+	for _, s := range snaps {
+		byName[s.Name] = s
+		name, _, _ := strings.Cut(s.Name, "@")
+		if d := i.Datasets[name]; d != nil {
+			d.Snapshots = append(d.Snapshots, s)
+		}
+	}
+	for _, b := range marks {
+		name, _, _ := strings.Cut(b.Name, "#")
+		if d := i.Datasets[name]; d != nil {
+			d.Bookmarks = append(d.Bookmarks, b)
+		}
+	}
+	for _, d := range i.Datasets {
+		if parent := i.Datasets[path.Dir(d.Name)]; parent != nil {
+			parent.Children = append(parent.Children, d)
+		}
+		d.Origin = byName[d.Props["origin"].Value]
+		if s := d.Origin; s != nil && !slices.Contains(s.Clones, d.Name) {
+			s.Clones = append(s.Clones, d.Name)
+		}
+		slices.SortStableFunc(d.Snapshots, func(a, b *Snapshot) int {
+			if a.CreateTXG == nil && b.CreateTXG == nil {
+				return 0
+			}
+			if a.CreateTXG == nil {
+				return 1
+			}
+			if b.CreateTXG == nil {
+				return -1
+			}
+			return cmp.Compare(*a.CreateTXG, *b.CreateTXG)
+		})
+	}
+	for _, d := range i.Datasets {
+		slices.SortFunc(d.Children, func(a, b *Dataset) int { return strings.Compare(a.Name, b.Name) })
+	}
+}
+
+func (i *Inventory) OriginChain(d *Dataset) []*Snapshot {
+	var chain []*Snapshot
+	seen := map[*Dataset]bool{}
+	for d != nil && d.Origin != nil && !seen[d] {
+		seen[d] = true
+		chain = append(chain, d.Origin)
+		name, _, _ := strings.Cut(d.Origin.Name, "@")
+		d = i.Datasets[name]
+	}
+	return chain
+}

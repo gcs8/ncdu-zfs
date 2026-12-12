@@ -1,0 +1,125 @@
+package zfs
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+)
+
+const (
+	poolList     = "zpool list -Hp -o name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"
+	poolGet      = "zpool get -Hp -o name,property,value,source all"
+	datasetGet   = "zfs get -Hp -o name,property,value,source -t filesystem,volume all"
+	snapList     = "zfs list -Hp -t snapshot -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
+	bookmarkList = "zfs list -Hp -t bookmark -o name,guid,createtxg,creation"
+)
+
+type Collector struct{ Runner runner.Runner }
+
+func (c Collector) run(ctx context.Context, a []string) (runner.Result, error) {
+	r, err := c.Runner.Run(ctx, a)
+	if err != nil {
+		return r, fmt.Errorf("%q: %w", a, err)
+	}
+	if r.Exit != 0 {
+		return r, fmt.Errorf("%q: exit %d: %q", a, r.Exit, bytes.TrimSpace(r.Stderr))
+	}
+	return r, nil
+}
+
+func collect[T any](ctx context.Context, c Collector, command string, parse func([]byte) (T, error)) (T, error) {
+	r, err := c.run(ctx, strings.Fields(command))
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	value, err := parse(r.Stdout)
+	if err != nil {
+		return value, fmt.Errorf("parse %s: %w", command, err)
+	}
+	return value, nil
+}
+
+func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
+	i := &model.Inventory{Datasets: map[string]*model.Dataset{}}
+	version, err := c.run(ctx, []string{"zfs", "version"})
+	if errors.Is(err, runner.ErrRecord) {
+		return nil, err
+	}
+	if err == nil {
+		i.Version = ParseVersion(version.Stdout)
+	} else {
+		i.Warnings = append(i.Warnings, err.Error())
+	}
+	i.Pools, err = collect(ctx, c, poolList, ParsePools)
+	if err != nil {
+		return nil, err
+	}
+	trees, err := collect(ctx, c, "zpool list -vp", ParseVdevs)
+	if err != nil {
+		return nil, err
+	}
+	pools, err := collect(ctx, c, poolGet, ParseProperties)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range i.Pools {
+		p.Vdevs, p.Props = trees[p.Name], pools[p.Name]
+	}
+	props, err := collect(ctx, c, datasetGet, ParseProperties)
+	if err != nil {
+		return nil, err
+	}
+	for name, p := range props {
+		i.Datasets[name] = &model.Dataset{Name: name, Type: p["type"].Value, Props: p}
+	}
+	snaps, err := collect(ctx, c, snapList, ParseSnapshots)
+	if err != nil {
+		return nil, err
+	}
+	marks, err := collect(ctx, c, bookmarkList, ParseBookmarks)
+	if errors.Is(err, runner.ErrRecord) {
+		return nil, err
+	}
+	if err != nil {
+		i.Warnings = append(i.Warnings, err.Error())
+		marks = nil
+	}
+	i.Link(snaps, marks)
+	// Probe the inspected machine, not the client OS (SSH and replay).
+	for _, command := range []string{"cat /proc/spl/kstat/zfs/arcstats", "sysctl -q kstat.zfs.misc.arcstats"} {
+		r, err := c.run(ctx, strings.Fields(command))
+		if errors.Is(err, runner.ErrRecord) {
+			return nil, err
+		}
+		if err == nil {
+			i.ARC = ParseARC(r.Stdout)
+			if len(i.ARC) > 0 {
+				break
+			}
+		}
+	}
+	if len(i.ARC) == 0 {
+		i.Warnings = append(i.Warnings, "ARC statistics unavailable")
+	}
+	return i, ctx.Err()
+}
+
+// DryRun takes short snapshot names. Never construct a mutating argv here.
+func (c Collector) DryRun(ctx context.Context, dataset, first, last string) (int64, error) {
+	target := dataset + "@" + first + "%" + last
+	r, err := c.run(ctx, []string{"zfs", "destroy", "-nvp", target})
+	if err != nil {
+		return 0, err
+	}
+	n, err := ParseReclaim(bytes.Join([][]byte{r.Stdout, r.Stderr}, []byte("\n")))
+	if err != nil {
+		return 0, fmt.Errorf("dry run %q: %w", target, err)
+	}
+	return n, nil
+}

@@ -1,0 +1,4 @@
+destroy	tank/vm/disk0@a
+destroy	tank/vm/disk0@b
+destroy	tank/vm/disk0@c
+reclaim	3221225472

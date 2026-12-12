@@ -1,0 +1,2 @@
+destroy	tank/vm/disk0@a
+reclaim	1048576
