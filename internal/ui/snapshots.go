@@ -14,21 +14,21 @@ import (
 
 const snapshotDetailWidth = 104
 
-func snapshotFields(s *model.Snapshot, p analyze.Point, w int) string {
+func (m *browser) snapshotFields(s *model.Snapshot, p analyze.Point, w int) string {
 	created, unique, written, refer := "", "UNIQUE", "WRITTEN", "REFER"
 	holds, clones, reclaim, held := "HOLD", "CL", "RECLAIM", "HELD"
 	if s == nil {
 		created = "CREATED (local)"
 	} else {
-		created, unique = creation(s.Creation, false), report.Size(s.Used)
-		written, refer = report.Size(s.Written), report.Size(s.Referenced)
+		created, unique = creation(s.Creation, false), m.size(s.Used)
+		written, refer = m.size(s.Written), m.size(s.Referenced)
 		holds, clones = number(s.UserRefs, ""), "no"
 		if len(s.Clones) > 0 {
 			clones = "yes"
 		}
-		reclaim, held = "?", report.Size(p.Marginal)
+		reclaim, held = "?", m.size(p.Marginal)
 		if p.N != 0 {
-			reclaim = report.Size(&p.Reclaim)
+			reclaim = m.size(&p.Reclaim)
 		}
 	}
 	var fields string
@@ -69,18 +69,18 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 		if c.Blocker != "" {
 			note = warning.Render("Blocked at " + report.Text(strings.TrimPrefix(c.Blocker, d.Name)))
 		} else if c.Gap != nil && *c.Gap != 0 {
-			note = warning.Render("Snapshot space minus measured reclaim: " + report.Size(c.Gap))
+			note = warning.Render("Snapshot space minus measured reclaim: " + m.size(c.Gap))
 		} else if c.Sampled {
 			note = "Sampled: ? across gaps. Press x for all points."
 		} else {
 			note = "HELD = extra bytes freed after all older snapshots are gone."
 		}
 	}
-	summary := fmt.Sprintf("%d snapshots  ·  %s  ·  %s used  ·  %s", len(d.Snapshots), order, report.Size(d.Props.Number("usedbysnapshots")), mode)
+	summary := fmt.Sprintf("%d snapshots  ·  %s  ·  %s used  ·  %s", len(d.Snapshots), order, m.size(d.Props.Number("usedbysnapshots")), mode)
 	if m.target > 0 && m.curve != nil && m.curve.Target == m.target {
 		if p := m.curve.Minimum; p != nil {
 			label := fmt.Sprintf("Destroy oldest %d", p.N)
-			amounts := fmt.Sprintf(": frees %s (target %s)", report.Size(&p.Reclaim), report.Size(&m.target))
+			amounts := fmt.Sprintf(": frees %s (target %s)", m.size(&p.Reclaim), m.size(&m.target))
 			room := (m.width - lipgloss.Width(label+amounts) - 8) / 2
 			if room >= 2 {
 				label += rangeLabel(d, span{0, p.N - 1}, room)
@@ -88,7 +88,7 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 			summary = label + amounts
 			if m.curve.Blocker == "" {
 				if m.curve.Gap != nil && *m.curve.Gap != 0 {
-					note = "c preview command  ·  gap " + report.Size(m.curve.Gap)
+					note = "c preview command  ·  gap " + m.size(m.curve.Gap)
 				} else {
 					note = "c preview command   u clear target"
 				}
@@ -98,7 +98,7 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 			if n := len(m.curve.Points); n > 0 {
 				total = m.curve.Points[n-1].Reclaim
 			}
-			summary = fmt.Sprintf("Target %s not reached · unblocked prefix frees %s", report.Size(&m.target), report.Size(&total))
+			summary = fmt.Sprintf("Target %s not reached · unblocked prefix frees %s", m.size(&m.target), m.size(&total))
 		}
 	} else if len(m.marks) > 0 {
 		r, ok := contiguous(m.marks)
@@ -107,7 +107,7 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 		}
 		summary = fmt.Sprintf("Marked %d", len(m.marks)) + rangeLabel(d, r, 16)
 		if m.freed != nil {
-			summary += " · frees " + report.Size(m.freed)
+			summary += " · frees " + m.size(m.freed)
 			note = "c preview command   u clear marks"
 		} else {
 			note = "Enter measure this range   Space toggle   u clear marks"
@@ -132,7 +132,7 @@ func (m *browser) snapshotsView() string {
 	}
 	title += "  /  " + report.Text(d.Name)
 	summary, note := m.snapshotSummary(d)
-	fields := snapshotFields(nil, analyze.Point{}, m.width)
+	fields := m.snapshotFields(nil, analyze.Point{}, m.width)
 	free := m.width - lipgloss.Width(fields) - 5
 	nameWidth := min(m.snapNameWidth, free-lipgloss.Width("Δ SPACE"))
 	bar := min(28, free-nameWidth)
@@ -160,7 +160,7 @@ func (m *browser) snapshotsView() string {
 				prefix = accent.Render("▶●")
 			}
 		}
-		rows = append(rows, prefix+name+" "+snapshotFields(s, p, m.width)+graph)
+		rows = append(rows, prefix+name+" "+m.snapshotFields(s, p, m.width)+graph)
 		if selected {
 			stamp := creation(s.Creation, false)
 			if s.Creation != nil {
@@ -168,7 +168,7 @@ func (m *browser) snapshotsView() string {
 			}
 			detail = fmt.Sprintf("%d/%d  %s", i+1, len(d.Snapshots), stamp)
 			if m.width < snapshotDetailWidth {
-				detail += "  Written " + report.Size(s.Written) + "  Refer " + report.Size(s.Referenced)
+				detail += "  Written " + m.size(s.Written) + "  Refer " + m.size(s.Referenced)
 			}
 			detail += "  " + report.Text(s.ShortName())
 			if s.Used != nil && p.Marginal != nil && *p.Marginal > 0 && *p.Marginal/2 >= *s.Used {

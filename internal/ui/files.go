@@ -218,7 +218,7 @@ func (m *browser) filesView() string {
 			note = "Esc back"
 		}
 		rows := append(m.fileCommand(), "", warning.Render("Read-only metadata walk · heavy I/O possible · 2M entry limit"))
-		summary := "Referenced " + report.Size(f.plan.Referenced) + " · one filesystem · skips .zfs"
+		summary := "Referenced " + m.size(f.plan.Referenced) + " · one filesystem · skips .zfs"
 		return m.screen(title, summary, "SCAN COMMAND", rows[:min(len(rows), m.page())], note, "", "R refresh plan")
 	}
 	dir := f.dir
@@ -230,7 +230,7 @@ func (m *browser) filesView() string {
 		}
 		title += "/" + report.Text(path.String()+dir.Name)
 	}
-	summary := fmt.Sprintf("Alloc %s · Apparent %s · ~%s · %d items", report.Size(&dir.Allocated), report.Size(&dir.Apparent), fileRatio(dir), dir.Items)
+	summary := fmt.Sprintf("Alloc %s · Apparent %s · ~%s · %d items", m.size(&dir.Allocated), m.size(&dir.Apparent), fileRatio(dir), dir.Items)
 	alloc, app := "ALLOCATED ↓", "APPARENT"
 	if f.apparent {
 		alloc, app = "ALLOCATED", "APPARENT ↓"
@@ -270,7 +270,7 @@ func (m *browser) filesView() string {
 		if n.Dir {
 			items = fmt.Sprint(n.Items)
 		}
-		sizes := cell(report.Size(&n.Allocated), 11) + cell(report.Size(&n.Apparent), 11)
+		sizes := cell(m.size(&n.Allocated), 11) + cell(m.size(&n.Apparent), 11)
 		rows = append(rows, marker(sel)+bar+" "+sizes+cell(fileRatio(n), 7)+cell(items, 7)+clip(name, names))
 	}
 	note := fmt.Sprintf("Scanned %s · %s · ~ratio includes holes", f.tree.Completed.Format("15:04:05 MST"), f.tree.Duration.Round(time.Millisecond))

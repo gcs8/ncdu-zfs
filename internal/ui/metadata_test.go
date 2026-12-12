@@ -134,6 +134,40 @@ func TestMetadataFromCache(t *testing.T) {
 	if m.key("enter") != nil || m.meta.armed {
 		t.Fatal("cached view armed a run without r")
 	}
+	m.key("q")
+	m.prefs.Advanced = true
+	// A missing or existing cache must never trigger a storage read for B.
+	m.collector.Runner = nil
+	for _, width := range []int{80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		for _, key := range []string{"M", "B"} {
+			cmd := m.key(key)
+			_ = m.View() // render while the cache read is in flight
+			for _, job := range cmd().(tea.BatchMsg) {
+				m.Update(job())
+			}
+			v := m.View()
+			if lipgloss.Width(v) > width || lipgloss.Height(v) > 24 {
+				t.Fatal(v)
+			}
+			m.key("tab")
+			if key == "M" && (!strings.Contains(v, "[Observed]") || strings.Contains(v, "Usable at 75%") || !strings.Contains(m.View(), "Usable at 75%")) {
+				t.Fatal(v, m.View())
+			}
+			if key == "B" && (!strings.Contains(v, "PSIZE") || !strings.Contains(m.View(), "4297")) {
+				t.Fatal(v, m.View())
+			}
+			m.key("q")
+		}
+	}
+	m.metadata.Host = "other"
+	for _, job := range m.key("B")().(tea.BatchMsg) {
+		m.Update(job())
+	}
+	if m.meta.data != nil || m.meta.plan != nil {
+		t.Fatal("cross-host cache hit or plan")
+	}
+
 }
 
 func TestMetadataCancelKeys(t *testing.T) {

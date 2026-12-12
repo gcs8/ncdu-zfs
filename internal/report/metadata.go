@@ -34,6 +34,7 @@ type MetadataReport struct {
 	Source   string         `json:"source"`
 	CacheAge *time.Duration `json:"cache_age_ns,omitempty"`
 	*analyze.Metadata
+	Blocks *zfs.ZDB `json:"-"`
 }
 
 // Analyze interprets live and cached results identically in both interfaces.
@@ -42,6 +43,7 @@ func (r *MetadataReport) Analyze(capture *zfs.Capture) error {
 	if err != nil {
 		return err
 	}
+	r.Blocks = z
 	r.Metadata, err = analyze.AnalyzeMetadata(z, *capture, Command(capture.Argv...))
 	if err != nil {
 		return err
@@ -79,9 +81,9 @@ func (r MetadataReport) Write(w io.Writer, asJSON bool) error {
 		fmt.Fprintln(&b, "Cache age:", r.CacheAge.Round(time.Second))
 	}
 	if r.Metadata != nil {
-		writeSummary(&b, r.Metadata)
-		writeRankings(&b, r.Metadata)
-		writeSizing(&b, r.Metadata, 0)
+		Units("iec").writeSummary(&b, r.Metadata, true)
+		Units("iec").writeRankings(&b, r.Metadata)
+		Units("iec").writeSizing(&b, r.Metadata, 0)
 		writeHow(&b, r.Metadata)
 	}
 	_, err := io.WriteString(w, b.String())
@@ -95,26 +97,28 @@ func percent(v *float64) string {
 	return fmt.Sprintf("%.2f%%", *v)
 }
 
-func interval(r analyze.Range) string {
+func (u Units) interval(r analyze.Range) string {
 	if r.Low == r.High {
-		return Size(&r.Low)
+		return u.Size(&r.Low)
 	}
-	return Size(&r.Low) + " .. " + Size(&r.High)
+	return u.Size(&r.Low) + " .. " + u.Size(&r.High)
 }
 
-func writeSummary(b *strings.Builder, m *analyze.Metadata) {
+func (u Units) writeSummary(b *strings.Builder, m *analyze.Metadata, includeEstimate bool) {
 	source := "computed, no Metadata Total"
 	if m.ZDB != nil {
-		source = "zdb Metadata Total; computed " + Size(&m.Computed)
+		source = "zdb Metadata Total; computed " + u.Size(&m.Computed)
 	}
-	fmt.Fprintf(b, "Metadata: %s, %s of %s allocated (%s)\n", Size(&m.Bytes), percent(m.Percent), Size(&m.Allocated), source)
+	fmt.Fprintf(b, "Metadata: %s, %s of %s allocated (%s)\n", u.Size(&m.Bytes), percent(m.Percent), u.Size(&m.Allocated), source)
 	for _, note := range m.Notes {
 		fmt.Fprintln(b, Text(note))
 	}
 	if m.Other != nil && *m.Other > 0 {
-		fmt.Fprintf(b, "Other: %s ASIZE omitted by zdb Metadata Total (may include BRT and livelists)\n", Size(m.Other))
+		fmt.Fprintf(b, "Other: %s ASIZE omitted by zdb Metadata Total (may include BRT and livelists)\n", u.Size(m.Other))
 	}
-	fmt.Fprintf(b, "Special-eligible metadata: %s current ASIZE; %s estimated on mirror\n", interval(m.Eligible), interval(m.Footprint))
+	if includeEstimate {
+		fmt.Fprintf(b, "Special-eligible metadata: %s current ASIZE; %s estimated on mirror\n", u.interval(m.Eligible), u.interval(m.Footprint))
+	}
 	for _, warning := range m.Warnings {
 		fmt.Fprintln(b, "Warning:", Text(warning))
 	}
@@ -123,13 +127,13 @@ func writeSummary(b *strings.Builder, m *analyze.Metadata) {
 		if m.SpecialSource == "zdb" {
 			label = "Special class (zdb, may lag live allocation (log spacemap))"
 		}
-		fmt.Fprintf(b, "%s: %s (%s used)\n", label, Size(c.Allocated), percent(c.UsedPct))
+		fmt.Fprintf(b, "%s: %s (%s used)\n", label, u.Size(c.Allocated), percent(c.UsedPct))
 	} else if m.SpecialSource == "zpool" {
 		fmt.Fprintln(b, "Current special class (zpool, at capture): none")
 	}
 }
 
-func writeRankings(b *strings.Builder, m *analyze.Metadata) {
+func (u Units) writeRankings(b *strings.Builder, m *analyze.Metadata) {
 	for _, list := range []struct {
 		title string
 		rows  []analyze.Offender
@@ -140,12 +144,12 @@ func writeRankings(b *strings.Builder, m *analyze.Metadata) {
 		fmt.Fprintln(b, "Top metadata", list.title)
 		for _, o := range list.rows {
 			name := strings.TrimSpace(o.Level + " " + o.Type)
-			fmt.Fprintf(b, "  %-32s %12s  %d blocks\n", Text(name), Size(&o.ASize), o.Blocks)
+			fmt.Fprintf(b, "  %-32s %12s  %d blocks\n", Text(name), u.Size(&o.ASize), o.Blocks)
 		}
 	}
 }
 
-func writeSizing(b *strings.Builder, m *analyze.Metadata, width int) {
+func (u Units) writeSizing(b *strings.Builder, m *analyze.Metadata, width int) {
 	fmt.Fprintf(b, "Special vdev estimates (ashift %d", m.Ashift)
 	if m.Assumed {
 		fmt.Fprint(b, " assumed")
@@ -171,15 +175,15 @@ func writeSizing(b *strings.Builder, m *analyze.Metadata, width int) {
 	labels := []string{header, "Small file data", "Used", "Usable at 75%", "Raw 2-way", "Raw 3-way"}
 	fmt.Fprintln(table, strings.Join(labels[:columns], "\t"))
 	for _, s := range m.Sizing {
-		threshold := Size(&s.Threshold)
+		threshold := u.Size(&s.Threshold)
 		if s.Threshold == 0 {
 			threshold = "metadata only"
 		}
-		row := []string{threshold, interval(s.Small), interval(s.Used), interval(s.Usable), interval(s.Mirror2), interval(s.Mirror3)}
+		row := []string{threshold, u.interval(s.Small), u.interval(s.Used), u.interval(s.Usable), u.interval(s.Mirror2), u.interval(s.Mirror3)}
 		if width > 0 {
 			if s.Threshold == 0 {
 				row[0] = "Meta"
-			} else {
+			} else if u != "si" {
 				row[0] = fmt.Sprintf("%d KiB", s.Threshold>>10)
 			}
 			for i := 1; i < columns; i++ {
@@ -191,15 +195,24 @@ func writeSizing(b *strings.Builder, m *analyze.Metadata, width int) {
 	table.Flush()
 }
 
-// MetadataLines puts the sizing table above the longer rankings in a TUI.
-func MetadataLines(m *analyze.Metadata, width int, how bool) []string {
+// Empty tab preserves the classic combined layout.
+func (u Units) MetadataLines(m *analyze.Metadata, width int, how bool, tab string) []string {
 	var b strings.Builder
-	if how {
+	switch {
+	case how:
 		writeHow(&b, m)
-	} else {
-		writeSummary(&b, m)
-		writeSizing(&b, m, width)
-		writeRankings(&b, m)
+	case tab == "sizing":
+		fmt.Fprintf(&b, "Special-eligible metadata: %s current ASIZE; %s estimated on mirror\n", u.interval(m.Eligible), u.interval(m.Footprint))
+		u.writeSizing(&b, m, width)
+		for _, note := range m.Warnings {
+			fmt.Fprintln(&b, "Warning:", Text(note))
+		}
+	default:
+		u.writeSummary(&b, m, tab == "")
+		if tab == "" {
+			u.writeSizing(&b, m, width)
+		}
+		u.writeRankings(&b, m)
 	}
 	return strings.Split(strings.TrimSuffix(b.String(), "\n"), "\n")
 }

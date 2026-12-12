@@ -25,28 +25,43 @@ type metadataPanel struct {
 	data         *report.MetadataReport
 	end, started time.Time
 	armed, how   bool
+	tab          string
+	units        report.Units
 }
 
-func (m *browser) openMetadata() tea.Cmd {
+func (m *browser) selectedPool() *model.Pool {
 	name, _, _ := strings.Cut(m.dir, "/")
 	if name == "" {
 		name = m.focusID()
 	}
 	for _, p := range m.inv.Pools {
 		if p.Name == name {
-			m.setPanel("Metadata")
-			m.meta.pool = p
-			return m.planMetadata(true)
+			return p
 		}
 	}
-	m.notice = "No pool selected"
 	return nil
+}
+
+func (m *browser) openMetadata() tea.Cmd {
+	p := m.selectedPool()
+	if p == nil {
+		m.notice = "No pool selected"
+		return nil
+	}
+	m.setPanel("Metadata")
+	m.meta.pool = p
+	m.meta.units = report.Units(m.prefs.Units)
+	if m.prefs.Advanced {
+		m.meta.tab = "observed"
+	}
+	return m.planMetadata(true)
 }
 
 // Only read an existing capture or query zpool. A cached command is
 // evidence, never a plan for execution.
 func (m *browser) planMetadata(useCache bool) tea.Cmd {
 	panel, opt, c := m.meta, m.metadata, m.collector
+	cacheOnly := m.panel == "bands"
 	panel.plan = nil
 	panel.how = false
 	panel.armed = false
@@ -63,6 +78,9 @@ func (m *browser) planMetadata(useCache bool) tea.Cmd {
 				out.err = panel.analyze(capture, "cache")
 				return out
 			}
+		}
+		if cacheOnly {
+			return out
 		}
 		plan, err := c.PlanMetadata(ctx, p.Name, opt.Sudo)
 		if err != nil {
@@ -163,7 +181,16 @@ func (m *browser) metadataKey(k string) tea.Cmd {
 		m.notice = ""
 		p.armed = true
 	case p.data != nil:
-		if k == "h" || k == "?" {
+		if k == "tab" && p.tab != "" {
+			if p.tab == "observed" {
+				p.tab = "sizing"
+			} else {
+				p.tab = "observed"
+			}
+			p.how = false
+			m.detail = cursor{}
+			m.panelLines()
+		} else if k == "h" || k == "?" {
 			p.how = !p.how
 			m.detail = cursor{}
 			m.panelLines()
@@ -198,7 +225,21 @@ func (p metadataPanel) lines(w int) []string {
 		return nil
 	}
 	var lines []string
-	for _, line := range report.MetadataLines(p.data.Metadata, w, p.how) {
+	if p.tab == "observed" && !p.how {
+		z := p.data.Blocks
+		lines = append(lines, fmt.Sprintf("Walk: %d BPs · ASIZE %s", z.Total.Count, p.units.Size(&z.Total.ASize)))
+		if p.pool.Allocated != nil {
+			delta := *p.pool.Allocated - z.Total.ASize
+			lines = append(lines, "Pool ALLOC − walk ASIZE: "+p.units.Size(&delta)+" (different scopes and times)")
+		}
+		classes := report.Allocations(p.pool)
+		for _, k := range []string{"normal", "special", "dedup", "logs"} {
+			if n, ok := classes[k]; ok {
+				lines = append(lines, "  inventory "+k+": "+p.units.Size(n))
+			}
+		}
+	}
+	for _, line := range p.units.MetadataLines(p.data.Metadata, w, p.how, p.tab) {
 		line = ansi.Wrap(line, w, "")
 		switch {
 		case strings.HasPrefix(line, "Top metadata"), strings.HasPrefix(line, "Limit "), strings.HasPrefix(line, "Metadata:"):
@@ -226,7 +267,7 @@ func (m *browser) planFits() bool {
 func (m *browser) metadataView() string {
 	p := m.meta
 	title := "Metadata  /  " + report.Text(p.pool.Name)
-	summary := "Pool allocated: " + report.Size(p.pool.Allocated)
+	summary := "Pool allocated: " + m.size(p.pool.Allocated)
 	header, note, detail := "", "", ""
 	hints := []string{"Esc back"}
 	if p.plan == nil && p.data == nil && m.active == nil {
@@ -251,7 +292,15 @@ func (m *browser) metadataView() string {
 			header = "Space and allocation classes"
 		}
 		hints = []string{"r re-run", "↑↓ scroll", "PgUp PgDn page", "Esc back"}
-		if m.width < 120 && !p.how {
+		if p.tab != "" && !p.how {
+			header = "[Observed]     Size a special mirror     Tab switch"
+			if p.tab == "sizing" {
+				header = " Observed     [Size a special mirror]    Tab switch"
+			} else {
+				note = "Pool ALLOC " + m.size(p.pool.Allocated) + " · class totals do not measure metadata"
+			}
+		}
+		if m.width < 120 && !p.how && p.tab != "observed" {
 			note = "Wider terminal shows raw mirror columns"
 		}
 		detail = dim.Render(fmt.Sprintf("Lines %d–%d of %d", m.detail.at+1, min(len(m.lines), m.detail.at+m.page()), len(m.lines)))

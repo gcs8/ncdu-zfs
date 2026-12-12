@@ -25,10 +25,18 @@ func creation(seconds *int64, full bool) string {
 
 func (m *browser) panelLines() {
 	switch m.panel {
+	case "waterfall":
+		m.lines = m.waterfall(m.selectedPool(), m.selected())
+	case "topology":
+		m.lines = m.topology(m.selectedPool())
+	case "timeline":
+		m.lines = m.timeline(m.selected())
+	case "bands":
+		m.lines = m.blockBands(m.selected())
 	case "Metadata":
 		m.lines = m.meta.lines(max(66, m.width-2))
 	case "Properties":
-		m.lines = properties(m.selected(), max(38, m.width-2))
+		m.lines = m.properties(m.selected(), max(38, m.width-2))
 	case "Snapshots":
 		m.snapNameWidth = 10
 		for _, snap := range m.selected().Snapshots {
@@ -41,7 +49,7 @@ func (m *browser) panelLines() {
 	case "Ancestry":
 		m.lines = ancestry(m.inv, m.selected())
 	case "ARC":
-		m.lines = arc(m.inv.ARC)
+		m.lines = m.arc(m.inv.ARC)
 	}
 }
 
@@ -54,7 +62,33 @@ func (m *browser) textView() string {
 	}
 	subtitle := "Origin snapshots and dependent datasets"
 	header := ""
+	note := ""
+	if label, ok := panelLabels[m.panel]; ok {
+		title = label + "  /  " + known(m.selected().Name)
+	}
 	switch m.panel {
+	case "waterfall":
+		subtitle = "Normal geometry · pool vs root · selected dataset"
+		note = "~ Estimate only · gap is not parity · reservation settings are not charges"
+	case "topology":
+		title = panelLabels[m.panel] + "  /  " + known(m.selectedPool().Name)
+		subtitle = "Kernel inventory · Δ pp vs capacity-weighted class average"
+		header = pad("CLASS", 9) + pad("VDEV", m.width-62) + cell("HEALTH", 9) + cell("SIZE", 11) + cell("ALLOC", 11) + cell("USED", 7) + cell("Δ pp", 7)
+		note = "Top-level usage only · per-vdev ashift and errors not in inventory"
+	case "timeline":
+		subtitle = "Oldest first · HELD = cached adjacent reclaim difference"
+		header = pad("TIME", 10) + pad("CREATED (local)", 17) + cell("UNIQUE", 11) + cell("HELD", 11) + "        SNAPSHOT"
+		note = "● relative creation time  ·  ? unknown / sampled gap  ·  cached only"
+	case "bands":
+		subtitle = "Pool-wide · ▶ dataset special_small_blocks " + m.size(m.selected().Props.Number("special_small_blocks"))
+		if m.meta.data != nil {
+			subtitle += " · " + m.meta.end.Local().Format("2006-01-02 15:04 MST")
+		}
+		header = pad("BUCKET ≥", 14)
+		for _, key := range []string{"PSIZE", "LSIZE", "ASIZE"} {
+			header += cell(key, 11) + strings.Repeat(" ", 1+m.bandWidth())
+		}
+		note = []string{"Bytes", "Count", "Cumulative bytes"}[m.bandMode] + " · Tab cycle · ▶ policy, not placement"
 	case "Properties":
 		subtitle = fmt.Sprintf("%d properties   ·   %s", len(m.selected().Props), known(m.selected().DisplayName()))
 		if comment := description(m.selected()); comment != "" {
@@ -67,9 +101,12 @@ func (m *browser) textView() string {
 	}
 	pos := fmt.Sprintf("Lines %d–%d of %d", start+1, end, len(m.lines))
 	if len(m.lines) == 0 {
-		pos = "No properties"
+		pos = ""
+		if m.panel == "Properties" {
+			pos = "No properties"
+		}
 	}
-	return m.screen(title, subtitle, header, m.lines[start:end], "", dim.Render(pos), "↑↓ scroll", "PgUp PgDn page", "Esc close", "g G first/last")
+	return m.screen(title, subtitle, header, m.lines[start:end], note, dim.Render(pos), "↑↓ scroll", "PgUp PgDn page", "Esc close", "g G first/last")
 }
 
 var groups = []struct{ name, keys string }{
@@ -94,7 +131,7 @@ func propText(s string) string {
 	return report.Text(s)
 }
 
-func propertyValue(p model.Properties, key string) string {
+func (m *browser) propertyValue(p model.Properties, key string) string {
 	v := p[key].Value
 	if v == "-" {
 		return v
@@ -116,12 +153,12 @@ func propertyValue(p model.Properties, key string) string {
 		}
 	}
 	if n := model.Number(v); n != nil {
-		return report.Size(n) + " (" + v + ")"
+		return m.size(n) + " (" + v + ")"
 	}
 	return "?"
 }
 
-func properties(d *model.Dataset, width int) []string {
+func (m *browser) properties(d *model.Dataset, width int) []string {
 	sections := make([][]string, len(groups))
 	for key := range d.Props {
 		section := len(groups) - 1
@@ -152,7 +189,7 @@ func properties(d *model.Dataset, width int) []string {
 		}
 		for _, key := range keys {
 			p := d.Props[key]
-			value := propertyValue(d.Props, key)
+			value := m.propertyValue(d.Props, key)
 			// Preserve complete long values and sources on continuation lines.
 			wrap := func(s string, w int) []string { return strings.Split(lipgloss.NewStyle().Width(w-1).Render(s), "\n") }
 			names, vals, sources := wrap(report.Text(key), keyWidth), wrap(value, valWidth), wrap(propText(p.Source), width-keyWidth-valWidth)
@@ -213,13 +250,13 @@ func ancestry(i *model.Inventory, d *model.Dataset) []string {
 	return lines
 }
 
-func arc(stats map[string]int64) []string {
+func (m *browser) arc(stats map[string]int64) []string {
 	var lines []string
 	for _, row := range []struct{ key, label string }{
 		{"size", "Current size"}, {"c", "Target"}, {"c_max", "Maximum"},
 		{"data_size", "Data"}, {"metadata_size", "Metadata"}, {"dnode_size", "Dnodes"},
 	} {
-		lines = append(lines, pad(row.label, 24)+cell(report.Size(report.Counter(stats, row.key)), 12))
+		lines = append(lines, pad(row.label, 24)+cell(m.size(report.Counter(stats, row.key)), 12))
 	}
 	lines = append(lines, "", accent.Render("Demand hit rates"))
 	for _, key := range []string{"data", "metadata"} {

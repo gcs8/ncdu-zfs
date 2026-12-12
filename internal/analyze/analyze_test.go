@@ -196,3 +196,10 @@ func TestMetadataBounds(t *testing.T) {
 		}
 	}
 }
+func TestRaidzPadding(t *testing.T) {
+	// RAIDZ1, four wide: 32 sectors need 11 parity sectors plus one pad.
+	d, q, p := raidz(4, 1, 12)
+	if d != 32 || q != 11 || p != 1 {
+		t.Fatal(d, q, p)
+	}
+}
