@@ -101,7 +101,6 @@ func (d *Dataset) DisplayName() string {
 	if !strings.Contains(d.Name, "/") {
 		keys = append(keys, "quantastor:name")
 	}
-	keys = append(keys, "org.truenas:description", "org.freenas:description")
 	for _, k := range keys {
 		prop := d.Props[k]
 		if k != "quantastor:name" && strings.HasPrefix(prop.Source, "inherited") {

@@ -109,8 +109,11 @@ in the info panel:
 
 1. `quantastor:volname` (volumes), `quantastor:sharename` (shares),
    `quantastor:name` (pool-level, inherited — only used for the pool root).
-2. `org.truenas:description`, `org.freenas:description` if non-empty.
-3. Last path component.
+2. Last path component.
+
+`org.truenas:description` and `org.freenas:description` are comments, not
+display names. Show non-inherited descriptions when space allows. Properties
+retains the raw values and sources, including inherited ones.
 
 QuantaStor snapshot names look like `tvolsnap-<id>_GMT20260511_080100`; parse
 the GMT timestamp only for display, ordering always uses `createtxg`.

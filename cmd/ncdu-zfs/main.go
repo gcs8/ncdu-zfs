@@ -15,6 +15,7 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/ui"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -58,15 +59,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	f.StringVar(&o.replay, "replay", "", "read a recorded directory instead of executing commands")
 	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per command")
 	f.Usage = func() {
-		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs [flags] report [--json] [pool|dataset]
+		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs [flags] [pool|dataset]
+       ncdu-zfs [flags] report [--json] [pool|dataset]
        ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET`)
 		f.PrintDefaults()
 	}
 	if err := f.Parse(args); err != nil {
-		return err
-	}
-	if f.NArg() == 0 {
-		_, err := fmt.Fprintln(out, "ncdu-zfs: the TUI arrives in M2. Use report or snapshots.")
 		return err
 	}
 	command := f.Arg(0)
@@ -79,10 +77,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		f.BoolVar(&opt.Exact, "exact", false, "dry-run every unblocked prefix")
 		f.StringVar(&target, "target", "", "minimum bytes to reclaim (e.g. 4GiB)")
 	default:
-		return fmt.Errorf("unknown command %q (use report or snapshots)", command)
+		command = ""
 	}
-	if err := f.Parse(f.Args()[1:]); err != nil {
-		return err
+	if command != "" {
+		if err := f.Parse(f.Args()[1:]); err != nil {
+			return err
+		}
 	}
 	var invalid string
 	f.Visit(func(v *flag.Flag) {
@@ -92,6 +92,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	})
 	if invalid != "" {
 		return fmt.Errorf("--%s requires a non-empty value", invalid)
+	}
+	if command == "" && f.NArg() > 1 {
+		return errors.New("expected at most one pool or dataset (quote names containing spaces)")
 	}
 	if f.NArg() > 1 || command == "snapshots" && f.NArg() != 1 {
 		return fmt.Errorf("invalid arguments to %s (see --help)", command)
@@ -121,6 +124,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}
 	c := zfs.Collector{Runner: r}
+	if command == "" {
+		return ui.Run(ctx, c, scope, out)
+	}
 	if command == "report" {
 		i, err := c.Collect(ctx)
 		if err != nil {

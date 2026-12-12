@@ -128,5 +128,57 @@
     "exit": 0,
     "stdout": "0007.stdout",
     "stderr": "0007.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/snaptest2@s1%s1"
+    ],
+    "timestamp": "2026-12-12T07:15:46.622750335Z",
+    "duration_ns": 31195618,
+    "exit": 0,
+    "stdout": "0009.stdout",
+    "stderr": "0009.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/snaptest2@s1%s2"
+    ],
+    "timestamp": "2026-12-12T07:15:46.6549967Z",
+    "duration_ns": 31169564,
+    "exit": 0,
+    "stdout": "0010.stdout",
+    "stderr": "0010.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/snaptest2@s1%s3"
+    ],
+    "timestamp": "2026-12-12T07:15:46.68710982Z",
+    "duration_ns": 30559190,
+    "exit": 0,
+    "stdout": "0011.stdout",
+    "stderr": "0011.stderr"
+  },
+  {
+    "argv": [
+      "zfs",
+      "destroy",
+      "-nvp",
+      "tank/snaptest2@s1%s4"
+    ],
+    "timestamp": "2026-12-12T07:15:46.718169023Z",
+    "duration_ns": 35668560,
+    "exit": 0,
+    "stdout": "0012.stdout",
+    "stderr": "0012.stderr"
   }
 ]

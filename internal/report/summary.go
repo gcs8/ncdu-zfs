@@ -56,20 +56,27 @@ type arc struct {
 }
 
 func arcSummary(stats map[string]int64) arc {
-	get := func(k string) *int64 {
-		v, ok := stats[k]
-		if !ok {
-			return nil
-		}
-		return &v
-	}
-	a := arc{Size: get("size"), Target: get("c"), Max: get("c_max"), Metadata: get("metadata_size"), Data: get("data_size")}
-	hits, misses := get("demand_metadata_hits"), get("demand_metadata_misses")
-	if hits != nil && misses != nil && (*hits > 0 || *misses > 0) {
-		rate := float64(*hits) / (float64(*hits) + float64(*misses))
-		a.HitRate = &rate
-	}
+	a := arc{Size: Counter(stats, "size"), Target: Counter(stats, "c"), Max: Counter(stats, "c_max"), Metadata: Counter(stats, "metadata_size"), Data: Counter(stats, "data_size")}
+	a.HitRate = HitRate(stats, "metadata")
 	return a
+}
+
+func Counter(stats map[string]int64, k string) *int64 {
+	v, ok := stats[k]
+	if !ok {
+		return nil
+	}
+	return &v
+}
+
+// HitRate is the demand hit fraction for data or metadata.
+func HitRate(stats map[string]int64, kind string) *float64 {
+	prefix := "demand_" + kind
+	hits, misses := Counter(stats, prefix+"_hits"), Counter(stats, prefix+"_misses")
+	if hits == nil || misses == nil || *hits == 0 && *misses == 0 {
+		return nil
+	}
+	return new(float64(*hits) / (float64(*hits) + float64(*misses)))
 }
 
 func poolSummary(p *model.Pool) pool {
@@ -81,28 +88,33 @@ func poolSummary(p *model.Pool) pool {
 		Allocated: p.Allocated,
 		Free:      p.Free,
 		Gap:       analyze.PoolGap(p),
-		Classes:   map[string]*int64{},
+		Classes:   Allocations(p),
 	}
 	if p.Root != nil {
 		out.Display = p.Root.DisplayName()
 	}
+	return out
+}
+
+func Allocations(p *model.Pool) map[string]*int64 {
+	totals := map[string]*int64{}
 	// Only top-level vdevs count. A missing member makes the sum unknown.
 	for _, v := range p.Vdevs {
 		if strings.HasPrefix(v.Name, "indirect-") && v.Allocated == nil {
 			continue
 		}
-		total, ok := out.Classes[v.Class]
+		total, ok := totals[v.Class]
 		if !ok {
 			total = new(int64)
 		}
 		if total == nil || v.Allocated == nil || *v.Allocated > math.MaxInt64-*total {
-			out.Classes[v.Class] = nil
+			totals[v.Class] = nil
 			continue
 		}
 		*total += *v.Allocated
-		out.Classes[v.Class] = total
+		totals[v.Class] = total
 	}
-	return out
+	return totals
 }
 
 func top[T any](rows []T, key func(T) (*int64, string)) []T {

@@ -1,0 +1,250 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/gcs8/ncdu-zfs/internal/analyze"
+	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
+)
+
+func TestBrowse(t *testing.T) {
+	root := &model.Dataset{Name: "lab pool"}
+	d := &model.Dataset{Name: "lab pool/Media Files", Props: model.Properties{"used": {Value: "12"}, "org.freenas:description": {Value: "Repeated label", Source: "local"}}}
+	other := &model.Dataset{Name: "lab pool/Audio", Props: model.Properties{"used": {Value: "3"}}}
+	unknown := &model.Dataset{Name: "lab pool/Backup"}
+	m := newBrowser(t.Context(), zfs.Collector{}, root.Name)
+	m.inv = &model.Inventory{Datasets: map[string]*model.Dataset{root.Name: root, d.Name: d, other.Name: other, unknown.Name: unknown}}
+	m.inv.Link(nil, nil)
+	m.open(root.Name, "")
+	if m.selected() != d || d.DisplayName() != "Media Files" {
+		t.Fatal("wrong name or default sort")
+	}
+	m.key("s")
+	if m.rows[0].dataset != other || m.rows[2].used != nil || m.selected() != d {
+		t.Fatal("reverse lost focus or ranked unknown as zero")
+	}
+	m.key("n")
+	if m.rows[1].dataset != unknown || m.selected() != d {
+		t.Fatal("name sort lost focus")
+	}
+	m.key("right")
+	if m.panel != "Properties" || !strings.Contains(m.View(), d.Name) {
+		t.Error("leaf should open Properties")
+	}
+	m.key("?")
+	m.key("i")
+	if m.help || m.panel != "Properties" {
+		t.Error("help toggled the underlying panel")
+	}
+	m.key("t")
+	if m.panel != "Snapshots" {
+		t.Error("did not switch to snapshots")
+	}
+	m.key("t")
+	if m.panel != "" {
+		t.Error("panel toggle")
+	}
+	m.key("i")
+	m.key("R")
+	refresh := m.active
+	if m.key("q") != nil || m.panel != "" || refresh.Err() != nil || m.active != refresh {
+		t.Error("closing panel interrupted refresh")
+	}
+	next := *m.inv
+	m.finish(result{job: refresh, inventory: &next})
+	if m.inv != &next || m.panel != "" {
+		t.Error("refresh did not finish on list")
+	}
+	if m.selected() != d || m.dir != root.Name {
+		t.Fatal("closing panel lost selection")
+	}
+	m.key("R")
+	job := m.active
+	if !strings.Contains(m.View(), "Media Files") || m.key("R") != nil {
+		t.Error("refresh hid or replaced current work")
+	}
+	m.key("esc")
+	m.finish(result{job: job, inventory: &model.Inventory{}})
+	if m.active != nil || m.notice != "Refresh canceled" || m.selected() != d {
+		t.Fatal("canceled refresh replaced the inventory")
+	}
+	m.key("g")
+	if m.notice != "" {
+		t.Error("sticky notice")
+	}
+	var c cursor
+	c.move("pgdown", 37, 12)
+	c.move("end", 37, 12)
+	if c.at != 36 || c.top != 25 {
+		t.Fatal(c)
+	}
+	c.move("pgup", 37, 12)
+	if c.at != 24 || c.top != 24 {
+		t.Fatal(c)
+	}
+}
+
+func TestOwnSpace(t *testing.T) {
+	d := &model.Dataset{Name: "tank", Props: model.Properties{
+		"usedbydataset": {Value: "130"}, "usedbysnapshots": {Value: "15"}, "usedbyrefreservation": {Value: "10"},
+		"org.freenas:description": {Source: "inherited from pool", Value: "parent"},
+	}}
+	d.Children = []*model.Dataset{{Name: "tank/a", Props: model.Properties{"used": {Value: "8"}}}}
+	m := newBrowser(t.Context(), zfs.Collector{}, d.Name)
+	m.inv = &model.Inventory{Datasets: map[string]*model.Dataset{d.Name: d}}
+	m.open(d.Name, "")
+	if m.largest != 130 || len(m.rows) != 4 || m.focusID() != own || description(d) != "" {
+		t.Fatal("wrong own allocation or inherited label")
+	}
+	m.key("j")
+	m.key("S")
+	m.key("enter")
+	if m.panel != "Snapshots" || m.selected() != d {
+		t.Fatal("snapshot part lost its parent across sort")
+	}
+}
+
+func TestZeroSnapshotSpace(t *testing.T) {
+	d := &model.Dataset{Name: "tank", Props: model.Properties{"usedbysnapshots": {Value: "0"}}}
+	if len(directoryRows(d)) != 1 {
+		t.Error("empty snapshot row")
+	}
+	d.Snapshots = []*model.Snapshot{{}}
+	if len(directoryRows(d)) != 2 {
+		t.Error("hid existing snapshots with zero allocation")
+	}
+}
+
+func TestTinyStack(t *testing.T) {
+	// tank/Media Files: a little local metadata, almost all space in children.
+	s := analyze.Breakdown(model.Properties{
+		"used": {Value: "52746240"}, "usedbydataset": {Value: "98304"},
+		"usedbychildren": {Value: "52647936"}, "usedbysnapshots": {Value: "0"}, "usedbyrefreservation": {Value: "0"},
+	})
+	for _, cols := range []int{80, 120} {
+		if got := stack(s, 1092616192, barWidth(cols)); !strings.Contains(got, "▒") || strings.Contains(got, "█") {
+			t.Errorf("%d columns: %q", cols, got)
+		}
+	}
+}
+
+func TestColumns(t *testing.T) {
+	if got := nameCell("friendly", "pool-id", "", 8, false); got != "friendly" {
+		t.Errorf("clipped exact fit: %q", got)
+	}
+	m := newBrowser(t.Context(), zfs.Collector{}, "")
+	m.height = 16
+	m.key("?")
+	if lipgloss.Height(m.View()) > 16 {
+		t.Error("help overflow")
+	}
+	if classSize(nil, "logs") != "?" || classSize(map[string]*int64{"normal": nil}, "logs") != "—" || classSize(map[string]*int64{"logs": nil}, "logs") != "?" {
+		t.Error("missing class and missing reading conflated")
+	}
+	if propertyValue(model.Properties{"origin": {Value: "-"}}, "origin") != "-" || propertyValue(nil, "origin") != "?" {
+		t.Error("missing property conflated with not applicable")
+	}
+	vol := &model.Dataset{Type: "volume"}
+	if limit(vol, "quota") != "—" || limit(vol, "refquota") != "—" || limit(vol, "reservation") != "?" {
+		t.Error("wrong zvol limits")
+	}
+	narrow := snapshotFields(nil, analyze.Point{}, 80)
+	wide := snapshotFields(nil, analyze.Point{}, 200)
+	if strings.Contains(narrow, "WRITTEN") || !strings.Contains(wide, "WRITTEN") || !strings.Contains(narrow, "RECLAIM") {
+		t.Fatal(narrow, wide)
+	}
+	missing := snapshotFields(&model.Snapshot{}, analyze.Point{}, 200)
+	if strings.Contains(missing, "0") || !strings.Contains(missing, "?") {
+		t.Fatal(missing)
+	}
+	name := nameCell("TV Shows", "TV Shows", "long description with spaces\n\x1b[2J", 28, false)
+	if lipgloss.Width(name) != 28 || !strings.Contains(name, "…") || strings.ContainsAny(name, "\n\r") || strings.Contains(name, "\x1b[2J") {
+		t.Fatalf("unsafe comment %q", name)
+	}
+}
+
+func TestLabReclaim(t *testing.T) {
+	r, err := runner.NewReplay("../../testdata/lab-zfs-2.2.2/report", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
+	complete := func(cmd tea.Cmd) {
+		t.Helper()
+		for _, job := range cmd().(tea.BatchMsg) {
+			m.Update(job())
+		}
+		if m.notice != "" {
+			t.Fatal(m.notice)
+		}
+	}
+	complete(m.Init())
+	// Find the pool by name; the lab inventory also contains a spaced pool.
+	for range m.inv.Pools {
+		if d := m.selected(); d != nil && d.Name == "tank" {
+			break
+		}
+		m.key("j")
+	}
+	m.key("enter")
+	if m.dir != "tank" {
+		t.Fatal(m.dir)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("jjjt")})
+	if m.panel != "Snapshots" || m.selected().Name != "tank/snaptest2" {
+		t.Fatal(m.panel, m.selected().Name)
+	}
+	complete(m.key("r"))
+	if m.points[2].Reclaim != 209780736 || m.points[4].Reclaim != 629235712 || !strings.Contains(m.curve.Blocker, "@s5") {
+		t.Fatalf("%+v", m.curve)
+	}
+	for _, width := range []int{68, 72, 79, 80, 200} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		lines := strings.Split(m.View(), "\n")
+		if !strings.Contains(lines[2], "Δ SPACE") || !strings.Contains(lines[23], "? help") || !strings.Contains(lines[23], "q close") {
+			t.Errorf("clipped controls at %d: %s / %s", width, lines[2], lines[23])
+		}
+		for _, line := range lines {
+			if lipgloss.Width(line) > width {
+				t.Fatalf("line wider than %d: %q", width, line)
+			}
+		}
+	}
+}
+
+func BenchmarkBrowse(b *testing.B) {
+	root := &model.Dataset{Name: "tank"}
+	for n := range 10000 {
+		root.Children = append(root.Children, &model.Dataset{Name: fmt.Sprintf("tank/d%05d", n), Props: model.Properties{
+			"used": {Value: fmt.Sprint(n * 7919 % 10000)}, "usedbysnapshots": {Value: fmt.Sprint(n % 17)}, "compressratio": {Value: "1.25"},
+		}})
+	}
+	for n := range 50000 {
+		root.Snapshots = append(root.Snapshots, &model.Snapshot{Bookmark: model.Bookmark{Name: fmt.Sprintf("tank@s%d", n)}})
+	}
+	m := newBrowser(b.Context(), zfs.Collector{}, root.Name)
+	m.inv = &model.Inventory{Datasets: map[string]*model.Dataset{root.Name: root}}
+	m.open(root.Name, "")
+	b.Run("Open10k", func(b *testing.B) {
+		for b.Loop() {
+			m.open(root.Name, "")
+		}
+	})
+	b.Run("Resort10k", func(b *testing.B) {
+		for b.Loop() {
+			m.key("s")
+		}
+	})
+	b.Run("Ancestry50k", func(b *testing.B) {
+		for b.Loop() {
+			ancestry(m.inv, root)
+		}
+	})
+}
