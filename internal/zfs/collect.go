@@ -121,6 +121,14 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Later commands may see newly imported pools or delegated subtrees.
+	for name := range pools {
+		poolNames[name] = true
+	}
+	for name := range names {
+		pool, _, _ := strings.Cut(name, "/")
+		poolNames[pool] = true
+	}
 	props, err := c.properties(ctx, datasetGet, names, datasetStart(poolNames))
 	if err != nil {
 		return nil, err

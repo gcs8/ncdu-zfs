@@ -12,6 +12,8 @@ func TestAllowlist(t *testing.T) {
 	for _, cmd := range []string{
 		"zfs destroy -nvp tank@a%b",
 		"zfs destroy -vpn tank@x",
+		"zfs destroy -n tank/-opt@s",
+		"zfs destroy -n tank@-opt",
 		"zfs diff tank@a",
 		"zfs diff -FHt tank@a tank",
 		"zfs holds tank@x",
@@ -33,8 +35,6 @@ func TestAllowlist(t *testing.T) {
 		"zfs diff -o file tank@a",
 		"zfs diff tank@a tank@b tank@c",
 		"zfs diff tank@a -t",
-		"zfs destroy -n tank/-opt@s",
-		"zfs destroy -n tank@-opt",
 		"zfs snapshot tank@s",
 		"zfs set readonly=off tank",
 		"zfs destroy -r tank@x",
@@ -61,7 +61,10 @@ func TestAllowlist(t *testing.T) {
 		}
 	}
 	for _, argv := range [][]string{
-		{"zpool", "list", "lab pool"},
+		{"zpool", "list", "lab  pool"},
+		{"zfs", "diff", "lab  pool/new@-snap", "lab  pool/new"},
+		{"zfs", "destroy", "-nvp", "tank/-new@-first% last"},
+		{"zfs", "destroy", "-nvp", "lab  pool/ lead@one%two"},
 		{"zfs", "diff", "lab pool/My Data@snap one", "lab pool/My Data"},
 		{"zfs", "destroy", "-nvp", "lab pool/My Data@snap one%snap two"},
 	} {
@@ -72,13 +75,21 @@ func TestAllowlist(t *testing.T) {
 	for _, argv := range [][]string{
 		{"zpool", "list", "-lab pool"},
 		{"zpool", "status", "lab pool "},
-		{"zpool", "iostat", "lab  pool"},
+		{"zpool", "list", "-c script"},
 		{"zfs", "destroy", "-nvp", "-lab pool/My Data@snap one"},
-		{"zfs", "destroy", "-nvp", "lab pool/-My Data@snap one"},
-		{"zfs", "destroy", "-nvp", "lab pool/My Data@-snap one"},
+		{"zfs", "destroy", "-nvp", "-r/-new@-snap"},
+		{"zfs", "destroy", "-nvp", "tank/-new@s", "-r"},
+		{"zfs", "destroy", "-r", "tank/-new@-snap"},
+		{"zfs", "diff", "tank/-new@a", "-o"},
+		{"zdb", "-b", "-R/ lead"},
 	} {
 		if Check(argv) == nil {
 			t.Errorf("allowed %q", argv)
+		}
+	}
+	for _, name := range []string{"-r", "-o/ lead", " -dash", "lab  pool//new", "tank/", "tank/-new@x"} {
+		if ValidDataset(name) {
+			t.Errorf("accepted dataset %q", name)
 		}
 	}
 	for _, sep := range []string{"\x00", "\r", "\n"} {

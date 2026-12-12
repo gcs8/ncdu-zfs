@@ -100,16 +100,19 @@ func TestPropertySources(t *testing.T) {
 }
 
 func TestNewPropertyBlocks(t *testing.T) {
-	const note = "keep\nother/fs\ttype\t-\tfilesystem\ntank/bad@name\ttype\t-\tvolume\ntank/new\ttype\tlocal\tvolume"
+	const note = "keep\ntank/new\ttype\tlocal\tvolume"
 	const known = "tank\tapp:note\tlocal\t" + note + "\n"
-	dataset := datasetStart(map[string]bool{"tank": true})
+	dataset := datasetStart(map[string]bool{"tank": true, "lab  pool": true})
 	for _, tc := range []struct {
 		name, first string
 		start       propertyStart
 	}{
 		{"tank/new fs", "type\t-\tfilesystem", dataset},
 		{"tank/vol", "type\t-\tvolume", dataset},
-		{"new pool", "size\t-\t1024", poolStart},
+		{"lab  pool", "size\t-\t1024", poolStart},
+		{"lab  pool/new", "type\t-\tfilesystem", dataset},
+		{"tank/-new", "type\t-\tfilesystem", dataset},
+		{"tank/ lead", "type\t-\tfilesystem", dataset},
 	} {
 		block := tc.name + "\t" + tc.first + "\n" + tc.name + "\tguid\t-\t42\n"
 		for _, data := range []string{block + known, known + block} {
@@ -117,6 +120,21 @@ func TestNewPropertyBlocks(t *testing.T) {
 			if err != nil || p[tc.name]["guid"].Value != "42" || p["tank"]["app:note"].Value != note {
 				t.Errorf("%q: %v, %v", data, p, err)
 			}
+		}
+	}
+	for _, tc := range []struct {
+		row   string
+		start propertyStart
+	}{
+		{"other/fs\ttype\t-\tfilesystem", dataset},
+		{"tank/bad@name\ttype\t-\tvolume", dataset},
+		{"tank/new\ttype\t-\tsnapshot", dataset},
+		{"-bad\tsize\t-\t1024", poolStart},
+		{"new\tsize\t-\tinvalid", poolStart},
+		{"tank/other\ttype\t-\tfilesystem", nil},
+	} {
+		if p, err := ParseProperties([]byte(known+tc.row+"\n"), map[string]bool{"tank": true}, tc.start); err == nil || p != nil {
+			t.Errorf("accepted ambiguous block %q: %v", tc.row, p)
 		}
 	}
 }
