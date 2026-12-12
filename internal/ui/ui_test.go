@@ -991,6 +991,21 @@ func TestMeterStaleCounters(t *testing.T) {
 	}
 }
 
+func TestMeterRecordFailureStops(t *testing.T) {
+	m := liveBrowser(t, zfs.ARC)
+	s := m.live.current
+	m.receive(reading{s: s, err: fmt.Errorf("%w: %w", runner.ErrRecord, fmt.Errorf("no space left on device"))})
+	if s.ctx.Err() == nil || m.nextPoll(s) != nil {
+		t.Fatal("polling continued after a recording failure")
+	}
+	if v := m.View(); !strings.Contains(v, "recording failed") || !strings.Contains(v, "no space left on device") {
+		t.Fatal("recording failure hidden")
+	}
+	if m.syncLive() != nil || m.live.current != s {
+		t.Fatal("stopped subscription restarted without a change")
+	}
+}
+
 func TestMeterIOCadence(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		for _, feed := range []zfs.Feed{zfs.IO, zfs.Latency, zfs.Queues, zfs.Requests, zfs.Waits} {

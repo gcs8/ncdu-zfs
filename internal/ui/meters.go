@@ -8,6 +8,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/gcs8/ncdu-zfs/internal/report"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -279,7 +281,13 @@ func (m *browser) receive(r reading) {
 	}
 	s.busy = false
 	now := time.Now()
-	if r.err != nil {
+	if errors.Is(r.err, runner.ErrRecord) {
+		// Like inventory collection, a lost recording is fatal: stop this
+		// subscription and say why instead of polling without capture.
+		s.gap()
+		s.problem = "live polling stopped · " + report.Text(r.err.Error())
+		s.cancel()
+	} else if r.err != nil {
 		s.gap()
 		s.problem = "unavailable · retry in 60 s"
 		if errors.Is(r.err, context.DeadlineExceeded) {
