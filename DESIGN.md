@@ -8,6 +8,9 @@ would need to hold it.
 
 It is a **read-only** tool. It never changes pool or dataset state.
 
+[M6: on-disk evidence](docs/ONDISK.md) catalogs the structures and proposed
+views. It does not expand the current command allowlist.
+
 ## Targets
 
 | Platform | ZFS | Notes |
