@@ -38,7 +38,8 @@ Allowed:
 - `zpool list`, `zpool get`, `zpool status`, `zpool iostat` (bounded, no
   interval loop), `zpool version`.
 - `zdb` with read-only inspection flags only (`-b` family, `-L`, `-s`, `-d`
-  family on a dataset, `-D` family, `-C`, `-P`). Never `-e` write paths, never
+  family on a dataset, `-D` family, `-C`, `-P`, optional leading `-U` with a
+  clean absolute cache file path other than `/` and outside `/dev` and `/proc`). Never `-e` write paths, never
   `-F`/`-X` style recovery flags, never `-R` raw reads. zdb is **opt-in**: the
   UI shows the exact command and an estimate warning and only runs it after an
   explicit key press; results are cached.
@@ -172,29 +173,80 @@ request. Dry runs are cancellable and cached per (dataset, guid range).
 
 ### Metadata and special vdev (opt-in zdb tier)
 
-- `zdb -P -Lbbbs <pool>` (full pool traversal; can take hours, read I/O heavy;
-  `-P` prints unscaled numbers; needs root on most systems):
-  parse the per-object-type table (Blocks, LSIZE, PSIZE, ASIZE, avg, %Total,
-  Type, with per-level rows when `-bbb`) and the "Block Size Histogram".
-- Metadata = every type/level except level-0 blocks of `ZFS plain file` and
-  `zvol object`. Show metadata total, % of allocated, and the top metadata
-  types by ASIZE and by block count ("biggest metadata offenders").
-- Special vdev sizing for `special_small_blocks` thresholds
-  {metadata-only, 4K, 8K, 16K, 32K, 64K, 128K}: from the histogram, the
-  cumulative PSIZE of blocks ≤ threshold rounded to the special vdev ashift,
-  plus metadata. Because the histogram does not split data vs metadata, show
-  a bounded range `[max(meta, smallblocks), meta + smallblocks]`, then the
-  recommended usable capacity at 75% fill (special class spills to normal
-  vdevs once `zfs_special_class_metadata_reserve_pct` is hit) and raw disk
-  for 2-way and 3-way mirrors. Every number has a "how" panel showing the
-  command and the arithmetic.
-- Existing special/dedup vdevs: actual allocation from `zpool list -v`.
-- Dedup: `zpool status -D` / `zdb -DD` tables when dedup is in use.
-- Cheap per-dataset object counts without full traversal: `zdb -d <dataset>`
-  header line (`..., N objects`) — still zdb, still opt-in, but fast.
+`ncdu-zfs metadata POOL` previews the exact command and reads the newest
+successful cache entry for this pool GUID and SSH host, if any. Only `--run`
+starts `zdb -P -Lbbbs POOL`. This reads every block, can take hours and
+usually needs root (`--sudo` adds `sudo -n`). The traversal defaults to a
+12-hour timeout; set `--timeout` to override it. `--from FILE` analyzes
+unscaled stdout offline without consulting ZFS or the cache.
 
-Cache: `$XDG_CACHE_HOME/ncdu-zfs/<pool-guid>/zdb-<kind>-<utc>.txt` plus a
-small JSON header (command, txg at start, duration). The UI shows cache age.
+On TrueNAS a non-default cache file can be essential. Read
+`zpool get -H -o value cachefile POOL` first. For a clean absolute path use
+`zdb -U PATH -P -Lbbbs POOL`; `-` or empty needs no `-U`. Report `none`
+instead of trying `-e` or probing with zdb.
+
+- Pool metadata: prefer `Metadata Total` ASIZE (2.2+). Also compute the 2.1
+  fallback from Total ASIZE: subtract L0 of `ZFS plain file`, `zvol object`,
+  `other uint8[]`, `other uint64[]` and `other ZAP`. Subtract the entire
+  `other` and `deferred free` rows, which 2.2.2 omits from that total.
+  Show `other` separately: it may include BRT and livelist metadata. Rank
+  types and levels separately; retain file and volume indirect blocks.
+  An unsplit type is L0. A split type can have only indirect blocks when
+  all leaves are embedded. Refuse tables without level totals (`-bb`).
+- Special-eligible metadata: exclude ZIL and dedicated-class DDT. Include
+  `other` and `deferred free` only in the upper bound. Deferred frees can
+  come from any allocation class. Show their pending count separately.
+- `--run` reads `zpool list -vp POOL` before the walk. Sum ALLOC and SIZE
+  across top-level vdevs per class, not mirror children. Keep this snapshot
+  with the capture. An absent special class in that listing means none.
+  During `zpool remove`, the reported used percentage still includes the
+  draining vdev's full size because `-vp` does not identify evacuating vdevs.
+  Only offline files and older caches fall back to the `zdb -L` class line.
+  With `log_spacemap` active, per-metaslab space maps flush lazily and `-L`
+  can miss recent changes. On the 16K lab run, zdb reported 156,471,296
+  bytes vs 408,285,184 live even after two syncs. With log spacemaps disabled,
+  the two measurements agreed at all three thresholds.
+- Estimate mirror allocation using `S = 2^ashift` from
+  `zpool get -Hp -o value ashift POOL`. Label the assumption of 12 for auto
+  (0) or offline input. Per metadata type/level, one copy requires at least
+  PSIZE rounded up to S and at most `PSIZE + phys*(S-512)` rounded down to S,
+  where `phys = min(Count, PSIZE/512)` limits the effect of embedded leaves.
+  Count three copies for MOS types. For dataset metadata use one to three:
+  the root policy cannot establish how child datasets or old blocks were
+  written. This gives mirror range M without source RAIDZ parity.
+- For `special_small_blocks` thresholds 4K through 128K, physical histogram
+  bucket B covers `[B, 2B)` in 512-byte steps. For B below threshold, bound
+  mirror bytes by `max(P, C*roundup(B,S))` and
+  `min(P+C*(S-512), C*roundup(2B-512,S))`, using count C and total PSIZE P.
+  Round these bounds inward to whole sectors. At B equal to threshold,
+  count only exact fits. The other blocks each consume 512 to B-512 bytes
+  of excess above `C*B`.
+- Only plain-file L0 data qualifies. The mixed histogram cannot identify
+  individual zvol blocks. For the lower bound subtract one metadata copy
+  and possible exclusions (including deferred frees), capped for exclusions
+  at `min(excluded bytes, excluded count * roundup(T,S))`. Floor at zero.
+  Keep the strongest lower bound across increasing thresholds. Cap the
+  one-copy high estimate at the sector-rounded upper bound for file L0.
+- Before traversal, read `zfs get -Hp -o value -t filesystem -r copies POOL`.
+  Multiply only the small-file high estimate by the highest observed value
+  (1, 2 or 3). This includes child overrides, not historical settings. Fail
+  on missing or invalid readings. Offline input and older captures assume
+  `copies=1` and warn that two or three copies can require 2-3x the space.
+  Warn on zvol L0, ganging, deduplication and cloning. Add M to the small-file
+  range. Divide by 0.75 and round up for usable capacity, then multiply by
+  two or three for raw disk. The 25% reserve stops small data spilling into
+  metadata headroom; for metadata alone 75% fill is advice, not a limit.
+- We dropped a point estimate after testing showed that aggregate block
+  statistics cannot reliably recover source geometry or historical copy counts.
+- Cache successful raw stdout as `zdb-blocks-<utc>-<nonce>.txt` under
+  `$XDG_CACHE_HOME/ncdu-zfs/<pool-guid>/` (fallback `~/.cache`). Publish
+  the JSON header last by rename (argv, SSH host if any, UTC start/end,
+  duration, exit, ashift, max copies and class counters). Require an absolute
+  cache home. Allow symlinked home ancestors but require
+  private app and GUID directories (0700) and regular files (0600) within
+  an `os.Root`. Ignore corrupt headers. Age starts at capture end.
+- `zdb -d DATASET` header object counts have a separate parser. This report
+  does not run per-dataset or dedup commands.
 
 ### File scan (local only)
 
@@ -234,6 +286,7 @@ row / "how" panel). Unknown values render as `?`, never `0`.
 ncdu-zfs [flags] [pool|dataset]          interactive
 ncdu-zfs report [--json] [pool|dataset]  non-interactive summary
 ncdu-zfs snapshots [--json] DATASET      reclaim curve report
+ncdu-zfs metadata [--json] [--run | --from FILE] [--sudo] POOL
 flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR
 ```
 

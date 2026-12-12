@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -61,7 +62,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	f.Usage = func() {
 		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs [flags] [pool|dataset]
        ncdu-zfs [flags] report [--json] [pool|dataset]
-       ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET`)
+       ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET
+       ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL`)
 		f.PrintDefaults()
 	}
 	if err := f.Parse(args); err != nil {
@@ -69,10 +71,14 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	command := f.Arg(0)
 	var opt analyze.Options
-	var target string
+	var target, from string
+	var execute bool
 	asJSON := f.Bool("json", false, "emit JSON with exact byte counts")
 	switch command {
 	case "report":
+	case "metadata":
+		f.BoolVar(&execute, "run", false, "run zdb (reads every block; may take hours)")
+		f.StringVar(&from, "from", "", "analyze an unscaled zdb output file offline")
 	case "snapshots":
 		f.BoolVar(&opt.Exact, "exact", false, "dry-run every unblocked prefix")
 		f.StringVar(&target, "target", "", "minimum bytes to reclaim (e.g. 4GiB)")
@@ -85,7 +91,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		}
 	}
 	var invalid string
+	var timeoutSet bool
 	f.Visit(func(v *flag.Flag) {
+		if v.Name == "timeout" {
+			timeoutSet = true
+		}
 		if v.Value.String() == "" {
 			invalid = v.Name
 		}
@@ -96,7 +106,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if command == "" && f.NArg() > 1 {
 		return errors.New("expected at most one pool or dataset (quote names containing spaces)")
 	}
-	if f.NArg() > 1 || command == "snapshots" && f.NArg() != 1 {
+	if f.NArg() > 1 || (command == "snapshots" || command == "metadata") && f.NArg() != 1 {
 		return fmt.Errorf("invalid arguments to %s (see --help)", command)
 	}
 	if target != "" {
@@ -110,6 +120,20 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		opt.Target = n
 	}
 	scope := f.Arg(0)
+	if command == "metadata" {
+		if !runner.ValidDataset(scope) || strings.Contains(scope, "/") {
+			return fmt.Errorf("invalid pool %q", scope)
+		}
+		if from != "" {
+			if execute || o.host != "" || o.record != "" || o.replay != "" {
+				return errors.New("--from is offline; cannot combine with --run, --ssh, --record or --replay")
+			}
+			return metadataFile(out, scope, from, *asJSON)
+		}
+		if execute && !timeoutSet {
+			o.timeout = 12 * time.Hour
+		}
+	}
 	r, err := o.backend()
 	if err != nil {
 		return err
@@ -126,6 +150,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	c := zfs.Collector{Runner: r}
 	if command == "" {
 		return ui.Run(ctx, c, scope, out)
+	}
+	if command == "metadata" {
+		return o.metadata(ctx, out, c, scope, execute, *asJSON)
 	}
 	if command == "report" {
 		i, err := c.Collect(ctx)

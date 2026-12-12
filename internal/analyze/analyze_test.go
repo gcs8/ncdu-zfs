@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
 func history(k int) *model.Dataset {
@@ -107,5 +108,86 @@ func TestUnknownSpaceAndAllocationOverhead(t *testing.T) {
 	}}}
 	if compress().Physical != nil {
 		t.Fatal("missing child reservation treated as zero")
+	}
+}
+
+func TestSpecialSizing(t *testing.T) {
+	// Three 4K-bucket blocks with 1K excess: one or two are exactly
+	// 4K. The two 512B blocks occupy a sector each.
+	hist := []zfs.Bucket{
+		{Size: 512, Physical: zfs.Distribution{Count: 2, Size: 1024}},
+		{Size: 4096, Physical: zfs.Distribution{Count: 3, Size: 13312}},
+	}
+	p := mirrorPlan{sector: 4096, metadata: Range{8192, 12288}, oneCopy: 4096, fileMax: 16384}
+	s, err := p.size(hist, 4096, 0, 1)
+	if err != nil || s.Small != (Range{8192, 16384}) || s.Used != (Range{16384, 28672}) ||
+		s.Usable != (Range{21846, 38230}) || s.Mirror2 != (Range{43692, 76460}) || s.Mirror3 != (Range{65538, 114690}) {
+		t.Fatal(s, err)
+	}
+	triple, err := p.size(hist, 4096, 0, 3)
+	if err != nil || triple.Small != (Range{8192, 3 * 16384}) || triple.Used != (Range{16384, 12288 + 3*16384}) {
+		t.Fatal(triple, err)
+	}
+	nearLimit := p
+	nearLimit.metadata.High = maxUsed - 2*16384
+	if _, err := nearLimit.size(hist, 4096, 0, 3); err != errCapacity {
+		t.Fatalf("unsafe copies multiplier: %v", err)
+	}
+	full, err := bucketBytes(hist[1], 8192, 4096)
+	if err != nil || full != (Range{16384, 20480}) {
+		t.Fatal(full, err)
+	}
+	p.fileMax = 0
+	p.excludedMax = 16384
+	p.excludedCount = 4
+	s, err = p.size(hist, 4096, 0, 1)
+	if err != nil || s.Used != p.metadata {
+		t.Fatal("no plain files", s, err)
+	}
+}
+
+func TestMetadataRouting(t *testing.T) {
+	z := &zfs.ZDB{Classes: map[string]zfs.ClassUsage{"Dedup": {}}, Ganged: new(int64(1)), Deduped: new(int64(1)), Cloned: new(int64(1))}
+	for _, name := range []string{"DMU dnode", "ZIL intent log", "DDT statistics", "other uint8[]", "other uint64[]", "other ZAP", "other", "deferred free", "zvol object"} {
+		r := zfs.TypeRow{Type: name, BlockStats: zfs.BlockStats{Count: 1, PSize: 4096, ASize: 16384}}
+		z.Types = append(z.Types, zfs.BlockType{TypeRow: r})
+		z.Total.ASize += r.ASize
+	}
+	m, err := AnalyzeMetadata(z, zfs.Capture{Ashift: 12}, "zdb")
+	// Only dnode, ZIL and DDT count in Metadata Total. On special:
+	// dnode, plus possibly "other" and deferred frees, not ZIL or DDT.
+	if err != nil || m.Computed != 3*16384 || m.Eligible != (Range{16384, 3 * 16384}) ||
+		m.Footprint != (Range{4096, 9 * 4096}) || len(m.Warnings) != 4 || len(m.Notes) != 1 {
+		t.Fatal(m, err)
+	}
+}
+
+func TestMetadataBounds(t *testing.T) {
+	p := mirrorPlan{sector: 4096}
+	for _, name := range []string{"snapshot refcount tags", "deduplicated block", "dedup ditto"} {
+		row := zfs.TypeRow{Type: name, BlockStats: zfs.BlockStats{Count: 1, PSize: 4096}}
+		if err := p.account(row, specialMetadata); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if p.metadata.Low != 9*4096 {
+		t.Errorf("MOS minimum: %d", p.metadata.Low)
+	}
+	// One pending 16K block can account for at most one 4K entry.
+	// At 16K exclude it entirely, without subtracting it twice.
+	p = mirrorPlan{sector: 4096, fileMax: 8192}
+	row := zfs.TypeRow{Type: "deferred free", BlockStats: zfs.BlockStats{Count: 1, PSize: 16384}}
+	if err := p.account(row, possibleMetadata); err != nil {
+		t.Fatal(err)
+	}
+	hist := []zfs.Bucket{
+		{Size: 4096, Physical: zfs.Distribution{Count: 2, Size: 8192}},
+		{Size: 16384, Physical: zfs.Distribution{Count: 1, Size: 16384}},
+	}
+	for threshold, want := range map[int64]int64{4096: 4096, 16384: 8192} {
+		got, err := p.size(hist, threshold, 0, 1)
+		if err != nil || got.Used.Low != want {
+			t.Errorf("threshold %d: low %d, want %d: %v", threshold, got.Used.Low, want, err)
+		}
 	}
 }

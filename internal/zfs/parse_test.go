@@ -1,7 +1,10 @@
 package zfs
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
 )
@@ -196,5 +199,102 @@ func TestFreeBSDARC(t *testing.T) {
 	arc := ParseARC([]byte("kstat.zfs.misc.arcstats.size: 1024\nkstat.zfs.misc.arcstats.c_max: -\n"))
 	if len(arc) != 1 || arc["size"] != 1024 {
 		t.Fatal(arc)
+	}
+}
+
+func TestZDB(t *testing.T) {
+	for _, tc := range []struct {
+		version                       string
+		allocated, physical, metadata int64
+	}{
+		{"2.1.14", 232755200, 8096768, 0}, {"2.2.2", 4798337024, 120027136, 37130240},
+	} {
+		data, err := os.ReadFile("../../testdata/zdb/" + tc.version + ".txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		z, err := ParseZDB(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		special, has := z.Classes["Special"]
+		if z.BP.ASize != tc.allocated || z.Total.ASize != tc.allocated || len(z.Levels) != 6 || z.Levels[5].Level != "L0" ||
+			len(z.Histogram) != 16 || z.Histogram[3].Physical.Size != tc.physical {
+			t.Errorf("%s: incorrect totals, levels or histogram", tc.version)
+		}
+		if tc.metadata == 0 {
+			if has || z.Metadata != nil {
+				t.Error("invented missing special class or metadata total")
+			}
+		} else if z.Metadata == nil || z.Metadata.ASize != tc.metadata || !has || special.Allocated != 310288384 {
+			t.Error("lost special class or metadata total")
+		}
+	}
+	n, err := ParseObjectCount([]byte("Dataset lab pool/My Data [ZPL], ID 951, cr_txg 546, 274M, 50056 objects, rootbp DVA[0]=<0:1234:1000>\n"))
+	if err != nil || n != 50056 {
+		t.Fatal(n, err)
+	}
+}
+
+func TestMaxCopies(t *testing.T) {
+	if n, err := maxCopies([]byte("1\r\n3\r\n2\r\n")); err != nil || n != 3 {
+		t.Fatal(n, err)
+	}
+	for _, bad := range []string{"", "1\n-\n", "3\n4\n"} {
+		if _, err := maxCopies([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestCaptureIsolation(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "relative-cache")
+	if _, err := LatestCapture("42", ""); err == nil {
+		t.Fatal("accepted relative cache root")
+	}
+	base := t.TempDir()
+	link := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(base, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", link)
+	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "lab", MaxCopies: 3, End: time.Unix(1, 0), Stdout: []byte("raw")}
+	if err := c.Save("42"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LatestCapture("42", ""); err != nil || got != nil {
+		t.Fatal("remote capture leaked into local results", err)
+	}
+	bad := filepath.Join(base, "ncdu-zfs", "42", "zdb-blocks-z.json")
+	if err := os.WriteFile(bad, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LatestCapture("42", "lab")
+	if err != nil || got == nil || got.MaxCopies != 3 || string(got.Stdout) != "raw" {
+		t.Fatal(got, err)
+	}
+	if err := os.Remove(bad); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "ncdu-zfs")
+	if err := os.Symlink("42", filepath.Join(dir, "43")); err != nil {
+		t.Fatal(err)
+	}
+	c.End = time.Unix(2, 0)
+	if err := c.Save("43"); err == nil {
+		t.Fatal("followed cache directory symlink")
+	}
+	headers, err := filepath.Glob(filepath.Join(dir, "42", "*.json"))
+	if err != nil || len(headers) != 1 {
+		t.Fatal(headers, err)
+	}
+	if err := os.Rename(headers[0], headers[0]+".orig"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(headers[0]+".orig", headers[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LatestCapture("42", "lab"); err == nil {
+		t.Fatal("followed header symlink")
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Check checks an unprivileged invocation. Sudo is never inferred from argv.
@@ -74,8 +76,23 @@ func check(a []string, sudo bool) error {
 			return nil
 		}
 	case "zdb":
-		for i, arg := range a[1:] {
-			if !flags(arg, "bLsdDCP") && !(i > 0 && i == len(a)-2 && dataset.MatchString(arg)) {
+		args := a[1:]
+		if args[0] == "-U" {
+			if len(args) < 4 || !dataset.MatchString(args[len(args)-1]) {
+				return errDenied
+			}
+			file := args[1]
+			if file == "/" || file == "/dev" || file == "/proc" || strings.HasPrefix(file, "/dev/") || strings.HasPrefix(file, "/proc/") {
+				return errDenied
+			}
+			if !utf8.ValidString(file) || !path.IsAbs(file) || path.Clean(file) != file || strings.Contains(file, "..") ||
+				strings.IndexFunc(file, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+				return errDenied
+			}
+			args = args[2:]
+		}
+		for i, arg := range args {
+			if !flags(arg, "bLsdDCP") && !(i > 0 && i == len(args)-1 && dataset.MatchString(arg)) {
 				return errDenied
 			}
 		}
