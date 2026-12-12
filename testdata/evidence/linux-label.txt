@@ -1,0 +1,46 @@
+------------------------------------
+LABEL 0
+------------------------------------
+    version: 5000
+    name: 'tank'
+    state: 0
+    txg: 4
+    pool_guid: 1000
+    errata: 0
+    top_guid: 1001
+    guid: 1002
+    vdev_children: 3
+    vdev_tree:
+        type: 'raidz'
+        id: 0
+        guid: 1001
+        nparity: 1
+        metaslab_array: 90
+        metaslab_shift: 29
+        ashift: 12
+        asize: 51493994496
+        is_log: 0
+        create_txg: 4
+        children[0]:
+            type: 'disk'
+            id: 0
+            guid: 1002
+            whole_disk: 1
+            create_txg: 4
+        children[1]:
+            type: 'disk'
+            id: 1
+            guid: 1003
+            whole_disk: 1
+            create_txg: 4
+        children[2]:
+            type: 'disk'
+            id: 2
+            guid: 1004
+            whole_disk: 1
+            create_txg: 4
+    features_for_read:
+        com.delphix:hole_birth
+        com.delphix:embedded_data
+        com.klarasystems:vdev_zaps_v2
+    labels = 0 1 2 3

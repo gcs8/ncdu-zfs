@@ -110,6 +110,8 @@ func (m *browser) view() string {
 		return m.screen("Pools", "", "", nil, "", "", "R retry")
 	}
 	switch m.panel {
+	case "Evidence":
+		return m.evidenceView()
 	case "Live":
 		return m.liveView()
 	case "Files":
@@ -137,6 +139,9 @@ func (m *browser) keybar(hints ...string) string {
 	if m.panel == "" && m.prefs.Advanced {
 		tail = "F2 setup  ? help  q quit"
 		var keys []string
+		if m.prefs.ShowZDB {
+			keys = append(keys, "E")
+		}
 		if m.prefs.Live {
 			keys = append(keys, "L")
 		}
@@ -151,6 +156,9 @@ func (m *browser) keybar(hints ...string) string {
 	}
 	if m.panel != "" {
 		tail = "? help  q close"
+	}
+	if m.panel == "Evidence" {
+		return "[ ] leaf    r new plan    Esc cancel    q close"
 	}
 	if m.panel == "Files" && m.active != nil {
 		return "Esc cancel  q close"
@@ -202,6 +210,12 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 				status = fmt.Sprintf("Scanning · %s · %d entries", time.Since(m.files.start).Truncate(time.Second), m.files.plan.Progress.Load())
 			}
 			hints = nil
+		} else if m.panel == "Evidence" {
+			status = "Verifying pool and cache…"
+			if m.evidence.running {
+				status = "Reading evidence · Esc cancels"
+			}
+			hints = []string{"Esc cancel"}
 		} else if m.panel == "bands" {
 			status = "Reading local metadata cache…"
 			hints = []string{"Esc cancel"}
@@ -286,6 +300,9 @@ func (m *browser) helpText() []string {
 		lines = append(lines, l)
 		if l == helpLines[0] && m.prefs.Advanced {
 			lines = append(lines, "  F2 Setup    From pool or dataset list:")
+			if m.prefs.ShowZDB {
+				lines = append(lines, "  E  Pool evidence · config, uberblock, labels, feature counts")
+			}
 			if m.prefs.Live {
 				lines = append(lines, "  L  Live meters · Tab or 1–9: select source", "     ← → device · ↑ ↓ scroll · Esc stop")
 			}

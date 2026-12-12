@@ -1,0 +1,132 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestInspectionShapes(t *testing.T) {
+	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/data/lab cache"}
+	for _, f := range []string{"-C", "-u", "-l", "-lu", "-dddd"} {
+		q.Flag = f
+		target := q.Pool
+		if f == "-l" || f == "-lu" {
+			target = "/dev/disk/by-id/data member"
+			q.Leaf = Leaf{target, "100", "/dev/sdb1"}
+		}
+		want := []string{"zdb", "-U", q.Cache, "-P", f, target}
+		if f == "-dddd" {
+			want = append(want, "1")
+		}
+		a, err := q.Argv()
+		if err != nil || !slices.Equal(want, a) {
+			t.Fatal(a, err)
+		}
+	}
+	q.Objects = Objects{pool: q.Pool, guid: q.GUID, cache: q.Cache, backend: Local{}, ids: [3]string{"51", "52", "64"}}
+	a, err := q.Argv()
+	if err != nil || !slices.Equal(a[6:], []string{"51", "52", "64"}) {
+		t.Fatal(a, err)
+	}
+	q.GUID = "43"
+	if _, err = q.Argv(); err == nil {
+		t.Fatal("foreign MOS IDs")
+	}
+	for _, f := range []string{"-CC", "-luu", "-lll", "-uC", "-e", "-p", "-ku", "-ddddv", "-R"} {
+		q.Flag = f
+		if _, err := q.Argv(); err == nil {
+			t.Error(f)
+		}
+	}
+	q.Flag = "-lu"
+	for _, path := range []string{"/etc/passwd", "/dev/*", "/dev/../etc/shadow", "/dev/disk/by-id/../sda", "/dev//sda", "/dev/fd/0", "/dev/disk/by-id/a\nb", "/dev/link -> /etc/file", strings.Repeat("/dev/x", 200)} {
+		q.Leaf.Path = path
+		if _, err := q.Argv(); err == nil {
+			t.Error("admitted unsafe spelling", path)
+		}
+	}
+}
+
+func TestLeafMembership(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	for name, body := range map[string]string{
+		"zpool": `case "$3" in
+ "lab pool") leaf='/dev/disk/by-id/disk one';;
+ other) leaf=/dev/sdc1;;
+ *) exit 2;; esac
+ case "$2" in
+ -g) leaf=99;;
+ -LP) leaf=${RESOLVED:-/dev/sdb1};; esac
+ printf '  pool: %s\nconfig:\n\n\tNAME STATE READ WRITE CKSUM\n\t%s ONLINE 0 0 0\n\t  %s ONLINE 0 0 0\n\tcache\n\t  /dev/sdz ONLINE 0 0 0\nerrors: No known data errors\n' "$3" "$3" "$leaf"`,
+		"zdb": `printf '%s\n' "$@" >"$LAB/ran"`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/data/cache", Flag: "-l", Leaf: Leaf{"/dev/disk/by-id/disk one", "99", "/dev/sdb1"}}
+	run := func(q Inspection) error {
+		_, err := q.Inspect(t.Context(), Local{}, func([]byte) error { return nil })
+		return err
+	}
+	for _, path := range []string{"/dev/sdb1", "/dev/sdc1", "/dev/disk/by-id/disk two", "/dev/sdz"} {
+		bad := q
+		bad.Leaf.Path = path
+		if !errors.Is(run(bad), errMembers) {
+			t.Error("not denied", path)
+		}
+	}
+	for _, path := range []string{"/etc/passwd", "/dev/zero", "/dev/sdc1"} {
+		t.Setenv("RESOLVED", path)
+		if run(q) == nil {
+			t.Fatal("followed redirected member", path)
+		}
+	}
+	marker := filepath.Join(dir, "ran")
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("zdb ran before membership proof")
+	}
+	t.Setenv("RESOLVED", "/dev/sdb1")
+	if err := run(q); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(marker)
+	if err != nil || string(got) != "-U\n/data/cache\n-P\n-l\n/dev/disk/by-id/disk one\n" {
+		t.Fatal(string(got), err)
+	}
+}
+
+func TestInspectionIngress(t *testing.T) {
+	const marker = "NEVER_RETAIN_123"
+	data := "         1    1  131072  16384  24576     512  32768  100.00  object directory\n\t\torg.illumos:checksum_salt = " + marker + "\r\n\t\tunrecognized_payload = " + marker + "\n\t\tfeatures_for_read = 51 \n"
+	for i := range len(data) {
+		var o Objects
+		sink := inspectionSink{directory: &o, visit: func(row []byte) error {
+			if strings.Contains(string(row), marker) {
+				t.Fatal("secret reached consumer")
+			}
+			return nil
+		}}
+		for _, p := range []string{data[:i], data[i:]} {
+			if _, err := sink.Write([]byte(p)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if sink.used != 0 || o.ids[0] != "51" || strings.Contains(string(sink.buf[:]), marker) {
+			t.Fatal("bad carry", i)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	sink := inspectionSink{cancel: cancel}
+	if _, err := sink.Write(make([]byte, 65537)); err == nil || ctx.Err() == nil {
+		t.Fatal("accepted oversized row")
+	}
+}

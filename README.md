@@ -98,7 +98,7 @@ views and zdb entry points and are not overwritten. Move the bad file
 aside yourself to start fresh. Live meters are off by default.
 
 Enable Advanced views for the following shortcuts. Hide panels individually
-or turn off zdb visibility to hide both `M` and `B`. Visibility never grants
+or turn off zdb visibility to hide `M`, `B` and `E`. Visibility never grants
 consent to run a command. IEC/SI affects browser sizes, not JSON or inputs.
 
 | Key | Evidence |
@@ -108,6 +108,32 @@ consent to run a command. IEC/SI affects browser sizes, not JSON or inputs.
 | `T` | Snapshot timeline. The dot marks relative creation time. HELD comes only from adjacent prefixes already measured in this session. Unknowns and sampled gaps stay `?`. Refresh clears those measurements. |
 | `B` | Existing local pool capture only. Tab cycles bytes, counts and cumulative bytes for physical, logical and allocated sizes. The marker is the selected dataset's current small-block policy, not proof of placement. Replay never consults the host cache. |
 | `M` | Observed first, then Tab for **Size a special mirror**. The 2.1 residual stays labelled computed. The classic combined layout remains the default. |
+
+### Pool evidence (E)
+
+Enable **Advanced views** and **Show opt-in zdb** in F2. `E` on a pool,
+dataset or topology opens the selected pool’s kernel feature matrix and
+checkpoint allocation. Opening it never starts zdb. Choose a source:
+
+| Key | Observation |
+| --- | --- |
+| `s` | Current kernel `zpool status -t`: scan, checkpoint, removal, mappings and device health when reported. No zdb. |
+| `c` | `-C` MOS configuration via the pinned pool cache. `V` also shows this separate, timestamped tree after viewing it. |
+| `u` | `-u` selected uberblock, TXG, timestamp, MMP and checkpoint fields. A checkpoint TXG alone does not prove an active checkpoint. |
+| `l` | `-l` label groups for one verified data device. Choose another member with `[` or `]`. |
+| `b` | `-lu` includes the selected device's uberblock ring. These are candidates, not the selected pool uberblock. |
+| `f` | `-dddd` on MOS object 1 resolves the read, write and optional enable-TXG ZAP IDs. Review and confirm the resolved command separately. Zero references and missing counts are distinct; neither is a byte value. |
+
+Review the exact command on screen. **Enter twice** confirms only that
+command. Resize, blur or any other key disarms the plan. Esc cancels. `r`
+requests a fresh plan, not a traversal. A cache hit shows the timestamp;
+counts require fresh object-ID resolution even when loading a cached matrix.
+Only sanitized fields go to the private local cache. Treat command previews,
+GUIDs and screenshots as sensitive. `--record` and `--replay` disable the
+new zdb actions. No key loading, discovery, fallback to a backup cache, or
+checkpoint open. `cachefile=none` leaves the kernel views available.
+
+See the [execution and disclosure contract](DESIGN.md#pool-evidence-boundary).
 
 ### Live meters (L)
 

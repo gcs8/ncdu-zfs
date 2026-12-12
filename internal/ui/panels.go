@@ -25,12 +25,19 @@ func creation(seconds *int64, full bool) string {
 
 func (m *browser) panelLines() {
 	switch m.panel {
+	case "Evidence":
+		m.lines = m.evidenceLines()
 	case "Live":
 		m.lines = m.meterLines()
 	case "waterfall":
 		m.lines = m.waterfall(m.selectedPool(), m.selected())
 	case "topology":
-		m.lines = m.topology(m.selectedPool())
+		p := m.selectedPool()
+		m.lines = m.topology(p)
+		if e := m.configs[p]; e != nil && m.prefs.ShowZDB {
+			m.lines = append(m.lines, "")
+			m.lines = append(m.lines, topologyEvidence(e)...)
+		}
 	case "timeline":
 		m.lines = m.timeline(m.selected())
 	case "bands":
@@ -78,6 +85,9 @@ func (m *browser) textView() string {
 		subtitle = "Kernel inventory · Δ pp vs capacity-weighted class average"
 		header = pad("CLASS", 9) + pad("VDEV", m.vdevWidth()) + cell("HEALTH", 9) + cell("SIZE", 11) + cell("ALLOC", 11) + cell("USED", 7) + cell("Δ pp", 7)
 		note = "Top-level usage only · per-vdev ashift and errors not in inventory"
+		if m.prefs.ShowZDB {
+			note = "E → c for separate MOS geometry · never joined by display order"
+		}
 	case "timeline":
 		subtitle = "Oldest first · HELD = cached adjacent reclaim difference"
 		header = pad("TIME", 10) + pad("CREATED (local)", 17) + cell("UNIQUE", 11) + cell("HELD", 11) + "        SNAPSHOT"

@@ -1,0 +1,91 @@
+
+MOS Configuration:
+        version: 5000
+        name: 'tank'
+        state: 0
+        txg: 4
+        pool_guid: 1000
+        errata: 0
+        com.delphix:has_per_vdev_zaps
+        vdev_children: 3
+        vdev_tree:
+            type: 'root'
+            id: 0
+            guid: 1000
+            create_txg: 4
+            com.klarasystems:vdev_zap_root: 66
+            children[0]:
+                type: 'raidz'
+                id: 0
+                guid: 1001
+                nparity: 1
+                metaslab_array: 90
+                metaslab_shift: 29
+                ashift: 12
+                asize: 51493994496
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_top: 67
+                children[0]:
+                    type: 'disk'
+                    id: 0
+                    guid: 1002
+                    whole_disk: 1
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 68
+                children[1]:
+                    type: 'disk'
+                    id: 1
+                    guid: 1003
+                    whole_disk: 1
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 69
+                children[2]:
+                    type: 'disk'
+                    id: 2
+                    guid: 1004
+                    whole_disk: 1
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 70
+            children[1]:
+                type: 'mirror'
+                id: 1
+                guid: 1005
+                metaslab_array: 77
+                metaslab_shift: 29
+                ashift: 12
+                asize: 17164664832
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_top: 71
+                children[0]:
+                    type: 'disk'
+                    id: 0
+                    guid: 1006
+                    whole_disk: 1
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 72
+                children[1]:
+                    type: 'disk'
+                    id: 1
+                    guid: 1007
+                    whole_disk: 1
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 73
+            children[2]:
+                type: 'disk'
+                id: 2
+                guid: 1008
+                whole_disk: 1
+                metaslab_array: 76
+                metaslab_shift: 29
+                ashift: 12
+                asize: 17164664832
+                is_log: 1
+                create_txg: 4
+                com.delphix:vdev_zap_leaf: 74
+                com.delphix:vdev_zap_top: 75
+        features_for_read:
+            com.delphix:hole_birth
+            com.delphix:embedded_data
+            com.klarasystems:vdev_zaps_v2

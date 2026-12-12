@@ -416,3 +416,13 @@ func TestRemoteMeter(t *testing.T) {
 		t.Fatalf("unbounded poll: %v", err)
 	}
 }
+
+// No inspection may reach buffered Run, even if prefixed with sudo.
+func TestInspectionCannotBuffer(t *testing.T) {
+	for _, suffix := range []string{"-C tank", "-u tank", "-l /dev/sda1", "-lu /dev/sda1", "-dddd tank", "-dddd tank 1", "-dddd tank 51 52 64", "-P tank", "-CC tank"} {
+		a := append([]string{"zdb", "-U", "/etc/zfs/zpool.cache", "-P"}, strings.Fields(suffix)...)
+		if Check(a) == nil || check(append([]string{"sudo", "-n"}, a...), true) == nil {
+			t.Errorf("unsafe buffered inspection %q", suffix)
+		}
+	}
+}

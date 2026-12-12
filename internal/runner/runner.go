@@ -95,6 +95,10 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 	if err := check(a, s.sudo); err != nil {
 		return Result{}, err
 	}
+	return s.run(ctx, a, nil)
+}
+
+func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error) {
 	if s.dir == "" {
 		return Result{}, fmt.Errorf("%w: closed session", ErrTransport)
 	}
@@ -115,7 +119,7 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 		args = append(args, "-T", "-S", s.control(), "-o", "ControlMaster=auto", "-o", "ControlPersist=60s")
 	}
 	args = append(args, "--", s.host, command)
-	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch, nil)
+	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch, dst)
 	var stdinHint error
 	if watch {
 		stdinHint = ErrZDBStdin
@@ -250,7 +254,12 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 	if dst != nil {
 		cmd.Stdout = dst
 		cmd.Stderr = &diag
-		if !watch {
+		if sink, ok := dst.(*inspectionSink); ok {
+			// Discard diagnostics, including merged PTY failures, before any
+			// result, error or recording can contain zdb output.
+			cmd.Stderr = io.Discard
+			sink.cancel = cancel
+		} else if !watch {
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		}

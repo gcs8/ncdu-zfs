@@ -50,6 +50,8 @@ type browser struct {
 	snapshotState
 	metadata MetadataOptions
 	meta     metadataPanel
+	evidence poolPanel
+	configs  map[*model.Pool]*zfs.Evidence
 	files    filePanel
 	scans    map[string]*scan.Tree // one host per browser, keyed by dataset GUID
 	cache    *reclaimCache
@@ -64,6 +66,7 @@ type result struct {
 	inventory *model.Inventory
 	baseline  time.Duration
 	meta      *metadataPanel
+	evidence  *poolPanel
 	files     *filePanel
 	curve     *analyze.Curve
 	freed     *int64
@@ -142,6 +145,7 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 	opt := analyze.Options{Exact: m.exact, Target: m.target, SearchOnly: m.target > 0}
 	if m.collecting {
 		m.cache = newCache()
+		m.configs = nil
 		m.history = nil
 		m.latency = 0
 	} else {
@@ -191,6 +195,10 @@ func (m *browser) finish(r result) {
 		if r.job == m.active {
 			m.stop()
 			m.meta.started = time.Time{}
+			if m.panel == "Evidence" {
+				m.evidence = poolPanel{pool: m.evidence.pool}
+				m.panelLines()
+			}
 		}
 		m.notice = orphan.Error()
 		return
@@ -208,6 +216,21 @@ func (m *browser) finish(r result) {
 		} else if m.files.tree != nil {
 			m.cacheFiles(m.files.tree)
 		}
+		return
+	}
+	if r.evidence != nil {
+		m.evidence = *r.evidence
+		m.detail = cursor{}
+		if p := m.evidence; p.data != nil && p.flag == "-C" {
+			if m.configs == nil {
+				m.configs = map[*model.Pool]*zfs.Evidence{}
+			}
+			m.configs[p.pool] = p.data
+		}
+		if r.err != nil {
+			m.notice = r.err.Error()
+		}
+		m.panelLines()
 		return
 	}
 	if r.meta != nil {
@@ -277,17 +300,18 @@ func (m *browser) finish(r result) {
 }
 
 func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	wasLive := m.panel == "Live"
+	wasFocusPanel := m.panel == "Live" || m.panel == "Evidence"
 	_, cmd := m.update(msg)
-	if !wasLive && m.panel != "Live" {
+	focusPanel := m.panel == "Live" || m.panel == "Evidence"
+	if !wasFocusPanel && !focusPanel {
 		return m, cmd
 	}
 	var focus tea.Cmd
-	if wasLive && m.panel != "Live" {
+	if wasFocusPanel && !focusPanel {
 		focus = tea.DisableReportFocus
 		m.live.blurred = false
 	}
-	if !wasLive && m.panel == "Live" {
+	if !wasFocusPanel && focusPanel {
 		focus = tea.EnableReportFocus
 	}
 	return m, tea.Batch(cmd, focus, m.syncLive())
@@ -299,17 +323,20 @@ func (m *browser) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case reading:
 		m.receive(v)
 	case tea.BlurMsg:
+		m.evidence.armed = false
 		if m.panel == "Live" {
 			m.live.blurred = true
 		}
 	case tea.FocusMsg:
 		m.live.blurred = false
 	case tea.SuspendMsg:
+		m.evidence.armed = false
 		m.live.paused = true
 	case tea.ResumeMsg:
 		m.live.paused = false
 	case tea.WindowSizeMsg:
-		reflow := v.Width != m.width && (m.panel == "Live" || m.panel == "Properties" || m.panel == "Metadata" || panelLabels[m.panel] != "")
+		m.evidence.armed = false
+		reflow := v.Width != m.width && (m.panel == "Evidence" || m.panel == "Live" || m.panel == "Properties" || m.panel == "Metadata" || panelLabels[m.panel] != "")
 		m.meta.armed = false
 		m.files.armed = false
 		m.width, m.height = max(1, v.Width), max(1, v.Height)
@@ -363,6 +390,7 @@ func (m *browser) setPanel(panel string) {
 	m.panel = panel
 	m.bandMode = 0
 	m.meta = metadataPanel{}
+	m.evidence = poolPanel{}
 	m.files = filePanel{}
 	m.detail = cursor{}
 	m.snapshotState = snapshotState{anchor: -1}
@@ -397,6 +425,9 @@ func (m *browser) key(k string) tea.Cmd {
 	}
 	if !m.visual && k != "shift+up" && k != "shift+down" {
 		m.anchor = -1
+	}
+	if m.panel == "Evidence" {
+		return m.evidenceKey(k)
 	}
 	if m.modal != "" {
 		return m.modalKey(k)
@@ -477,6 +508,14 @@ func (m *browser) key(k string) tea.Cmd {
 		return nil
 	}
 	m.notice = ""
+	if k == "E" && (m.panel == "" || m.panel == "topology") && m.prefs.Advanced && m.prefs.ShowZDB {
+		if p := m.selectedPool(); p != nil {
+			m.setPanel("Evidence")
+			m.evidence.pool = p
+			m.panelLines()
+		}
+		return nil
+	}
 	if k == "L" && m.panel == "" && m.prefs.Advanced && m.prefs.Live && m.selectedPool() != nil {
 		m.live.feed = zfs.ARC
 		m.setPanel("Live")
