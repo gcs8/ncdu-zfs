@@ -158,7 +158,7 @@ func TestColumns(t *testing.T) {
 }
 
 func TestLabReclaim(t *testing.T) {
-	r, err := runner.NewReplay("../../testdata/lab-zfs-2.2.2/snaptest2", false)
+	r, err := runner.NewReplay("../../testdata/lab-zfs-2.2.2/report", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,13 @@ func TestLabReclaim(t *testing.T) {
 		}
 	}
 	complete(m.Init())
-	m.key("j")
+	// Find the pool by name; the lab inventory also contains a spaced pool.
+	for range m.inv.Pools {
+		if d := m.selected(); d != nil && d.Name == "tank" {
+			break
+		}
+		m.key("j")
+	}
 	m.key("enter")
 	if m.dir != "tank" {
 		t.Fatal(m.dir)

@@ -22,7 +22,7 @@ panel or quits from the pool and dataset lists.
 
 ```sh
 go build ./cmd/ncdu-zfs
-./ncdu-zfs --replay testdata/lab-zfs-2.2.2/snaptest2 tank/snaptest2
+./ncdu-zfs --replay testdata/lab-zfs-2.2.2/report tank/snaptest2
 ./ncdu-zfs --replay testdata/lab-zfs-2.2.2/report report
 ./ncdu-zfs --replay testdata/lab-zfs-2.2.2/snaptest2 snapshots --target 200MiB tank/snaptest2
 ./ncdu-zfs --replay testdata/lab-zfs-2.2.2/churn-exact snapshots --exact --json tank/churn
@@ -32,8 +32,9 @@ These recordings come from synthetic workloads on an OpenZFS 2.2.2 lab VM.
 Omit `--replay` to inspect local ZFS, or use `--ssh user@host` for a remote
 system. `--timeout` limits each command (default `30s`). `--record DIR`
 captures raw output, including private names and user properties. Keep it
-private. Replay never falls back to live commands. Each recording only
-contains the dry runs made for that dataset.
+private. Replay never falls back to live commands. The `report` fixture
+combines the full lab inventory with the recorded `tank/snaptest2` dry runs.
+The other recordings contain only the commands for their target dataset.
 
 `report [--json] [pool|dataset]` ranks datasets within the selected subtree.
 Pool totals and ARC stats still refer to the pool and host, respectively.
