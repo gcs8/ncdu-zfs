@@ -7,6 +7,47 @@ metadata and special-vdev sizing. Read-only by design.
 Targets TrueNAS SCALE, TrueNAS CORE/FreeBSD, generic Linux and OSNEXUS
 QuantaStor. Works locally or against a remote box over `--ssh`.
 
+## Install
+
+Download the archive for your system and `SHA256SUMS` from the same
+[release](https://github.com/gcs8/ncdu-zfs/releases). The targets are
+`linux_amd64`, `linux_arm64` and `freebsd_amd64`. For example, from an empty
+working directory with GitHub CLI authenticated to this private repository:
+
+```sh
+set -e
+tag=v0.1.0 # replace with the release you want
+archive="ncdu-zfs_${tag#v}_linux_amd64.tar.gz"
+gh release download "$tag" -R gcs8/ncdu-zfs -p "$archive" -p SHA256SUMS
+awk -v file="$archive" '$2 == file' SHA256SUMS | sha256sum -c -
+tar -xzf "$archive"
+./ncdu-zfs --version
+```
+
+On FreeBSD or TrueNAS CORE, choose `freebsd_amd64`. If `sha256sum` is not
+available, compare `sha256 -q "$archive"` with the matching entry in
+`SHA256SUMS` before extracting. TrueNAS is an appliance: only the owner
+should decide whether to copy the binary to `/root` or `/usr/local/bin`.
+You can instead run the browser elsewhere and use `--ssh` without installing
+anything on the storage host.
+
+## Usage quick start
+
+```sh
+./ncdu-zfs 'tank/Media Files'
+./ncdu-zfs report --json tank
+./ncdu-zfs snapshots --target 20GiB 'tank/Media Files'
+./ncdu-zfs --ssh user@storage report tank
+./ncdu-zfs --record ./inventory report tank
+./ncdu-zfs --replay ./inventory report tank
+```
+
+`./ncdu-zfs metadata tank` previews the command or shows cached results.
+**`./ncdu-zfs metadata --run tank` runs `zdb`, reads every block and may
+load the pool for hours.** Schedule it deliberately. If privileged access is
+required, `--sudo` opts into non-interactive `sudo -n`. Keep recordings
+private: they include raw names and user properties.
+
 Run `ncdu-zfs [pool|dataset]` to browse. Quote names containing spaces, e.g.
 `ncdu-zfs 'tank/Media Files/TV Shows'`. The browser never executes a live
 destroy. See [DESIGN.md](DESIGN.md) for the safety contract and roadmap.

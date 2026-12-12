@@ -1,0 +1,134 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Build and upload artifacts only (required for manual runs)
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: ${{ !github.event.deleted }}
+    runs-on: ncdu-zfs-native
+    timeout-minutes: 30
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Select build version
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $DRY_RUN != true ]]; then
+            echo 'Manual runs must be dry runs. Only a tag push can publish.' >&2
+            exit 1
+          fi
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            echo "VERSION=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          else
+            echo "VERSION=v0.0.0-dry-run.${GITHUB_SHA:0:12}" >> "$GITHUB_ENV"
+          fi
+
+      # The minimal ARC image need not have gh. Verify the Linux/amd64 CLI
+      # before giving it a token. The publish job has no source checkout.
+      - &cli
+        name: Install pinned GitHub CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 --max-time 120 -o gh.tgz https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_linux_amd64.tar.gz
+          echo '3ff57ee1d323cf8ccb836f8fa4e59b9490aec0ebf596478e90f2ddd796bbb270  gh.tgz' | sha256sum -c -
+          tar -xzf gh.tgz gh_2.107.0_linux_amd64/bin/gh
+          echo "$RUNNER_TEMP/gh_2.107.0_linux_amd64/bin" >> "$GITHUB_PATH"
+
+      - &gate
+        name: Verify tag, main ancestry and exact-SHA CI
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF_NAME =~ ^v[0-9][A-Za-z0-9.+_-]*$ ]]
+          api="repos/$GITHUB_REPOSITORY"
+          [[ $(gh api "$api/commits/$GITHUB_REF" --jq .sha) == "$GITHUB_SHA" ]]
+          [[ $(gh api "$api/compare/$GITHUB_SHA...main" --jq .merge_base_commit.sha) == "$GITHUB_SHA" ]]
+
+          # Select the latest main push of ci.yml, not a PR or similarly named check.
+          suite=$(gh api "$api/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=1" \
+            --jq '.workflow_runs[0] | select(.status == "completed" and .conclusion == "success") | .check_suite_id')
+          [[ $suite =~ ^[0-9]+$ ]] || { echo 'No successful main CI run' >&2; exit 1; }
+          checks=$(gh api "$api/check-suites/$suite/check-runs?filter=latest&per_page=100" \
+            --jq 'select(.total_count == 2) | [.check_runs[] | select(.app.slug == "github-actions" and .status == "completed" and .conclusion == "success") | .name + ":" + .head_sha] | sort | join(",")')
+          [[ $checks == "lint:$GITHUB_SHA,test:$GITHUB_SHA" ]] || { echo 'Missing or unsuccessful CI checks' >&2; exit 1; }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod # toolchain directive, as pinned by ci.yml
+          cache: false
+      - name: Check and package
+        env:
+          CGO_ENABLED: '0'
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
+          out=$(gofmt -l .)
+          if [[ -n $out ]]; then echo "gofmt needed: $out"; exit 1; fi
+          go vet ./...
+          go test -count=1 ./...
+          bash scripts/package-release.sh "$VERSION"
+          wc -c dist/*
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ncdu-zfs-${{ github.sha }}-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ncdu-zfs-native
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+    steps:
+      - *cli
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - name: Verify release assets
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum ncdu-zfs_"${GITHUB_REF_NAME#v}"_{freebsd_amd64,linux_amd64,linux_arm64}.tar.gz | cmp - SHA256SUMS
+      - *gate
+      - name: Publish existing tag
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            ncdu-zfs_"${GITHUB_REF_NAME#v}"_{freebsd_amd64,linux_amd64,linux_arm64}.tar.gz SHA256SUMS
