@@ -181,3 +181,20 @@ func (c Collector) DryRun(ctx context.Context, dataset, first, last string) (int
 	}
 	return n, nil
 }
+
+// HoldTags returns only the tags for the requested snapshot. The third
+// field is a platform-specific timestamp, not part of the tag.
+func (c Collector) HoldTags(ctx context.Context, snapshot string) ([]string, error) {
+	r, err := c.run(ctx, []string{"zfs", "holds", "-H", snapshot})
+	if err != nil {
+		return nil, err
+	}
+	var tags []string
+	for line := range strings.Lines(string(r.Stdout)) {
+		f := strings.SplitN(trimLine(line), "\t", 3)
+		if len(f) == 3 && f[0] == snapshot && f[1] != "" {
+			tags = append(tags, f[1])
+		}
+	}
+	return tags, nil
+}

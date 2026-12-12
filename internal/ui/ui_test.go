@@ -1,15 +1,19 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -216,6 +220,150 @@ func TestLabReclaim(t *testing.T) {
 				t.Fatalf("line wider than %d: %q", width, line)
 			}
 		}
+	}
+
+	// Sorting is visual only: measurements still refer to creation order.
+	m.key("h")
+	if m.index(0) != 3 || m.index(1) != 1 {
+		t.Fatal("held sort lost marginal attribution")
+	}
+	m.key("h")
+	target := func(input string) {
+		m.key("T")
+		for _, ch := range input {
+			m.key(string(ch))
+		}
+		complete(m.key("enter"))
+	}
+	target("500MiB")
+	if m.curve.Minimum == nil || m.curve.Minimum.N != 4 || m.progress.calls.Load() != 0 {
+		t.Fatal("wrong target or uncached curve")
+	}
+	m.key("c")
+	if m.command != "tank/snaptest2@s1%s4" {
+		t.Fatal(m.command)
+	}
+	m.key("esc")
+	target("700MiB")
+	if m.curve.Minimum != nil || !strings.Contains(m.curve.Blocker, "@s5") || !strings.Contains(m.curve.Blocker, "[keep]") {
+		t.Fatalf("%+v", m.curve)
+	}
+	m.key("c")
+	if m.modal != "" {
+		t.Fatal("offered an unreachable target")
+	}
+	m.key("g")
+	m.key("j")
+	m.key("v")
+	m.key("j")
+	m.key("j")
+	complete(m.key("enter"))
+	if m.freed == nil || *m.freed != 419512320 || m.progress.calls.Load() != 1 {
+		t.Fatal("expected one s2 through s4 dry run")
+	}
+	complete(m.key("enter"))
+	if m.progress.calls.Load() != 0 {
+		t.Fatal("repeated range was not cached")
+	}
+	m.key("c")
+	var out bytes.Buffer
+	m.output = &out
+	t.Setenv("TERM", "xterm")
+	m.key("y")()
+	if out.String() != ansi.SetSystemClipboard("zfs destroy tank/snaptest2@s2%s4") {
+		t.Error("clipboard range changed")
+	}
+	m.key("esc")
+	m.key("k")
+	m.key(" ")
+	if m.key("enter") != nil || m.freed != nil {
+		t.Fatal("measured disjoint snapshots")
+	}
+	complete(m.key("R"))
+	target("500MiB")
+	if m.progress.calls.Load() == 0 {
+		t.Error("refresh retained old reclaim results")
+	}
+}
+
+func TestTargetAndRange(t *testing.T) {
+	for text, want := range map[string]int64{"50G": 50 << 30, "avail+20GiB": 20 << 30, "10%": 11, "12.5%": 13, "100%": 101} {
+		if n, err := parseTarget(text, new(int64(101))); err != nil || n != want {
+			t.Errorf("%s: %d %v", text, n, err)
+		}
+	}
+	for _, s := range []string{"0", "-1", "101%", "avail+", "1e6%", "avail+10%"} {
+		if _, err := parseTarget(s, new(int64(101))); err == nil {
+			t.Error("accepted", s)
+		}
+	}
+	if _, err := parseTarget("50%", nil); err == nil {
+		t.Fatal("unknown space treated as zero")
+	}
+	if r, ok := contiguous(map[int]bool{3: true, 2: true, 4: true}); !ok || r != (span{2, 4}) {
+		t.Fatal(r)
+	}
+	if _, ok := contiguous(map[int]bool{2: true, 4: true}); ok {
+		t.Fatal("gap collapsed")
+	}
+}
+
+func TestExactGuard(t *testing.T) {
+	d := &model.Dataset{Name: "tank"}
+	for range 201 {
+		d.Snapshots = append(d.Snapshots, &model.Snapshot{UserRefs: new(int64)})
+	}
+	m := newBrowser(t.Context(), zfs.Collector{}, d.Name)
+	m.inv = &model.Inventory{Datasets: map[string]*model.Dataset{d.Name: d}}
+	m.latency = time.Second
+	m.setPanel("Snapshots")
+	if cmd := m.key("x"); cmd != nil || m.active != nil || !strings.Contains(m.View(), "201 dry runs") || !strings.Contains(m.View(), "3m21s") {
+		t.Fatal("missing confirmation or estimate")
+	}
+	m.key("esc")
+	if m.exact || m.active != nil {
+		t.Error("ran canceled request")
+	}
+	m.key("x")
+	if m.key("y") == nil || !m.exact || m.progress.planned != 201 {
+		t.Error("lost confirmed request")
+	}
+	m.key("esc")
+}
+
+func TestCommandTarget(t *testing.T) {
+	word, err := report.DestroyTarget("lab pool/My Data", "snap one", "snap two")
+	if err != nil || word != "'lab pool/My Data@snap one%snap two'" {
+		t.Fatal(word, err)
+	}
+	word, err = report.DestroyTarget("tank", "a", "a")
+	if err != nil || word != "tank@a" {
+		t.Fatal(word, err)
+	}
+	for _, bad := range []string{"a%b", "a;echo", "a\n", "a@b"} {
+		if _, err := report.DestroyTarget("tank", bad, "b"); err == nil {
+			t.Error("unsafe target", bad)
+		}
+	}
+}
+
+func TestRangeIdentity(t *testing.T) {
+	d := &model.Dataset{Name: "tank", Snapshots: []*model.Snapshot{
+		{Bookmark: model.Bookmark{GUID: "10"}}, {Bookmark: model.Bookmark{GUID: "11"}},
+	}}
+	r := span{0, 1}
+	key, ok := keyFor(d, r, false)
+	exact, _ := keyFor(d, r, true)
+	if !ok || key == exact {
+		t.Fatal("exact mode collision")
+	}
+	d.Snapshots[1].GUID = "12"
+	if other, _ := keyFor(d, r, false); key == other {
+		t.Fatal("replacement snapshot inherited a cached result")
+	}
+	d.Snapshots[0].GUID = "-"
+	if _, ok := keyFor(d, r, false); ok {
+		t.Fatal("cached unknown identity")
 	}
 }
 

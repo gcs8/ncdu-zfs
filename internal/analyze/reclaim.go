@@ -13,10 +13,11 @@ import (
 type DryRun func(ctx context.Context, dataset, first, last string) (int64, error)
 
 type Options struct {
-	Exact     bool
-	Target    int64
-	Budget    int // sampled mode only
-	Threshold int64
+	Exact      bool
+	SearchOnly bool // bisect to a target without refining unrelated jumps
+	Target     int64
+	Budget     int // sampled mode only
+	Threshold  int64
 }
 
 type Point struct {
@@ -39,13 +40,17 @@ type Curve struct {
 	Minimum         *Point  `json:"minimum,omitempty"`
 }
 
-func blocker(s *model.Snapshot) string {
+// Blocker returns the reason a snapshot cannot be included in a dry run.
+func Blocker(s *model.Snapshot) string {
 	switch {
 	case len(s.Clones) > 0:
 		return "clones: " + strings.Join(s.Clones, ", ")
 	case s.UserRefs == nil:
 		return "unknown hold count"
 	case *s.UserRefs > 0:
+		if *s.UserRefs == 1 {
+			return "1 user hold"
+		}
 		return fmt.Sprintf("%d user holds", *s.UserRefs)
 	}
 	return ""
@@ -64,7 +69,7 @@ func Reclaim(ctx context.Context, d *model.Dataset, run DryRun, opt Options) (Cu
 		if s.CreateTXG == nil {
 			return c, fmt.Errorf("%s: unknown createtxg", s.Name)
 		}
-		if reason := blocker(s); reason != "" {
+		if reason := Blocker(s); reason != "" {
 			c.Blocker = s.Name + ": " + reason
 			snaps = snaps[:j]
 			break
@@ -94,7 +99,7 @@ func Reclaim(ctx context.Context, d *model.Dataset, run DryRun, opt Options) (Cu
 		values[n] = v
 		return nil
 	}
-	if k <= 64 || opt.Exact {
+	if k == 1 || !opt.SearchOnly && (k <= 64 || opt.Exact) {
 		for n := 1; n <= k; n++ {
 			if err := probe(n); err != nil {
 				return c, err
@@ -142,6 +147,9 @@ func sample(k int, opt Options, values map[int]int64, probe func(int) error) err
 		return fmt.Errorf("sampling needs at least two calls")
 	}
 	intervals := min(8, budget-1)
+	if opt.SearchOnly {
+		intervals = 1
+	}
 	for j := 0; j <= intervals; j++ {
 		if err := probe(1 + j*(k-1)/intervals); err != nil {
 			return err
@@ -167,7 +175,7 @@ func sample(k int, opt Options, values map[int]int64, probe func(int) error) err
 				mid = (lo + hi) / 2
 				break
 			}
-			if delta := values[hi] - values[lo]; delta > jump && len(values)-1 < budget {
+			if delta := values[hi] - values[lo]; !opt.SearchOnly && delta > jump && len(values)-1 < budget {
 				jump, mid = delta, (lo+hi)/2
 			}
 		}
