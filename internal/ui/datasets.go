@@ -121,19 +121,23 @@ func stack(space analyze.Space, largest int64, width int) string {
 	var b strings.Builder
 	var sum float64
 	at := 0
-	for j, n := range []*int64{space.Dataset, space.Snapshots, space.Children, space.Reservation} {
-		sum += float64(*n)
+	parts := [...]int64{*space.Dataset, *space.Snapshots, *space.Children, *space.Reservation}
+	for j, n := range parts {
+		sum += float64(n)
 		end := min(width, int(math.Round(sum/float64(max(1, largest))*float64(width))))
-		if end == 0 && sum > 0 && *space.Used > 0 && float64(*space.Used)*float64(width) < float64(largest) {
-			end = 1
-		}
 		if end > at {
 			b.WriteString(bands[j].style.Render(strings.Repeat(bands[j].mark, end-at)))
 			at = end
 		}
 	}
-	if at == 0 && *space.Used > 0 {
-		b.WriteString("?")
+	if at == 0 && *space.Used > 0 && width > 0 {
+		// When all bands round away, credit the dominant one, not the first.
+		if peak := slices.Max(parts[:]); peak > 0 {
+			band := bands[slices.Index(parts[:], peak)]
+			b.WriteString(band.style.Render(band.mark))
+		} else {
+			b.WriteString("?")
+		}
 		at = 1
 	}
 	b.WriteString(dim.Render(strings.Repeat("·", width-at)))

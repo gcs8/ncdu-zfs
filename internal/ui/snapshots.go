@@ -12,6 +12,8 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
+const snapshotDetailWidth = 104
+
 func snapshotFields(s *model.Snapshot, p analyze.Point, w int) string {
 	created, unique, written, refer := "", "UNIQUE", "WRITTEN", "REFER"
 	holds, clones, reclaim, marginal := "HOLD", "CL", "RECLAIM", "MARGINAL"
@@ -34,7 +36,7 @@ func snapshotFields(s *model.Snapshot, p analyze.Point, w int) string {
 		fields += cell(created, 16)
 	}
 	fields += cell(unique, 11)
-	if w >= 104 {
+	if w >= snapshotDetailWidth {
 		fields += cell(written, 11) + cell(refer, 11)
 	}
 	return fields + cell(holds, 5) + cell(clones, 3) + cell(reclaim, 11) + cell(marginal, 11)
@@ -90,7 +92,11 @@ func (m *browser) snapshotsView() string {
 			if s.Creation != nil {
 				stamp += " " + time.Unix(*s.Creation, 0).Format("MST")
 			}
-			detail = fmt.Sprintf("%d/%d  %s  Written %s  Refer %s  %s", j+1, len(d.Snapshots), stamp, report.Size(s.Written), report.Size(s.Referenced), report.Text(s.ShortName()))
+			detail = fmt.Sprintf("%d/%d  %s", j+1, len(d.Snapshots), stamp)
+			if m.width < snapshotDetailWidth {
+				detail += "  Written " + report.Size(s.Written) + "  Refer " + report.Size(s.Referenced)
+			}
+			detail += "  " + report.Text(s.ShortName())
 		}
 	}
 	if len(rows) == 0 {

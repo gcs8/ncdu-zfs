@@ -2,6 +2,8 @@ module github.com/gcs8/ncdu-zfs
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/charmbracelet/bubbletea v1.3.11
 	github.com/charmbracelet/lipgloss v1.1.1

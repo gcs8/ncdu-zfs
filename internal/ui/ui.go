@@ -144,7 +144,7 @@ func (m *browser) finish(r result) {
 	}
 	m.open(m.dir, focus)
 	// Never silently retarget an open panel if the selected dataset vanished.
-	if m.panel != "ARC" && focus != m.focusID() {
+	if m.panel != "ARC" && (focus != m.focusID() || m.selected() == nil) {
 		m.setPanel("")
 	} else {
 		m.setPanel(m.panel)
@@ -331,13 +331,13 @@ func (m *browser) focusID() string {
 	if m.inv == nil {
 		return ""
 	}
+	if m.dir == "" && len(m.inv.Pools) > 0 {
+		return m.inv.Pools[m.list.at].Name
+	}
 	if m.dir != "" && m.list.at > 0 {
 		return m.rows[m.list.at-1].id()
 	}
-	if d := m.selected(); d != nil {
-		return d.Name
-	}
-	return ""
+	return m.dir
 }
 
 func (m *browser) open(dir, focus string) {

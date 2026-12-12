@@ -122,6 +122,19 @@ func TestZeroSnapshotSpace(t *testing.T) {
 	}
 }
 
+func TestTinyStack(t *testing.T) {
+	// tank/Media Files: a little local metadata, almost all space in children.
+	s := analyze.Breakdown(model.Properties{
+		"used": {Value: "52746240"}, "usedbydataset": {Value: "98304"},
+		"usedbychildren": {Value: "52647936"}, "usedbysnapshots": {Value: "0"}, "usedbyrefreservation": {Value: "0"},
+	})
+	for _, cols := range []int{80, 120} {
+		if got := stack(s, 1092616192, barWidth(cols)); !strings.Contains(got, "▒") || strings.Contains(got, "█") {
+			t.Errorf("%d columns: %q", cols, got)
+		}
+	}
+}
+
 func TestColumns(t *testing.T) {
 	if got := nameCell("friendly", "pool-id", "", 8, false); got != "friendly" {
 		t.Errorf("clipped exact fit: %q", got)
