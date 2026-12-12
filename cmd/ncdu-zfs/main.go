@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -19,6 +20,22 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/ui"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
+
+var version string // Set by -ldflags "-X main.version=..." in release builds.
+
+func buildVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				return s.Value
+			}
+		}
+	}
+	return "devel"
+}
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -54,13 +71,15 @@ func (o options) backend() (runner.Runner, error) {
 func run(ctx context.Context, args []string, out io.Writer) error {
 	var o options
 	f := flag.NewFlagSet("ncdu-zfs", flag.ContinueOnError)
+	showVersion := f.Bool("version", false, "print the release version or VCS revision and exit")
 	f.StringVar(&o.host, "ssh", "", "inspect [user@]host via SSH")
 	f.BoolVar(&o.sudo, "sudo", false, "allow sudo -n only for opt-in zdb or zfs diff")
 	f.StringVar(&o.record, "record", "", "record commands in a new directory (private data)")
 	f.StringVar(&o.replay, "replay", "", "read a recorded directory instead of executing commands")
 	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per command")
 	f.Usage = func() {
-		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs [flags] [pool|dataset]
+		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs --version
+       ncdu-zfs [flags] [pool|dataset]
        ncdu-zfs [flags] report [--json] [pool|dataset]
        ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET
        ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL`)
@@ -89,6 +108,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if err := f.Parse(f.Args()[1:]); err != nil {
 			return err
 		}
+	}
+	if *showVersion {
+		_, err := fmt.Fprintln(out, "ncdu-zfs", buildVersion())
+		return err
 	}
 	var invalid string
 	var timeoutSet bool
