@@ -42,18 +42,19 @@ type Curve struct {
 
 // Blocker returns the reason a snapshot cannot be included in a dry run.
 func Blocker(s *model.Snapshot) string {
-	switch {
-	case len(s.Clones) > 0:
-		return "clones: " + strings.Join(s.Clones, ", ")
-	case s.UserRefs == nil:
-		return "unknown hold count"
-	case *s.UserRefs > 0:
-		if *s.UserRefs == 1 {
-			return "1 user hold"
-		}
-		return fmt.Sprintf("%d user holds", *s.UserRefs)
+	var reasons []string
+	if len(s.Clones) > 0 {
+		reasons = append(reasons, "clones: "+strings.Join(s.Clones, ", "))
 	}
-	return ""
+	switch {
+	case s.UserRefs == nil:
+		reasons = append(reasons, "unknown hold count")
+	case *s.UserRefs == 1:
+		reasons = append(reasons, "1 user hold")
+	case *s.UserRefs > 1:
+		reasons = append(reasons, fmt.Sprintf("%d user holds", *s.UserRefs))
+	}
+	return strings.Join(reasons, "; ")
 }
 
 func Reclaim(ctx context.Context, d *model.Dataset, run DryRun, opt Options) (Curve, error) {

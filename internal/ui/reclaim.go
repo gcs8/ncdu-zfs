@@ -57,25 +57,56 @@ func contiguous(marks map[int]bool) (span, bool) {
 	return r, r.first >= 0 && r.last-r.first+1 == len(marks)
 }
 
-type rangeKey struct {
-	dataset, first, last string
-	exact                bool
+// ZFS expands % by TXG, not by list position. Do not offer a command
+// unless its expansion agrees with the selection, including tied endpoints.
+func (r span) validate(snaps []*model.Snapshot) (*model.Snapshot, error) {
+	if r.first < 0 || r.last < r.first || r.last >= len(snaps) {
+		return nil, fmt.Errorf("invalid snapshot range")
+	}
+	for _, s := range snaps {
+		if s.CreateTXG == nil {
+			return nil, fmt.Errorf("unknown createtxg for %s; refresh before measuring", s.Name)
+		}
+	}
+	lo, hi := *snaps[r.first].CreateTXG, *snaps[r.last].CreateTXG
+	mismatch := false
+	for i, s := range snaps {
+		inside := lo <= *s.CreateTXG && *s.CreateTXG <= hi
+		if inside {
+			if reason := analyze.Blocker(s); reason != "" {
+				return s, fmt.Errorf("blocked at @%s: %s", s.ShortName(), reason)
+			}
+		}
+		if inside != (i >= r.first && i <= r.last) {
+			mismatch = true
+		}
+	}
+	if mismatch {
+		return nil, fmt.Errorf("TXG range differs from highlighted snapshots; refresh and reselect")
+	}
+	return nil, nil
 }
 
-func keyFor(d *model.Dataset, r span, exact bool) (rangeKey, bool) {
+type rangeKey struct{ dataset, first, last string }
+type curveKey struct {
+	rangeKey
+	exact bool
+}
+
+func keyFor(d *model.Dataset, r span) (rangeKey, bool) {
 	a, b := d.Snapshots[r.first].GUID, d.Snapshots[r.last].GUID
-	return rangeKey{d.Name, a, b, exact}, a != "" && b != "" && a != "-" && b != "-"
+	return rangeKey{d.Name, a, b}, a != "" && b != "" && a != "-" && b != "-"
 }
 
 // The runner token serializes access. Refresh swaps in a fresh cache, so
 // even a late completion cannot populate another inventory's results.
 type reclaimCache struct {
 	ranges map[rangeKey]int64
-	curves map[rangeKey]*analyze.Curve
+	curves map[curveKey]*analyze.Curve
 }
 
 func newCache() *reclaimCache {
-	return &reclaimCache{make(map[rangeKey]int64), make(map[rangeKey]*analyze.Curve)}
+	return &reclaimCache{make(map[rangeKey]int64), make(map[curveKey]*analyze.Curve)}
 }
 
 // Before any dry run, observed command latency provides a rough baseline.
@@ -142,7 +173,7 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 	out := result{job: ctx}
 	snaps := d.Snapshots
 	probe := func(r span) (int64, error) {
-		key, ok := keyFor(d, r, opt.Exact)
+		key, ok := keyFor(d, r)
 		if v, found := cache.ranges[key]; ok && found {
 			p.cached.Add(1)
 			return v, nil
@@ -160,22 +191,23 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 		return n, nil
 	}
 	if marked != nil {
-		for _, s := range snaps[marked.first : marked.last+1] {
-			if reason := analyze.Blocker(s); reason != "" {
-				extra, err := holdDetail(ctx, c, s)
-				out.err = errors.Join(fmt.Errorf("blocked at @%s: %s%s", s.ShortName(), reason, extra), err)
-				return out
+		if blocked, err := marked.validate(snaps); err != nil {
+			out.err = err
+			if blocked != nil {
+				extra, tagErr := holdDetail(ctx, c, blocked)
+				out.err = errors.Join(fmt.Errorf("%w%s", err, extra), tagErr)
 			}
+			return out
 		}
 		n, err := probe(*marked)
 		out.freed, out.err = &n, err
 		return out
 	}
 	k := prefix(d)
-	var key rangeKey
+	key := curveKey{exact: opt.Exact}
 	var valid bool
 	if k > 0 {
-		key, valid = keyFor(d, span{0, k - 1}, opt.Exact)
+		key.rangeKey, valid = keyFor(d, span{0, k - 1})
 	}
 	if saved := cache.curves[key]; valid && saved != nil && (!saved.Sampled || saved.Target == opt.Target) {
 		// A full curve answers every new target without dropping known held values.

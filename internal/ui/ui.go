@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -54,11 +55,40 @@ type result struct {
 }
 type tick struct{ job context.Context }
 
+// The renderer and OSC 52 commands write from different goroutines.
+type lockedWriter struct {
+	mu  sync.Mutex
+	out io.Writer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.out.Write(p)
+}
+
+func serialized(out io.Writer) io.Writer {
+	w := &lockedWriter{out: out}
+	// Preserve Bubble Tea's term.File detection without promoting an
+	// underlying WriteString method that would bypass the lock.
+	type terminal interface {
+		io.ReadCloser
+		Fd() uintptr
+	}
+	if f, ok := out.(terminal); ok {
+		return struct {
+			*lockedWriter
+			terminal
+		}{w, f}
+	}
+	return w
+}
+
 func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer) error {
 	ctx, cancel := context.WithCancel(ctx)
 	m := newBrowser(ctx, c, scope)
-	m.output = out
-	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithOutput(out)).Run()
+	m.output = serialized(out)
+	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithOutput(m.output)).Run()
 	// Bubble Tea does not join outstanding commands. Drain the active IO
 	// before the CLI closes the SSH master or the recording directory.
 	cancel()
@@ -193,8 +223,12 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyMsg:
 		if v.Paste && m.modal == "target" {
+			if !m.modalFits() {
+				return m, nil
+			}
 			for _, ch := range v.Runes {
 				if ch >= 32 && ch < 127 && len(m.input) < 64 {
+					m.notice = ""
 					m.input += string(ch)
 				}
 			}
@@ -235,6 +269,9 @@ func (m *browser) key(k string) tea.Cmd {
 	if k == "ctrl+c" || k == "q" && !m.help && m.panel == "" {
 		m.stop()
 		return tea.Quit
+	}
+	if !m.visual && k != "shift+up" && k != "shift+down" {
+		m.anchor = -1
 	}
 	if m.modal != "" {
 		return m.modalKey(k)

@@ -42,6 +42,15 @@ func snapshotFields(s *model.Snapshot, p analyze.Point, w int) string {
 	return fields + cell(holds, 5) + cell(clones, 3) + cell(reclaim, 11)
 }
 
+func rangeLabel(d *model.Dataset, r span, room int) string {
+	first := clip(report.Text(d.Snapshots[r.first].ShortName()), room)
+	if r.first == r.last {
+		return " (" + first + ")"
+	}
+	last := clip(report.Text(d.Snapshots[r.last].ShortName()), room)
+	return " (" + first + " … " + last + ")"
+}
+
 func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 	order := "oldest first"
 	if m.heldOrder != nil {
@@ -74,9 +83,16 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 			amounts := fmt.Sprintf(": frees %s (target %s)", report.Size(&p.Reclaim), report.Size(&m.target))
 			room := (m.width - lipgloss.Width(label+amounts) - 8) / 2
 			if room >= 2 {
-				label += fmt.Sprintf(" (%s … %s)", clip(report.Text(d.Snapshots[0].ShortName()), room), clip(report.Text(d.Snapshots[p.N-1].ShortName()), room))
+				label += rangeLabel(d, span{0, p.N - 1}, room)
 			}
 			summary = label + amounts
+			if m.curve.Blocker == "" {
+				if m.curve.Gap != nil && *m.curve.Gap != 0 {
+					note = "c preview command  ·  gap " + report.Size(m.curve.Gap)
+				} else {
+					note = "c preview command   u clear target"
+				}
+			}
 		} else {
 			var total int64
 			if n := len(m.curve.Points); n > 0 {
@@ -89,7 +105,7 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 		if !ok {
 			return fmt.Sprintf("%d marked · only contiguous ranges can be measured exactly", len(m.marks)), "Space toggle  ·  u clear  ·  h chronological order"
 		}
-		summary = fmt.Sprintf("Marked %d (%s … %s)", len(m.marks), clip(report.Text(d.Snapshots[r.first].ShortName()), 16), clip(report.Text(d.Snapshots[r.last].ShortName()), 16))
+		summary = fmt.Sprintf("Marked %d", len(m.marks)) + rangeLabel(d, r, 16)
 		if m.freed != nil {
 			summary += " · frees " + report.Size(m.freed)
 			note = "c preview command   u clear marks"
@@ -103,6 +119,9 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 func (m *browser) snapshotsView() string {
 	d := m.selected()
 	title := "Snapshots"
+	if m.visual {
+		title += " · VISUAL"
+	}
 	if m.target > 0 || len(m.marks) > 0 {
 		if m.heldOrder != nil {
 			title += " · held ↓"
@@ -153,7 +172,12 @@ func (m *browser) snapshotsView() string {
 			}
 			detail += "  " + report.Text(s.ShortName())
 			if s.Used != nil && p.Marginal != nil && *p.Marginal > 0 && *p.Marginal/2 >= *s.Used {
-				detail = fmt.Sprintf("Held %s vs unique %s: blocks shared with older snapshots.", report.Size(p.Marginal), report.Size(s.Used))
+				hint := "  ·  shared with older snapshots"
+				if m.width < snapshotDetailWidth {
+					hint = "  ·  shared blocks"
+				}
+				pos := fmt.Sprintf("%d/%d  %s  ", i+1, len(d.Snapshots), stamp)
+				detail = pos + clip(report.Text(s.ShortName()), m.width-2-lipgloss.Width(pos+hint)) + hint
 			}
 		}
 	}

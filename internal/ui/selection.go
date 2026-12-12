@@ -24,6 +24,7 @@ type snapshotState struct {
 	heldOrder             []int // display position -> chronological index; nil is oldest first
 	marks                 map[int]bool
 	anchor                int
+	visual                bool
 	marked                *span
 	freed                 *int64
 	target                int64
@@ -59,7 +60,7 @@ func (m *browser) sortHeld(enable bool) {
 
 func (m *browser) resetMarks() {
 	m.marks = nil
-	m.anchor = -1
+	m.anchor, m.visual = -1, false
 	m.marked = nil
 	m.freed = nil
 }
@@ -75,7 +76,7 @@ func (m *browser) mark(i int, extend bool) {
 		}
 		return
 	}
-	m.anchor = -1
+	m.anchor, m.visual = -1, false
 	if m.marks == nil {
 		m.marks = make(map[int]bool)
 	}
@@ -103,13 +104,13 @@ func (m *browser) snapshotKey(k string) tea.Cmd {
 			m.notice = "Press r to measure held space first"
 			return nil
 		}
-		m.anchor = -1
+		m.anchor, m.visual = -1, false
 		m.sortHeld(m.heldOrder == nil)
 		if m.heldOrder != nil {
 			m.detail = cursor{}
 		}
 	case "x":
-		if !m.exact && count > 200 {
+		if !m.exact && prefix(d) > 200 {
 			m.modal = "confirm"
 			return nil
 		}
@@ -121,7 +122,7 @@ func (m *browser) snapshotKey(k string) tea.Cmd {
 				m.notice = "Only contiguous chronological ranges can be measured exactly"
 				return nil
 			}
-			m.anchor = -1
+			m.anchor, m.visual = -1, false
 			m.marked = &r
 			m.freed = nil
 		} else if k == "enter" {
@@ -141,14 +142,17 @@ func (m *browser) snapshotKey(k string) tea.Cmd {
 		if count == 0 {
 			return nil
 		}
-		if k == "v" && m.anchor >= 0 {
-			m.anchor = -1
+		if k == "v" && m.visual {
+			m.anchor, m.visual = -1, false
 			return nil
 		}
 		if k == "v" || strings.HasPrefix(k, "shift+") {
 			if m.heldOrder != nil {
 				m.notice = "Press h for chronological order before extending a range"
 				return nil
+			}
+			if k == "v" {
+				m.visual = true
 			}
 			if m.anchor < 0 {
 				m.anchor = m.detail.at
@@ -181,6 +185,10 @@ func (m *browser) preview() {
 		return
 	}
 	d := m.selected()
+	if _, err := r.validate(d.Snapshots); err != nil {
+		m.notice = err.Error()
+		return
+	}
 	word, err := report.DestroyTarget(d.Name, d.Snapshots[r.first].ShortName(), d.Snapshots[r.last].ShortName())
 	if err != nil {
 		m.notice = err.Error()
@@ -191,12 +199,12 @@ func (m *browser) preview() {
 }
 
 func (m *browser) modalKey(k string) tea.Cmd {
-	if k == "esc" || k == "q" {
+	if k == "esc" || k == "q" && m.modal != "target" {
 		m.modal = ""
 		m.notice = ""
 		return nil
 	}
-	if m.width < 68 || m.height < 10 {
+	if !m.modalFits() {
 		return nil
 	}
 	switch m.modal {
@@ -209,6 +217,7 @@ func (m *browser) modalKey(k string) tea.Cmd {
 			m.modal = ""
 		}
 	case "target":
+		before := m.input
 		switch k {
 		case "enter":
 			d := m.selected()
@@ -237,11 +246,11 @@ func (m *browser) modalKey(k string) tea.Cmd {
 				m.input += k
 			}
 		}
+		if before != m.input {
+			m.notice = ""
+		}
 	case "command":
 		if k == "y" {
-			if lipgloss.Height(m.modalText()) > m.height-2 {
-				return nil
-			}
 			out := m.output
 			if out == nil || os.Getenv("TERM") == "dumb" {
 				m.notice = "Select the command above to copy manually"
@@ -279,13 +288,30 @@ func (m *browser) modalText() string {
 	if m.notice != "" {
 		lines = append(lines, warning.Render(clip(report.Text(m.notice), w)))
 	}
-	return ansi.Hardwrap(strings.Join(lines, "\n"), w, true)
+	text := strings.Join(lines, "\n")
+	if m.modal == "command" {
+		return text
+	}
+	return ansi.Hardwrap(text, w, true)
+}
+
+func (m *browser) modalFits() bool {
+	if m.width < 68 || m.height < 10 {
+		return false
+	}
+	text := m.modalText()
+	return lipgloss.Height(text) <= m.height-2 && lipgloss.Width(text) <= m.width
 }
 
 func (m *browser) modalView() string {
-	text := m.modalText()
-	if lipgloss.Height(text) > m.height-2 {
+	if !m.modalFits() {
 		return "Enlarge terminal to view the full dialog. Esc closes it."
+	}
+	text := m.modalText()
+	// Keep commands at column zero on their own unwrapped lines. Bubble
+	// Tea truncates over-wide lines, so never display a partial command.
+	if m.modal == "command" {
+		return lipgloss.PlaceVertical(m.height, lipgloss.Center, text)
 	}
 	box := lipgloss.NewStyle().Padding(0, 1).Border(lipgloss.RoundedBorder()).Render(text)
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)

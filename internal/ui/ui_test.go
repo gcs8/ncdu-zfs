@@ -235,6 +235,10 @@ func TestLabReclaim(t *testing.T) {
 		}
 		complete(m.key("enter"))
 	}
+	complete(m.key("x"))
+	if m.progress.calls.Load() != 0 || m.progress.cached.Load() != 4 {
+		t.Error("exact curve repeated prefix dry runs")
+	}
 	target("500MiB")
 	if m.curve.Minimum == nil || m.curve.Minimum.N != 4 || m.progress.calls.Load() != 0 {
 		t.Fatal("wrong target or uncached curve")
@@ -267,7 +271,7 @@ func TestLabReclaim(t *testing.T) {
 	}
 	m.key("c")
 	var out bytes.Buffer
-	m.output = &out
+	m.output = serialized(&out)
 	t.Setenv("TERM", "xterm")
 	m.key("y")()
 	if out.String() != ansi.SetSystemClipboard("zfs destroy tank/snaptest2@s2%s4") {
@@ -329,6 +333,12 @@ func TestExactGuard(t *testing.T) {
 		t.Error("lost confirmed request")
 	}
 	m.key("esc")
+	m.exact = false
+	*d.Snapshots[200].UserRefs = 1
+	if m.key("x") == nil || m.modal != "" || m.progress.planned != 200 {
+		t.Error("guard counted blocked snapshots")
+	}
+	m.key("esc")
 }
 
 func TestCommandTarget(t *testing.T) {
@@ -347,22 +357,100 @@ func TestCommandTarget(t *testing.T) {
 	}
 }
 
+func TestClipboardDuringRender(t *testing.T) {
+	t.Setenv("TERM", "xterm")
+	var out bytes.Buffer
+	m := newBrowser(t.Context(), zfs.Collector{}, "")
+	m.output = serialized(&out)
+	m.modal, m.command = "command", "tank@s1%s2"
+	copyCmd := m.key("y")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 100 {
+			_, _ = m.output.Write([]byte("frame"))
+		}
+	}()
+	for range 100 {
+		copyCmd()
+	}
+	<-done
+	if strings.Count(out.String(), ansi.SetSystemClipboard("zfs destroy tank@s1%s2")) != 100 {
+		t.Fatal("clipboard writes interleaved")
+	}
+}
+
+func TestRangeTXG(t *testing.T) {
+	replay, err := runner.NewReplay("../../testdata/lab-zfs-2.2.2/report", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := zfs.Collector{Runner: replay}
+	inv, err := c.Collect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := inv.Datasets["tank/snaptest2"]
+	m := newBrowser(t.Context(), c, d.Name)
+	m.inv = inv
+	m.setPanel("Snapshots")
+	r := span{0, 1}
+	m.marked = &r
+	m.marks = map[int]bool{0: true, 1: true}
+	m.freed = new(int64)
+	// s5 is held and outside the highlighted slice. Its true TXG might
+	// be inside the range or equal to its endpoint.
+	for _, txg := range []*int64{nil, d.Snapshots[1].CreateTXG} {
+		d.Snapshots[4].CreateTXG = txg
+		d.Snapshots[4].Clones = []string{"tank/clone"}
+		p := &progress{}
+		got := m.cache.measure(t.Context(), c, d, analyze.Options{}, &r, p)
+		if txg != nil && (got.err == nil || !strings.Contains(got.err.Error(), "clones: tank/clone; 1 user hold [keep]")) {
+			t.Error("missed held snapshot at endpoint TXG")
+		}
+		if got.err == nil || p.calls.Load() != 0 {
+			t.Error("measured an unsafe TXG interval")
+		}
+		m.preview()
+		if m.modal != "" {
+			t.Error("offered unsafe command")
+		}
+	}
+}
+
+func TestShiftExtension(t *testing.T) {
+	d := &model.Dataset{Name: "tank", Snapshots: []*model.Snapshot{{}, {}, {}, {}}}
+	m := newBrowser(t.Context(), zfs.Collector{}, d.Name)
+	m.inv = &model.Inventory{Datasets: map[string]*model.Dataset{d.Name: d}}
+	m.setPanel("Snapshots")
+	m.key("shift+down")
+	m.key("shift+down")
+	m.key("j")
+	if r, ok := contiguous(m.marks); !ok || r != (span{0, 2}) {
+		t.Error("plain move changed marks", m.marks)
+	}
+	m.key("v")
+	m.key("k")
+	if r, ok := contiguous(m.marks); !ok || r != (span{2, 3}) {
+		t.Error("visual mode lost its anchor", m.marks)
+	}
+}
+
 func TestRangeIdentity(t *testing.T) {
 	d := &model.Dataset{Name: "tank", Snapshots: []*model.Snapshot{
 		{Bookmark: model.Bookmark{GUID: "10"}}, {Bookmark: model.Bookmark{GUID: "11"}},
 	}}
 	r := span{0, 1}
-	key, ok := keyFor(d, r, false)
-	exact, _ := keyFor(d, r, true)
-	if !ok || key == exact {
-		t.Fatal("exact mode collision")
+	key, ok := keyFor(d, r)
+	if !ok {
+		t.Fatal("valid GUID range not cacheable")
 	}
 	d.Snapshots[1].GUID = "12"
-	if other, _ := keyFor(d, r, false); key == other {
+	if other, _ := keyFor(d, r); key == other {
 		t.Fatal("replacement snapshot inherited a cached result")
 	}
 	d.Snapshots[0].GUID = "-"
-	if _, ok := keyFor(d, r, false); ok {
+	if _, ok := keyFor(d, r); ok {
 		t.Fatal("cached unknown identity")
 	}
 }
