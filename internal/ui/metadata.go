@@ -184,12 +184,15 @@ func (p metadataPanel) status() string {
 func (p metadataPanel) lines(w int) []string {
 	if p.plan != nil {
 		if p.plan.Unavailable != "" {
-			return []string{warning.Render(report.Text(p.plan.Unavailable))}
+			return strings.Split(warning.Render(ansi.Wrap(report.Text(p.plan.Unavailable), w, "")), "\n")
 		}
-		return []string{bold.Render(report.Command(p.plan.Argv...)), "",
+		lines := []string{bold.Render(report.Command(p.plan.Argv...)), "",
 			warning.Render("Read-only: reads every block pointer in the pool."),
-			"Can take minutes to hours and cause heavy I/O on large pools.",
-			"Usually requires root. Use --sudo for non-interactive sudo -n."}
+			"Can take minutes to hours and cause heavy I/O on large pools."}
+		if len(p.plan.Argv) > 0 && p.plan.Argv[0] != "sudo" {
+			lines = append(lines, "Usually requires root. Use --sudo for non-interactive sudo -n.")
+		}
+		return lines
 	}
 	if p.data == nil {
 		return nil
@@ -225,7 +228,10 @@ func (m *browser) metadataView() string {
 	title := "Metadata  /  " + report.Text(p.pool.Name)
 	summary := "Pool allocated: " + report.Size(p.pool.Allocated)
 	header, note, detail := "", "", ""
-	hints := []string{"r plan", "Esc back"}
+	hints := []string{"Esc back"}
+	if p.plan == nil && p.data == nil && m.active == nil {
+		hints = []string{"r plan", "Esc back"}
+	}
 	if p.plan != nil && len(p.plan.Argv) > 0 {
 		header = "Traversal command"
 		note = "Press Enter twice to run · Esc to cancel"
@@ -245,7 +251,10 @@ func (m *browser) metadataView() string {
 			header = "Space and allocation classes"
 		}
 		hints = []string{"r re-run", "↑↓ scroll", "PgUp PgDn page", "Esc back"}
-		detail = fmt.Sprintf("Lines %d–%d of %d", m.detail.at+1, min(len(m.lines), m.detail.at+m.page()), len(m.lines))
+		if m.width < 120 && !p.how {
+			note = "Wider terminal shows raw mirror columns"
+		}
+		detail = dim.Render(fmt.Sprintf("Lines %d–%d of %d", m.detail.at+1, min(len(m.lines), m.detail.at+m.page()), len(m.lines)))
 	}
 	if m.metadata.Host != "" {
 		summary += " · " + report.Text(m.metadata.Host)

@@ -66,6 +66,10 @@ and host opens with its age. Otherwise the browser shows the exact `zdb`
 command and allocated size. A traversal is read-only but can generate heavy
 I/O for hours. **Press Enter twice to start**; Esc cancels. If the host
 requires root, start the browser with `--sudo` to allow `sudo -n` for zdb.
+This requires a PTY. Without `--sudo`, remote zdb uses a separate SSH
+connection and stops when its input closes. During a traversal, only Esc
+or Ctrl-C cancels it. If local sudo has not exited after five seconds, the
+browser reports its PID so you can check whether zdb is still running.
 
 Use `?` or `h` for the calculations and `r` to preview a new traversal.
 Results include the special allocation at capture time, top metadata types
@@ -112,7 +116,8 @@ go build ./cmd/ncdu-zfs
 
 These recordings come from synthetic workloads on an OpenZFS 2.2.2 lab VM.
 Omit `--replay` to inspect local ZFS, or use `--ssh user@host` for a remote
-system. `--timeout` limits each command (default `30s`, `12h` for zdb). `--record DIR`
+system. `--timeout` limits ordinary queries (default `30s`);
+`--zdb-timeout` limits traversals independently (default `12h`). `--record DIR`
 captures raw output, including private names and user properties. Keep it
 private. Replay never falls back to live commands. The `report` fixture
 combines the lab inventory with `tank/snaptest2` prefixes, its hold tags

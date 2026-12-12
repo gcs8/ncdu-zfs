@@ -49,7 +49,7 @@ func main() {
 type options struct {
 	host, record, replay string
 	sudo                 bool
-	timeout              time.Duration
+	timeout, zdbTimeout  time.Duration
 }
 
 func (o options) backend() (runner.Runner, error) {
@@ -60,9 +60,9 @@ func (o options) backend() (runner.Runner, error) {
 		return runner.NewReplay(o.replay, o.sudo)
 	}
 	if o.host != "" {
-		return runner.NewSSH(o.host, o.timeout, o.sudo)
+		return runner.NewSSH(o.host, o.timeout, o.zdbTimeout, o.sudo)
 	}
-	return runner.Local{Timeout: o.timeout, Sudo: o.sudo}, nil
+	return runner.Local{Timeout: o.timeout, ZDBTimeout: o.zdbTimeout, Sudo: o.sudo}, nil
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
@@ -73,7 +73,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	f.BoolVar(&o.sudo, "sudo", false, "allow sudo -n only for opt-in zdb or zfs diff")
 	f.StringVar(&o.record, "record", "", "record commands in a new directory (private data)")
 	f.StringVar(&o.replay, "replay", "", "read a recorded directory instead of executing commands")
-	f.DurationVar(&o.timeout, "timeout", 0, "time limit per command (default 30s, 12h for zdb)")
+	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per query, excluding zdb")
+	f.DurationVar(&o.zdbTimeout, "zdb-timeout", 12*time.Hour, "time limit for zdb")
 	f.Usage = func() {
 		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs --version
        ncdu-zfs [flags] [pool|dataset]
@@ -111,11 +112,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	var invalid string
-	var timeoutSet bool
 	f.Visit(func(v *flag.Flag) {
-		if v.Name == "timeout" {
-			timeoutSet = true
-		}
 		if v.Value.String() == "" {
 			invalid = v.Name
 		}
@@ -151,7 +148,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return metadataFile(out, scope, from, *asJSON)
 		}
 	}
-	if timeoutSet && o.timeout <= 0 {
+	if o.zdbTimeout <= 0 {
+		return errors.New("zdb-timeout must be positive")
+	}
+	if o.timeout <= 0 {
 		return errors.New("timeout must be positive")
 	}
 	r, err := o.backend()

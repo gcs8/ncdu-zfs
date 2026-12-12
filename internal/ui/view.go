@@ -112,6 +112,8 @@ func (m *browser) keybar(hints ...string) string {
 	}
 	if m.panel == "Metadata" {
 		switch {
+		case m.active != nil && !m.meta.started.IsZero():
+			return "Esc cancel"
 		case m.active != nil:
 			tail = "q close"
 		case m.meta.how:

@@ -3,6 +3,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -164,15 +166,28 @@ func (m *browser) background(work func(context.Context) result) tea.Cmd {
 }
 
 func (m *browser) finish(r result) {
+	// Even a canceled job can report a privileged process left behind.
+	var orphan *runner.OrphanError
+	if errors.As(r.err, &orphan) {
+		if r.job == m.active {
+			m.stop()
+			m.meta.started = time.Time{}
+		}
+		m.notice = orphan.Error()
+		return
+	}
 	if r.job != m.active {
 		return
 	}
 	m.stop()
 	if r.meta != nil {
 		m.meta = *r.meta
+		m.notice = ""
 		m.detail = cursor{}
 		m.panelLines()
-		if r.err != nil {
+		if errors.Is(r.err, runner.ErrNoPTY) {
+			m.notice = runner.ErrNoPTY.Error()
+		} else if r.err != nil {
 			m.notice = r.err.Error()
 		}
 		return
@@ -297,6 +312,10 @@ func (m *browser) key(k string) tea.Cmd {
 	}
 	if m.modal != "" {
 		return m.modalKey(k)
+	}
+	if m.panel == "Metadata" && m.active != nil && !m.meta.started.IsZero() && k != "esc" {
+		m.notice = "zdb running: Esc to cancel"
+		return nil
 	}
 	if m.panel == "Metadata" && !m.help {
 		if k != "enter" {

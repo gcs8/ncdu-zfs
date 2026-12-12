@@ -1,6 +1,7 @@
 package zfs
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -136,9 +137,35 @@ func parseType(f []string) (TypeRow, error) {
 
 var typeHeader = regexp.MustCompile(`(?m)^\s*Blocks\s+LSIZE\s+PSIZE\s+ASIZE\s+avg\s+comp\s+%Total\s+Type[ \t\r]*$`)
 
+// A PTY emits CRLF and redraws progress with bare CR. Preserve only the
+// final version of each line. Discard the login/sudo preamble, never skip
+// unexpected lines inside a table to make an incomplete capture parse.
+func zdbOutput(data []byte) []byte {
+	if bytes.IndexByte(data, '\r') >= 0 {
+		var clean bytes.Buffer
+		for line := range bytes.Lines(data) {
+			line = bytes.TrimSuffix(line, []byte("\r\n"))
+			line = bytes.TrimSuffix(line, []byte("\n"))
+			clean.Write(line[bytes.LastIndexByte(line, '\r')+1:])
+			clean.WriteByte('\n')
+		}
+		data = clean.Bytes()
+	}
+	for len(data) > 0 {
+		line, rest, _ := bytes.Cut(data, []byte("\n"))
+		line = bytes.TrimSpace(line)
+		if bytes.HasPrefix(line, []byte("Traversing all blocks")) || bytes.HasPrefix(line, []byte("bp count:")) {
+			return data
+		}
+		data = rest
+	}
+	return nil
+}
+
 // ParseZDB handles the unscaled -P -Lbbbs tables, not the unrelated
 // non-pointer histogram before them or individual -s devices.
 func ParseZDB(data []byte) (*ZDB, error) {
+	data = zdbOutput(data)
 	loc := typeHeader.FindIndex(data)
 	if loc == nil {
 		return nil, fmt.Errorf("missing zdb block table (use -P -Lbbbs)")

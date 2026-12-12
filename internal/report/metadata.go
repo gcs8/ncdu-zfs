@@ -163,6 +163,9 @@ func writeSizing(b *strings.Builder, m *analyze.Metadata, width int) {
 		if width < 96 {
 			columns = 4
 		}
+		if width < 78 {
+			columns = 3
+		}
 	}
 	table := tabwriter.NewWriter(b, 0, 0, padding, ' ', 0)
 	labels := []string{header, "Small file data", "Used", "Usable at 75%", "Raw 2-way", "Raw 3-way"}

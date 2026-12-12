@@ -1,6 +1,7 @@
 package zfs
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -258,7 +259,7 @@ func TestCaptureIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CACHE_HOME", link)
-	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "lab", MaxCopies: 3, End: time.Unix(1, 0), Stdout: []byte("raw")}
+	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "lab", MaxCopies: 3, End: time.Unix(1, 0), Stdout: []byte("Traversing all blocks ...")}
 	if err := c.Save("42"); err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +271,7 @@ func TestCaptureIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := LatestCapture("42", "lab")
-	if err != nil || got == nil || got.MaxCopies != 3 || string(got.Stdout) != "raw" {
+	if err != nil || got == nil || got.MaxCopies != 3 || string(got.Stdout) != "Traversing all blocks ..." {
 		t.Fatal(got, err)
 	}
 	if err := os.Remove(bad); err != nil {
@@ -296,5 +297,27 @@ func TestCaptureIsolation(t *testing.T) {
 	}
 	if _, err := LatestCapture("42", "lab"); err == nil {
 		t.Fatal("followed header symlink")
+	}
+}
+
+func TestZDBTerminalCapture(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	raw, err := os.ReadFile("../../testdata/zdb/2.2.2.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := bytes.ReplaceAll(raw, []byte("\n"), []byte("\r\n"))
+	data = bytes.Replace(data, []byte("\tbp count:"), []byte("10%\r20%\r\tbp count:"), 1)
+	data = append([]byte("sudo: host lookup failed\r\n"), data...)
+	if z, err := ParseZDB(data); err != nil || z.Metadata == nil || z.Metadata.ASize != 37130240 {
+		t.Error("progress damaged table", err)
+	}
+	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, End: time.Now(), Stdout: data}
+	if err := c.Save("42"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := LatestCapture("42", "")
+	if err != nil || got == nil || !bytes.Equal(got.Stdout, raw) {
+		t.Fatal("cache contains terminal noise or lost data", err)
 	}
 }

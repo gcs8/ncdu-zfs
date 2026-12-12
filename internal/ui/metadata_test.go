@@ -132,3 +132,23 @@ func TestMetadataFromCache(t *testing.T) {
 		t.Fatal("cached view armed a run without r")
 	}
 }
+
+func TestMetadataCancelKeys(t *testing.T) {
+	m := newBrowser(t.Context(), zfs.Collector{}, "")
+	m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "tank"}}}
+	m.setPanel("Metadata")
+	m.meta.pool = m.inv.Pools[0]
+	m.meta.started = time.Now()
+	job, cancel := context.WithCancel(m.ctx)
+	defer cancel()
+	m.active, m.cancel = job, cancel
+	for _, k := range []string{"q", "left", "backspace", "M", "i", "o", "t", "A", "R"} {
+		if m.key(k) != nil || job.Err() != nil || m.panel != "Metadata" {
+			t.Fatalf("%q interrupted traversal", k)
+		}
+	}
+	m.key("esc")
+	if job.Err() == nil {
+		t.Fatal("Esc did not cancel")
+	}
+}

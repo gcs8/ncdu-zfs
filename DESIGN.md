@@ -177,7 +177,7 @@ request. Dry runs are cancellable and cached per (dataset, guid range).
 successful cache entry for this pool GUID and SSH host, if any. Only `--run`
 starts `zdb -P -Lbbbs POOL`. This reads every block, can take hours and
 usually needs root (`--sudo` adds `sudo -n`). The traversal defaults to a
-12-hour timeout; set `--timeout` to override it. `--from FILE` analyzes
+12-hour timeout; set `--zdb-timeout` to override it. `--from FILE` analyzes
 unscaled stdout offline without consulting ZFS or the cache.
 
 On TrueNAS a non-default cache file can be essential. Read
@@ -276,9 +276,10 @@ Views:
 5. **Ancestry** (`o`): origin chain and clones.
 6. **Metadata** (`M`): open cached results for the pool or preview zdb.
    Enter twice confirms a read-only traversal. Esc cancels, `r` previews
-   another traversal and `?`/`h` toggles the calculations. SSH gives zdb
-   a dedicated PTY so disconnect hangs up the traversal without closing
-   the query master.
+   another traversal and `?`/`h` toggles the calculations.
+   Only Esc or Ctrl-C cancels a running traversal. Remote zdb uses a
+   dedicated SSH connection and an EOF watchdog. With `--sudo`, a
+   controlling PTY is required instead, locally and over SSH.
 7. **ARC** (`A`): size/target/max, data vs metadata, demand metadata hit rate.
 8. **Files** (`f`): file scan of the dataset mountpoint.
 
@@ -292,7 +293,7 @@ ncdu-zfs [flags] [pool|dataset]          interactive
 ncdu-zfs report [--json] [pool|dataset]  non-interactive summary
 ncdu-zfs snapshots [--json] DATASET      reclaim curve report
 ncdu-zfs metadata [--json] [--run | --from FILE] [--sudo] POOL
-flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR
+flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR  --zdb-timeout DUR
 ```
 
 ## Layout
