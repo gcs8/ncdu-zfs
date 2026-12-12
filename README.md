@@ -61,6 +61,7 @@ commit without requiring a tag. Its hashes are not release checksums.
 ```sh
 ./ncdu-zfs 'tank/Media Files'
 ./ncdu-zfs report --json tank
+./ncdu-zfs --ssh user@storage files --json tank/home
 ./ncdu-zfs snapshots --target 20GiB 'tank/Media Files'
 ./ncdu-zfs --ssh user@storage report tank
 ./ncdu-zfs --record ./inventory report tank
@@ -83,6 +84,30 @@ these panels describe the current dataset. In snapshots, `r` measures reclaim,
 `x` toggles exact mode and recomputes, and Esc cancels. `R` refreshes the
 inventory; Esc cancels a refresh. Press `?` for help. `q` closes the current
 panel or quits from the pool and dataset lists.
+
+## Browse files
+
+Open a filesystem and press Enter on `[own data]`, or press `f` on the
+filesystem. Check the displayed command before confirming. Press Enter twice
+when referenced space exceeds 50 GiB or is unknown. Esc cancels. Use Enter
+to descend, `..` or Left to go up, `a` to rank by apparent instead of
+allocated size, and `R` to preview a fresh scan. Completed walks are cached
+in this browser session by dataset GUID with their scan time.
+
+`ncdu-zfs files DATASET` prints totals and the ten largest top-level entries.
+`--json` adds exact bytes and an apparent-size histogram of regular files.
+Names use Go-style escapes for control characters, backslashes and invalid
+UTF-8. `--record` stores raw paths, so keep recordings private and outside
+the scanned tree.
+
+The walk reads metadata, not file contents. It requires a mounted filesystem
+with an absolute mountpoint other than `/`, never uses sudo, skips `.zfs`
+and child datasets, and does not follow symlinks. Hard-linked bytes count
+at the first name visited. Apparent/allocated is approximate: holes,
+compression, directory blocks and delayed accounting all affect it. It is
+not a reclaim estimate. The walk is live, not atomic. A changed mount,
+inaccessible directory, timeout (`--timeout`, default 30s) or more than two
+million entries aborts the scan rather than showing partial totals.
 
 ## Pool metadata (opt-in)
 

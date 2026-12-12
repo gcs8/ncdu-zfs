@@ -17,6 +17,7 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/scan"
 	"github.com/gcs8/ncdu-zfs/internal/ui"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -79,6 +80,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs --version
        ncdu-zfs [flags] [pool|dataset]
        ncdu-zfs [flags] report [--json] [pool|dataset]
+       ncdu-zfs [flags] files [--json] DATASET
        ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET
        ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL`)
 		f.PrintDefaults()
@@ -92,7 +94,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	var execute bool
 	asJSON := f.Bool("json", false, "emit JSON with exact byte counts")
 	switch command {
-	case "report":
+	case "report", "files":
 	case "metadata":
 		f.BoolVar(&execute, "run", false, "run zdb (reads every block; may take hours)")
 		f.StringVar(&from, "from", "", "analyze an unscaled zdb output file offline")
@@ -123,7 +125,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if command == "" && f.NArg() > 1 {
 		return errors.New("expected at most one pool or dataset (quote names containing spaces)")
 	}
-	if f.NArg() > 1 || (command == "snapshots" || command == "metadata") && f.NArg() != 1 {
+	if f.NArg() > 1 || (command == "snapshots" || command == "metadata" || command == "files") && f.NArg() != 1 {
 		return fmt.Errorf("invalid arguments to %s (see --help)", command)
 	}
 	if target != "" {
@@ -173,6 +175,17 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if command == "metadata" {
 		return o.metadata(ctx, out, c, scope, execute, *asJSON)
+	}
+	if command == "files" {
+		plan, err := scan.Prepare(ctx, r, scope)
+		if err != nil {
+			return err
+		}
+		tree, err := plan.Run(ctx, r)
+		if err != nil {
+			return err
+		}
+		return report.Files(out, tree, *asJSON)
 	}
 	if command == "report" {
 		i, err := c.Collect(ctx)

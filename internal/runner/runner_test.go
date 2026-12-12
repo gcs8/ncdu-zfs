@@ -1,15 +1,20 @@
 package runner
 
 import (
+	"context"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Permanent storage-safety boundary. No ZFS installation needed.
 func TestAllowlist(t *testing.T) {
 	for _, cmd := range []string{
+		"uname -s",
 		"zfs destroy -nvp tank@a%b",
 		"zfs destroy -vpn tank@x",
 		"zfs destroy -n tank/-opt@s",
@@ -35,6 +40,7 @@ func TestAllowlist(t *testing.T) {
 		"",
 		"zfs",
 		"zfs version extra",
+		"uname -a", "find /tank -delete", "find /tank -xdev -exec rm {} +",
 		"zfs diff -F",
 		"zfs diff -o file tank@a",
 		"zfs diff tank@a tank@b tank@c",
@@ -211,5 +217,54 @@ func TestRemoteZDB(t *testing.T) {
 		if _, err := s.Run(t.Context(), bad); err != errDenied {
 			t.Fatal("allowed", bad)
 		}
+	}
+}
+
+func TestWalkAllowlist(t *testing.T) {
+	for _, osName := range []string{"Linux", "FreeBSD"} {
+		a, err := Find(osName, "/tank/my data")
+		if err != nil || Check(a) != nil {
+			t.Fatal(a, err)
+		}
+		for i := range a {
+			b := append([]string(nil), a...)
+			b[i] = "-delete"
+			if Check(b) == nil {
+				t.Fatal("accepted", b)
+			}
+		}
+		for _, root := range []string{"/", "/proc/self", "/tank/../etc", "/data/.zfs/snapshot/s", "-exec", "/data\n/other"} {
+			a[1] = root
+			if Check(a) == nil {
+				t.Fatal("unsafe root", root)
+			}
+		}
+	}
+}
+
+func TestWalkCancel(t *testing.T) {
+	// A buffered implementation cannot reach the callback while find is
+	// still running. Cancel after the first byte, with the producer blocked.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "find"), []byte("#!/bin/sh\nprintf x; exec /bin/sleep 15\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	args, err := Find("Linux", "/tank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err = Walk(ctx, Local{Timeout: 3 * time.Second}, args, func(r io.Reader) error {
+		if _, err := io.ReadFull(r, make([]byte, 1)); err != nil {
+			return err
+		}
+		cancel()
+		_, err := io.Copy(io.Discard, r)
+		return err
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("blocked scan: %v", err)
 	}
 }

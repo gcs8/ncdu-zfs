@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +37,7 @@ func (l Local) Run(ctx context.Context, a []string) (Result, error) {
 	if err := check(a, l.Sudo); err != nil {
 		return Result{}, err
 	}
-	return execute(ctx, commandTimeout(l.Timeout, l.ZDBTimeout, a), a, false)
+	return execute(ctx, commandTimeout(l.Timeout, l.ZDBTimeout, a), a, false, nil)
 }
 
 var ErrTransport = errors.New("SSH transport error")
@@ -81,7 +82,7 @@ func (s *SSH) Close() {
 		return
 	}
 	// Cleanup must also run after an interrupt. ControlPersist bounds orphan lifetime.
-	_, _ = execute(context.Background(), 3*time.Second, append(s.args(), "-S", s.control(), "-O", "exit", "--", s.host), false)
+	_, _ = execute(context.Background(), 3*time.Second, append(s.args(), "-S", s.control(), "-O", "exit", "--", s.host), false, nil)
 	_ = os.RemoveAll(s.dir)
 	s.dir = ""
 }
@@ -98,10 +99,10 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 	watch := a[0] == "zdb"
 	privileged := isZDB(a) && !watch
 	if watch || privileged {
-		args = append(args, "-S", "none", "-o", "ControlMaster=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3")
+		args = s.dedicated()
 		if watch {
 			args = append(args, "-T")
-			command = remote(append([]string{"/bin/sh", "-c", watchZDB, "watch-zdb"}, a...))
+			command = watched(a)
 		} else {
 			args = append(args, "-tt")
 			command = remote(append([]string{"/bin/sh", "-c", requireTTY, "run-zdb"}, a...))
@@ -110,7 +111,7 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 		args = append(args, "-T", "-S", s.control(), "-o", "ControlMaster=auto", "-o", "ControlPersist=60s")
 	}
 	args = append(args, "--", s.host, command)
-	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch)
+	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch, nil)
 	if err != nil {
 		return r, fmt.Errorf("%w: %w", ErrTransport, err)
 	}
@@ -133,6 +134,14 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 	return r, nil
 }
 
+func (s *SSH) dedicated() []string {
+	return append(s.args(), "-S", "none", "-o", "ControlMaster=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3")
+}
+
+func watched(a []string) string {
+	return remote(append([]string{"/bin/sh", "-c", watchCommand, "watch-" + a[0]}, a...))
+}
+
 // Quote encodes one argument for the remote shell or a copyable command.
 func Quote(arg string) string { return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'" }
 
@@ -153,7 +162,7 @@ func isZDB(a []string) bool {
 // The login shell may not be sh. Pass the fixed script as one argument to
 // /bin/sh and the checked argv as positional parameters, never shell source.
 // Save ssh stdin before backgrounding: POSIX sh can give async jobs /dev/null.
-const watchZDB = `exec 3<&0; "$@" </dev/null 3<&- & pid=$!; ` +
+const watchCommand = `exec 3<&0; "$@" </dev/null 3<&- & pid=$!; ` +
 	`(IFS= read -r line; kill -TERM "$pid" && sleep 2 && kill -KILL "$pid") <&3 >/dev/null 2>&1 & wd=$!; ` +
 	`wait "$pid" 2>/dev/null; rc=$?; kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null; exit "$rc"`
 
@@ -177,7 +186,7 @@ func commandTimeout(timeout, zdbTimeout time.Duration, a []string) time.Duration
 	return timeout
 }
 
-func execute(ctx context.Context, timeout time.Duration, a []string, watch bool) (Result, error) {
+func execute(ctx context.Context, timeout time.Duration, a []string, watch bool, dst io.Writer) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, a[0], a[1:]...)
@@ -185,6 +194,10 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool)
 	cmd.WaitDelay = time.Second
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if dst != nil {
+		cmd.Stdout = dst
+		cmd.Stderr = limitedDiagnostic{&stderr}
+	}
 	if watch {
 		// Keep stdin open until cancel or process death. Allow the watchdog's
 		// TERM/KILL sequence to finish before forcibly closing the SSH client.

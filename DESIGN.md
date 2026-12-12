@@ -43,6 +43,8 @@ Allowed:
   `-F`/`-X` style recovery flags, never `-R` raw reads. zdb is **opt-in**: the
   UI shows the exact command and an estimate warning and only runs it after an
   explicit key press; results are cached.
+- `uname -s` and the two fixed `find` templates below, only for explicit
+  streaming scans. No arbitrary predicates, commands, flags or sudo.
 - `sysctl -q kstat.zfs.misc.arcstats` (FreeBSD) and plain file reads of
   `/proc/spl/kstat/zfs/*` (Linux).
 
@@ -57,7 +59,7 @@ may choose to copy (clearly labelled).
 - **SSH**: `--ssh [user@]host` runs the same allowlisted argv on a remote host
   through the system `ssh` binary (BatchMode, argv shell-quoted). This is the
   main way to inspect TrueNAS/QuantaStor without copying the binary there.
-  File scanning is local-only.
+  File scans use a separate non-PTY session and the same EOF watchdog as zdb.
 - **Record**: `--record DIR` tees every command (argv, stdout, stderr, exit,
   duration, timestamp) into `DIR` with a `manifest.json`.
 - **Replay**: `--replay DIR` answers commands from a recording; unknown argv
@@ -248,15 +250,22 @@ instead of trying `-e` or probing with zdb.
 - `zdb -d DATASET` header object counts have a separate parser. This report
   does not run per-dataset or dedup commands.
 
-### File scan (local only)
+### File scan (opt-in, local or SSH)
 
-ncdu-like walk of a mounted filesystem dataset: per directory apparent size
-(`st_size`), allocated (`st_blocks*512`), file and inode counts, small-file
-histogram (power-of-two buckets, aligned to `recordsize` and the dataset's
-`special_small_blocks`), hard links counted once. Stays on one `st_dev`
-(child datasets are separate datasets in the tree), skips `.zfs`. Directory
-compression ratio = apparent/allocated, labelled approximate (sparse files,
-txg lag in `st_blocks`).
+Resolve a mounted filesystem with `zfs list -Hp`; verify the absolute path
+maps back to the dataset GUID before and after the walk. `uname -s` selects
+GNU find `-printf` on Linux (including QuantaStor) or FreeBSD find with
+batched `-exec /bin/sh -c` (fixed script: count, `stat -f` numeric rows,
+then `printf` NUL-terminated paths from positional arguments). Both use
+`-xdev`, prune `.zfs`, never follow symlinks and reject foreign devices.
+No helper install. Defer snapshot walks to avoid implicit snapshot mounts.
+
+Stream records under `--timeout` and a two-million-entry cap. Never cache
+partial/error results. Count hard-linked file bytes once, at first sight.
+Show apparent (`st_size`), allocated (`st_blocks*512`), items and approximate
+ratio (sparse files and TXG lag matter). Keep file/inode counts and a
+power-of-two file histogram with recordsize and special_small_blocks for
+context. This is a live, non-atomic walk, not a measure of reclaimable space.
 
 ## UI
 
@@ -281,7 +290,10 @@ Views:
    dedicated SSH connection and an EOF watchdog. With `--sudo`, a
    controlling PTY is required instead, locally and over SSH.
 7. **ARC** (`A`): size/target/max, data vs metadata, demand metadata hit rate.
-8. **Files** (`f`): file scan of the dataset mountpoint.
+8. **Files** (Enter on `[own data]`, or `f`): show the command, confirm
+   once, twice if REFER exceeds 50 GiB or is unknown. Esc cancels. Browse
+   by allocated or apparent size. Cache completed trees by dataset GUID
+   and scan time in this host session, bounded by the same entry budget. `R` requests a new walk.
 
 Every computed figure can show its source command and formula (`?` on the
 row / "how" panel). Unknown values render as `?`, never `0`.
@@ -291,6 +303,7 @@ row / "how" panel). Unknown values render as `?`, never `0`.
 ```
 ncdu-zfs [flags] [pool|dataset]          interactive
 ncdu-zfs report [--json] [pool|dataset]  non-interactive summary
+ncdu-zfs files [--json] DATASET          largest top-level entries
 ncdu-zfs snapshots [--json] DATASET      reclaim curve report
 ncdu-zfs metadata [--json] [--run | --from FILE] [--sudo] POOL
 flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR  --zdb-timeout DUR

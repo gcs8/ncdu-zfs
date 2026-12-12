@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,10 +77,16 @@ func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
 func (r *Record) save(e entry, res Result) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.saveLocked(e, res, false)
+}
+
+func (r *Record) saveLocked(e entry, res Result, streamed bool) error {
 	prefix := fmt.Sprintf("%04d", r.count)
 	e.Stdout, e.Stderr = prefix+".stdout", prefix+".stderr"
-	if err := create(filepath.Join(r.dir, e.Stdout), res.Stdout); err != nil {
-		return err
+	if !streamed {
+		if err := create(filepath.Join(r.dir, e.Stdout), res.Stdout); err != nil {
+			return err
+		}
 	}
 	if err := create(filepath.Join(r.dir, e.Stderr), res.Stderr); err != nil {
 		return err
@@ -143,7 +150,7 @@ func (r *Replay) load() error {
 		return fmt.Errorf("manifest: %w", err)
 	}
 	for _, e := range entries {
-		if err = check(e.Argv, r.sudo); err != nil {
+		if err = check(e.Argv, r.sudo); err != nil && checkFind(e.Argv) != nil {
 			return fmt.Errorf("manifest: %w", err)
 		}
 		r.entries[strings.Join(e.Argv, "\x00")] = e
@@ -177,4 +184,49 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 		return res, errors.New(e.Error)
 	}
 	return res, nil
+}
+
+func (r *Record) stream(ctx context.Context, a []string, dst io.Writer) (Result, error) {
+	backend, ok := r.next.(streaming)
+	if !ok {
+		return Result{}, ErrRecord
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f, err := os.OpenFile(filepath.Join(r.dir, fmt.Sprintf("%04d.stdout", r.count)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return Result{}, fmt.Errorf("%w: %w", ErrRecord, err)
+	}
+	e := entry{Argv: a, Timestamp: time.Now().UTC()}
+	res, err := backend.stream(ctx, a, io.MultiWriter(dst, f))
+	err = errors.Join(err, f.Close())
+	if err != nil {
+		e.Error = err.Error()
+	}
+	e.Duration, e.Exit = res.Duration, res.Exit
+	if saveErr := r.saveLocked(e, res, true); saveErr != nil {
+		return res, fmt.Errorf("%w: %w", ErrRecord, saveErr)
+	}
+	return res, err
+}
+
+func (r *Replay) stream(ctx context.Context, a []string, dst io.Writer) (Result, error) {
+	e, ok := r.entries[strings.Join(a, "\x00")]
+	if !ok {
+		return Result{}, ErrNotRecorded
+	}
+	if e.Error != "" {
+		return Result{}, errors.New(e.Error)
+	}
+	f, err := r.root.Open(e.Stdout)
+	if err != nil {
+		return Result{}, err
+	}
+	defer f.Close()
+	res := Result{Duration: e.Duration, Exit: e.Exit}
+	if res.Stderr, err = r.root.ReadFile(e.Stderr); err != nil {
+		return res, err
+	}
+	_, err = io.Copy(dst, f)
+	return res, errors.Join(err, ctx.Err())
 }
