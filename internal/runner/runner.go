@@ -100,7 +100,7 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 	if watch || privileged {
 		args = append(args, "-S", "none", "-o", "ControlMaster=no", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3")
 		if watch {
-			args = append(args, "-T", "-o", "StdinNull=no")
+			args = append(args, "-T")
 			command = remote(append([]string{"/bin/sh", "-c", watchZDB, "watch-zdb"}, a...))
 		} else {
 			args = append(args, "-tt")
@@ -114,15 +114,21 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 	if err != nil {
 		return r, fmt.Errorf("%w: %w", ErrTransport, err)
 	}
-	if privileged && (r.Exit == 97 || r.Exit == 255 && bytes.Contains(r.Stderr, []byte("PTY allocation request failed"))) {
+	// Cancellation and timeouts already returned above. An unsolicited
+	// TERM or KILL can mean the watchdog received immediate EOF.
+	if watch && (r.Exit == 143 || r.Exit == 137) {
+		return r, fmt.Errorf("%w: %w (exit %d)", ErrTransport, ErrZDBStdin, r.Exit)
+	}
+	if privileged && (r.Exit == 97 && bytes.Contains(r.Stderr, []byte(ttyRefused)) ||
+		r.Exit == 255 && bytes.Contains(r.Stderr, []byte("PTY allocation request failed"))) {
 		return r, fmt.Errorf("%w: %w", ErrTransport, ErrNoPTY)
+	}
+	if r.Exit == 255 {
+		return r, fmt.Errorf("%w: %q", ErrTransport, bytes.TrimSpace(r.Stderr))
 	}
 	if privileged && r.Exit != 0 && len(r.Stdout) > 0 {
 		// A PTY merges remote diagnostics and stdout. Bound the failure detail.
 		r.Stderr = bytes.Clone(r.Stdout[max(0, len(r.Stdout)-4096):])
-	}
-	if r.Exit == 255 {
-		return r, fmt.Errorf("%w: %q", ErrTransport, bytes.TrimSpace(r.Stderr))
 	}
 	return r, nil
 }
@@ -154,6 +160,7 @@ const watchZDB = `exec 3<&0; "$@" </dev/null 3<&- & pid=$!; ` +
 const ttyRefused = "PTY refused by remote sshd; refusing un-cancellable zdb"
 
 var ErrNoPTY = errors.New(ttyRefused)
+var ErrZDBStdin = errors.New("remote zdb stopped; check SSH StdinNull or -n for closed stdin")
 
 const requireTTY = `test -t 0 || { echo '` + ttyRefused + `' >&2; exit 97; }; exec "$@"`
 
@@ -174,9 +181,6 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, a[0], a[1:]...)
-	if a[0] == "ssh" || a[0] == "sudo" {
-		parentDeath(cmd)
-	}
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	cmd.WaitDelay = time.Second
 	var out, stderr bytes.Buffer
@@ -200,6 +204,8 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool)
 		if errors.As(err, &orphan) {
 			return Result{Exit: -1, Duration: time.Since(start)}, err
 		}
+	} else if a[0] == "ssh" {
+		err = runSSH(cmd)
 	} else {
 		err = cmd.Run()
 	}

@@ -22,6 +22,7 @@ type browser struct {
 	ctx           context.Context
 	collector     zfs.Collector
 	idle          chan struct{} // single token: collection and reclaim share the runner
+	shutdownErr   error         // written under idle, read after the final drain
 	collecting    bool
 	active        context.Context
 	cancel        context.CancelFunc
@@ -99,7 +100,7 @@ func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer, opti
 	// before the CLI closes the SSH master or the recording directory.
 	cancel()
 	<-m.idle
-	return err
+	return errors.Join(err, m.shutdownErr)
 }
 
 func newBrowser(ctx context.Context, c zfs.Collector, scope string) *browser {
@@ -161,7 +162,13 @@ func (m *browser) background(work func(context.Context) result) tea.Cmd {
 		if ctx.Err() != nil {
 			return nil
 		}
-		return work(ctx)
+		r := work(ctx)
+		// Ctrl-C can end the event loop before finish receives the orphan PID.
+		var orphan *runner.OrphanError
+		if errors.As(r.err, &orphan) {
+			m.shutdownErr = errors.Join(m.shutdownErr, orphan)
+		}
+		return r
 	})
 }
 
@@ -185,9 +192,12 @@ func (m *browser) finish(r result) {
 		m.notice = ""
 		m.detail = cursor{}
 		m.panelLines()
-		if errors.Is(r.err, runner.ErrNoPTY) {
+		switch {
+		case errors.Is(r.err, runner.ErrNoPTY):
 			m.notice = runner.ErrNoPTY.Error()
-		} else if r.err != nil {
+		case errors.Is(r.err, runner.ErrZDBStdin):
+			m.notice = runner.ErrZDBStdin.Error()
+		case r.err != nil:
 			m.notice = r.err.Error()
 		}
 		return

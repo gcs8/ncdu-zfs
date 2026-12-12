@@ -4,4 +4,4 @@ package runner
 
 import "os/exec"
 
-func parentDeath(*exec.Cmd) {}
+func runSSH(cmd *exec.Cmd) error { return cmd.Run() }

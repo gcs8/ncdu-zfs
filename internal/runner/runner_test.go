@@ -192,6 +192,21 @@ func TestRemoteZDB(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "PTY refused") || r.Exit != 97 || len(r.Stdout) != 0 {
 		t.Errorf("sudo without terminal: %+v %v", r, err)
 	}
+	for _, status := range []string{"143", "137"} {
+		script("ssh", "exit "+status)
+		if _, err := s.Run(t.Context(), a); err == nil || !strings.Contains(err.Error(), "StdinNull") {
+			t.Errorf("missing stdin hint on exit %s: %v", status, err)
+		}
+	}
+	sudo := append([]string{"sudo", "-n"}, a...)
+	script("ssh", `echo partial; echo disconnected >&2; exit 255`)
+	if _, err := s.Run(t.Context(), sudo); err == nil || !strings.Contains(err.Error(), "disconnected") {
+		t.Errorf("lost SSH diagnostic: %v", err)
+	}
+	script("ssh", `echo other >&2; exit 97`)
+	if r, err := s.Run(t.Context(), sudo); err != nil || r.Exit != 97 {
+		t.Errorf("misclassified exit 97: %v", err)
+	}
 	for _, bad := range [][]string{{"zdb", "-F", "tank"}, {"sh", "-c", "zdb"}, {"sudo", "-n", "zdb", "-b", "tank;exit"}} {
 		if _, err := s.Run(t.Context(), bad); err != errDenied {
 			t.Fatal("allowed", bad)
