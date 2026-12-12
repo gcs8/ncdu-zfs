@@ -12,11 +12,12 @@ import (
 )
 
 type Inventory struct {
-	Version  string
-	Pools    []*Pool
-	Datasets map[string]*Dataset
-	ARC      map[string]int64
-	Warnings []string
+	Version    string
+	Pools      []*Pool
+	Datasets   map[string]*Dataset
+	ARC        map[string]int64
+	ARCFreeBSD bool // actual successful inventory endpoint, not the client OS
+	Warnings   []string
 }
 
 type Property struct{ Value, Source string }

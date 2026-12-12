@@ -49,8 +49,11 @@ Allowed:
   contains `n` (dry run) and the argv contains no other subcommand-like
   arguments. `zfs destroy -nvp pool/ds@a%b` is the only form the code builds.
   Anything else is rejected.
-- `zpool list`, `zpool get`, `zpool status`, `zpool iostat` (bounded, no
-  interval loop), `zpool version`.
+- `zpool list`, `zpool get`, `zpool status`, `zpool version`. For meters
+  allow `zpool status -t P` and only `zpool iostat FLAGS P 1 1` with
+  `-Hpvy`, `-Hpvly`, `-Hpvqy`, `-Hpvry` or `-Hpvwy`. These skip the first
+  report and exit after one interval. Keep the original `iostat -v P`
+  one-shot. No script flags, arbitrary counts or interval loops.
 - `zdb` with read-only inspection flags only (`-b` family, `-L`, `-s`, `-d`
   family on a dataset, `-D` family, `-C`, `-P`). Require leading `-U` with a
   clean absolute cache file path other than `/` and outside `/dev` and `/proc`.
@@ -61,8 +64,13 @@ Allowed:
 - `uname -s` and the two fixed `find` templates below, only for explicit
   streaming scans. No arbitrary predicates, commands, flags or sudo.
   The exact `-path` predicate prunes only the mount root's `.zfs`.
-- `sysctl -q kstat.zfs.misc.arcstats` (FreeBSD) and plain file reads of
-  `/proc/spl/kstat/zfs/*` (Linux).
+- `sysctl -q` only for `kstat.zfs.misc.arcstats`, `kstat.zfs.P.txgs` and
+  `kstat.zfs.P.misc.iostats` (FreeBSD). Linux `cat` only for `arcstats`,
+  `P/txgs` and `P/iostats` under `/proc/spl/kstat/zfs/`. P is one validated
+  pool name, never a path or option. Reject dotted sysctl components.
+- [Live meters](README.md#live-meters-l) require both F2 gates. One visible
+  feed at a time, 1–60 seconds, bounded samples, no background inventory.
+  This supersedes the initial design's proposed two-second minimum.
 
 The allowlist has a permanent unit test (storage-safety boundary, keep bar
 met). The tool also prints, never executes, real destroy commands the user

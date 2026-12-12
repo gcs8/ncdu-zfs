@@ -358,3 +358,61 @@ func TestWalkDiagnostics(t *testing.T) {
 		replay.Close()
 	}
 }
+func TestMeterAllowlist(t *testing.T) {
+	for _, a := range [][]string{
+		{"cat", "/proc/spl/kstat/zfs/lab pool/txgs"}, {"cat", "/proc/spl/kstat/zfs/lab pool/iostats"},
+		{"sysctl", "-q", "kstat.zfs.lab pool.txgs"}, {"sysctl", "-q", "kstat.zfs.Dev-Pool.misc.iostats"},
+		{"zpool", "status", "-t", "lab pool"},
+	} {
+		if err := Check(a); err != nil {
+			t.Errorf("rejected %q: %v", a, err)
+		}
+	}
+	for _, flag := range []string{"-Hpvy", "-Hpvly", "-Hpvqy", "-Hpvwy", "-Hpvry"} {
+		a := []string{"zpool", "iostat", flag, "lab pool", "1", "1"}
+		if err := Check(a); err != nil {
+			t.Errorf("rejected %q: %v", a, err)
+		}
+		for _, bad := range [][]string{a[:5], append(a, "1"), {"zpool", "iostat", flag, "tank", "1", "0"}, {"zpool", "iostat", flag, "tank", "2", "1"}, {"zpool", "iostat", flag, "-c", "1", "1"}} {
+			if Check(bad) == nil {
+				t.Errorf("allowed %q", bad)
+			}
+		}
+	}
+	for _, bad := range [][]string{
+		{"cat", "/proc/spl/kstat/zfs/tank/other"}, {"cat", "/proc/spl/kstat/zfs/tank/sub/txgs"}, {"cat", "/proc/spl/kstat/zfs/../txgs"}, {"cat", "/proc/spl/kstat/zfs/tank;id/iostats"},
+		{"sysctl", "-q", "kstat.zfs.x.y.txgs"}, {"sysctl", "-q", "kstat.zfs.tank.txgs=1"}, {"sysctl", "-q", "kstat.zfs.tank.misc.iostats.extra"},
+		{"zpool", "iostat", "-Hpvcy", "tank", "1", "1"}, {"zpool", "iostat", "-Hpvy", "tank/v", "1", "1"}, {"zpool", "iostat", "-Hpvy", "lab pool", "1 1"}, {"zpool", "status", "-t", "tank", "other"},
+	} {
+		if Check(bad) == nil {
+			t.Errorf("allowed %q", bad)
+		}
+	}
+}
+
+func TestRemoteMeter(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	// Capture the actual client options and command, including SSH quoting.
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSSH("lab", 0, 0, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for range 2 {
+		got, err := Poll(t.Context(), s, []string{"zpool", "iostat", "-Hpvly", "lab pool", "1", "1"})
+		text := string(got.Stdout)
+		if err != nil || !strings.Contains(text, "-S\n"+s.control()+"\n-o\nControlMaster=auto\n") || !strings.Contains(text, `exec env -i PATH="$PATH" LC_ALL=C 'zpool' 'iostat' '-Hpvly' 'lab pool' '1' '1'`) {
+			t.Fatal(text, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cat"), []byte("#!/bin/sh\nexec dd if=/dev/zero bs=65536 count=34\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Poll(t.Context(), Local{}, []string{"cat", "/proc/spl/kstat/zfs/arcstats"}); !errors.Is(err, errPollLimit) {
+		t.Fatalf("unbounded poll: %v", err)
+	}
+}

@@ -281,10 +281,13 @@ func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
 }
 
 func ParseARC(data []byte) map[string]int64 {
+	return parseKstats(data, "kstat.zfs.misc.arcstats.")
+}
+func parseKstats(data []byte, prefix string) map[string]int64 {
 	values := map[string]int64{}
 	for line := range strings.Lines(string(data)) {
 		var key, value string
-		if rest, ok := strings.CutPrefix(line, "kstat.zfs.misc.arcstats."); ok {
+		if rest, ok := strings.CutPrefix(line, prefix); ok {
 			key, value, _ = strings.Cut(rest, ":")
 		} else if f := strings.Fields(line); len(f) == 3 && model.Number(f[1]) != nil {
 			key, value = f[0], f[2]

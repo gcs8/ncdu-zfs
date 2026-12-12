@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -201,6 +202,34 @@ func commandTimeout(timeout, zdbTimeout time.Duration, a []string) time.Duration
 	return timeout
 }
 
+// Poll propagates a strict budget through ordinary Local, SSH and Record
+// execution. Only the live feeds use it, never full inventory or zdb.
+type pollKey struct{}
+
+const pollBytes = 2 << 20
+
+var errPollLimit = errors.New("meter output exceeds 2 MiB")
+
+func Poll(ctx context.Context, r Runner, argv []string) (Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return r.Run(context.WithValue(ctx, pollKey{}, true), argv)
+}
+
+type pollWriter struct {
+	out    *bytes.Buffer
+	used   *atomic.Int64
+	cancel context.CancelFunc
+}
+
+func (w pollWriter) Write(p []byte) (int, error) {
+	if w.used.Add(int64(len(p))) > pollBytes {
+		w.cancel()
+		return 0, errPollLimit
+	}
+	return w.out.Write(p)
+}
+
 func execute(ctx context.Context, timeout time.Duration, a []string, watch bool, dst io.Writer) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -213,6 +242,11 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 	var out, stderr bytes.Buffer
 	var diag limitedDiagnostic
 	cmd.Stdout, cmd.Stderr = &out, &stderr
+	var used atomic.Int64
+	if ctx.Value(pollKey{}) == true {
+		cmd.Stdout = pollWriter{&out, &used, cancel}
+		cmd.Stderr = pollWriter{&stderr, &used, cancel}
+	}
 	if dst != nil {
 		cmd.Stdout = dst
 		cmd.Stderr = &diag
@@ -252,6 +286,9 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 		if diag.partial {
 			r.StderrLines++
 		}
+	}
+	if used.Load() > pollBytes {
+		return Result{Exit: -1, Duration: r.Duration}, errPollLimit
 	}
 	if ctx.Err() != nil {
 		return r, ctx.Err()

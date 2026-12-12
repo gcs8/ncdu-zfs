@@ -160,6 +160,7 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 		if err == nil {
 			i.ARC = ParseARC(r.Stdout)
 			if len(i.ARC) > 0 {
+				i.ARCFreeBSD = strings.HasPrefix(command, "sysctl ")
 				break
 			}
 		}

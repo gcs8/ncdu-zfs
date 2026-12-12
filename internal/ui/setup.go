@@ -61,7 +61,8 @@ func (s *setup) rows() []string {
 		"Show opt-in zdb     " + check(s.ShowZDB),
 		"Units               " + strings.ToUpper(s.Units),
 		"Theme               " + s.Theme,
-		fmt.Sprintf("Refresh interval    %d s   (reserved for live meters)", s.Refresh),
+		fmt.Sprintf("Refresh interval    %d s   (1–60 seconds)", s.Refresh),
+		"Live meters (L)     " + check(s.Live) + "   requires advanced views",
 	}
 	for _, id := range panelIDs {
 		label := panelLabels[id]
@@ -84,7 +85,7 @@ func (s *setup) rows() []string {
 	return rows
 }
 
-const firstPanel = 5
+const firstPanel = 6
 
 func (s *setup) section() int {
 	if s.at < firstPanel {
@@ -157,7 +158,9 @@ func (m *browser) setupKey(k string) {
 	case 3:
 		s.Theme = themes[(slices.Index(themes, s.Theme)+delta+len(themes))%len(themes)]
 	case 4:
-		s.Refresh = min(60, max(2, s.Refresh+delta))
+		s.Refresh = min(60, max(1, s.Refresh+delta))
+	case 5:
+		s.Live = !s.Live
 	default:
 		i := s.at - firstPanel
 		if i < len(panelIDs) {

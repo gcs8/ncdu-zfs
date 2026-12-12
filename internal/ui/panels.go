@@ -25,6 +25,8 @@ func creation(seconds *int64, full bool) string {
 
 func (m *browser) panelLines() {
 	switch m.panel {
+	case "Live":
+		m.lines = m.meterLines()
 	case "waterfall":
 		m.lines = m.waterfall(m.selectedPool(), m.selected())
 	case "topology":

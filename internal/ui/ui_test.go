@@ -2,14 +2,17 @@ package ui
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -808,5 +811,273 @@ func TestBlockBandUpperBound(t *testing.T) {
 		if marked := strings.HasPrefix(m.blockBands(d)[0], "▶"); marked != (limit == 128<<10) {
 			t.Errorf("threshold %d: last bin marked=%v", limit, marked)
 		}
+	}
+}
+
+func TestMeterRates(t *testing.T) {
+	pair := func(h, m int64) map[string]int64 { return map[string]int64{"hits": h, "misses": m} }
+	a := pair(100, 40)
+	if hitRate(a, pair(103, 41), "") != 75 {
+		t.Fatal("not an interval rate")
+	}
+	for _, b := range []map[string]int64{nil, a, pair(1, 43), pair(150, 1)} {
+		if !math.IsNaN(hitRate(a, b, "")) {
+			t.Fatal("reset, missing or idle is not a rate")
+		}
+	}
+	var s subscription
+	for i := int64(1); i <= 250; i++ {
+		s.updateTXGs([]zfs.TXG{{ID: i, Birth: i, Dirty: i}})
+	}
+	s.updateTXGs([]zfs.TXG{{ID: 250, Birth: 250}})
+	if len(s.txgs) != 120 || s.trends[0].recent(119) != 131 || s.trends[0].recent(0) != 250 {
+		t.Fatal("ring or deduplication")
+	}
+	s.updateTXGs([]zfs.TXG{{ID: 253, Birth: 253}})
+	if !math.IsNaN(s.trends[0].recent(1)) {
+		t.Fatal("missing history gap")
+	}
+	s.updateTXGs([]zfs.TXG{{ID: 2, Birth: 9}})
+	if len(s.txgs) != 1 || !math.IsNaN(s.trends[0].recent(1)) {
+		t.Fatal("mixed imports")
+	}
+}
+
+type blockedMeter struct{ calls int }
+
+func (r *blockedMeter) Run(ctx context.Context, a []string) (runner.Result, error) {
+	r.calls++
+	<-ctx.Done()
+	return runner.Result{}, ctx.Err()
+}
+
+func TestMeterLifecycle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := new(blockedMeter)
+		m := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
+		m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "lab pool", GUID: "1"}}}
+		m.prefs.Live = true
+		m.prefs.Refresh = 1
+		key := func(k string) tea.Cmd {
+			_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+			return cmd
+		}
+		if key("L") != nil || m.panel != "" {
+			t.Fatal("started while advanced off")
+		}
+		m.prefs.Advanced = true
+		m.prefs.Live = false
+		if key("L") != nil || m.panel != "" {
+			t.Fatal("started while live off")
+		}
+		m.prefs.Live = true
+		// Run the actual timer and slow runner independently, as Bubble Tea does.
+		start := key("L")().(tea.BatchMsg)[1]().(tea.BatchMsg)
+		old := m.live.current
+		result := make(chan tea.Msg, 1)
+		go func() { result <- start[1]() }()
+		synctest.Wait()
+		timer := start[0]
+		for range 3 {
+			_, timer = m.Update(timer())
+		}
+		if old.skipped != 3 || r.calls != 1 || !old.busy {
+			t.Fatal(old.skipped, r.calls)
+		}
+		key("q")
+		synctest.Wait()
+		if old.ctx.Err() == nil || timer() != nil || m.live.current != nil || len(m.idle) != 1 {
+			t.Fatal("did not cancel and drain")
+		}
+		m.Update(<-result)
+		if _, cmd := m.Update(meterTick{old}); cmd != nil || r.calls != 1 {
+			t.Fatal("late result rearmed polling")
+		}
+		key("L")
+		m.Update(reading{s: old, sample: zfs.MeterSample{Counters: map[string]int64{"size": 100}}})
+		if !m.live.current.at.IsZero() {
+			t.Fatal("displayed stale sample")
+		}
+		m.Update(tea.BlurMsg{})
+		if m.live.current != nil {
+			t.Fatal("polling on blur")
+		}
+		m.Update(tea.FocusMsg{})
+		m.Update(tea.SuspendMsg{})
+		if m.live.current != nil {
+			t.Fatal("polling while suspended")
+		}
+		m.Update(tea.ResumeMsg{})
+		if m.live.current == nil {
+			t.Fatal("did not resume")
+		}
+		m.Update(tea.WindowSizeMsg{Width: 40, Height: 5})
+		if m.live.current != nil {
+			t.Fatal("polling hidden card")
+		}
+		key("q")
+		m.metadata.Replay = true
+		key("L")
+		if m.live.current != nil || r.calls != 1 {
+			t.Fatal("poll in replay")
+		}
+	})
+}
+
+func TestMeterCooldown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newBrowser(t.Context(), zfs.Collector{}, "")
+		m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "tank", GUID: "1"}}}
+		m.prefs.Advanced, m.prefs.Live, m.prefs.Refresh = true, true, 1
+		m.setPanel("Live")
+		m.live.feed = zfs.Waits
+		m.syncLive()
+		s := m.live.current
+		if !s.busy || m.pollPeriod() != 10*time.Second {
+			t.Fatal("histogram cadence")
+		}
+		m.receive(reading{s: s, err: context.DeadlineExceeded})
+		m.setPanel("")
+		m.setPanel("Live")
+		m.syncLive()
+		s = m.live.current
+		time.Sleep(59 * time.Second)
+		m.nextPoll(s)
+		if s.busy {
+			t.Fatal("reopen bypassed failure backoff")
+		}
+		time.Sleep(time.Second)
+		m.nextPoll(s)
+		if !s.busy {
+			t.Fatal("did not retry")
+		}
+		m.prefs.Advanced = false
+		m.syncLive()
+		if s.ctx.Err() == nil || m.live.current != nil {
+			t.Fatal("advanced disabled but not canceled")
+		}
+	})
+}
+
+func liveBrowser(t *testing.T, feed zfs.Feed) *browser {
+	t.Helper()
+	m := newBrowser(t.Context(), zfs.Collector{}, "")
+	m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "tank", GUID: "1"}}}
+	m.prefs.Advanced, m.prefs.Live, m.prefs.Refresh = true, true, 1
+	m.setPanel("Live")
+	m.live.feed = feed
+	m.syncLive()
+	t.Cleanup(m.unsubscribe)
+	return m
+}
+
+func TestMeterStaleCounters(t *testing.T) {
+	for _, f := range []zfs.Feed{zfs.ARC, zfs.Trim} {
+		for _, err := range []error{context.DeadlineExceeded, errSkipped} {
+			m := liveBrowser(t, f)
+			s := m.live.current
+			first := zfs.MeterSample{Counters: map[string]int64{"size": 1 << 20, "trim_bytes_written": 1 << 20, "hits": 10, "misses": 2}}
+			m.receive(reading{s: s, sample: first})
+			at := s.at
+			m.receive(reading{s: s, err: err})
+			if v := m.View(); !s.at.Equal(at) || !strings.Contains(v, "last sample stale") || !strings.Contains(v, "1.00 MiB") {
+				t.Errorf("lost stale counters: feed %d, %v", f, err)
+			}
+			m.receive(reading{s: s, sample: zfs.MeterSample{Counters: map[string]int64{"hits": 12, "misses": 3}}})
+			if f == zfs.ARC && !math.IsNaN(s.trends[0].recent(0)) {
+				t.Fatal("rate crossed a gap")
+			}
+		}
+	}
+}
+
+func TestMeterRecordFailureStops(t *testing.T) {
+	m := liveBrowser(t, zfs.ARC)
+	s := m.live.current
+	m.receive(reading{s: s, err: fmt.Errorf("%w: %w", runner.ErrRecord, fmt.Errorf("no space left on device"))})
+	if s.ctx.Err() == nil || m.nextPoll(s) != nil {
+		t.Fatal("polling continued after a recording failure")
+	}
+	if v := m.View(); !strings.Contains(v, "recording failed") || !strings.Contains(v, "no space left on device") {
+		t.Fatal("recording failure hidden")
+	}
+	if m.syncLive() != nil || m.live.current != s {
+		t.Fatal("stopped subscription restarted without a change")
+	}
+}
+
+func TestMeterIOCadence(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, feed := range []zfs.Feed{zfs.IO, zfs.Latency, zfs.Queues, zfs.Requests, zfs.Waits} {
+			m := liveBrowser(t, feed)
+			s := m.live.current
+			width := map[zfs.Feed]int{zfs.IO: 6, zfs.Latency: 17, zfs.Queues: 20, zfs.Requests: 15, zfs.Waits: 12}[feed]
+			sample := zfs.MeterSample{Devices: []zfs.IODevice{{Name: "tank", Rows: [][]int64{make([]int64, width)}}}}
+			for range 2 {
+				time.Sleep(time.Second)
+				m.nextPoll(s) // OpenZFS is still sleeping or returning data.
+				time.Sleep(70 * time.Millisecond)
+				m.receive(reading{s: s, sample: sample, elapsed: 1070 * time.Millisecond})
+				wait := 2 * time.Second
+				if feed == zfs.Requests || feed == zfs.Waits {
+					wait = 10 * time.Second
+				}
+				time.Sleep(wait - 1070*time.Millisecond + time.Millisecond)
+				m.nextPoll(s)
+				if !s.busy {
+					t.Error("missed next interval", feed)
+				}
+			}
+			if s.skipped != 0 || feed <= zfs.Queues && (s.trends[0].n != 2 || math.IsNaN(s.trends[0].recent(1))) {
+				t.Errorf("feed %d: skipped %d, history %d", feed, s.skipped, s.trends[0].n)
+			}
+			if feed >= zfs.Requests && m.pollPeriod() < 10*time.Second {
+				t.Fatal("lost histogram floor")
+			}
+		}
+	})
+}
+
+func TestMeterPoolAdmission(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := liveBrowser(t, zfs.Maintenance)
+		s := m.live.current
+		m.receive(reading{s: s, err: errSkipped})
+		time.Sleep(time.Second)
+		m.nextPoll(s)
+		if !s.busy {
+			t.Error("charged 15 seconds for skipped worker")
+		}
+		m = liveBrowser(t, zfs.TXGs)
+		m.receive(reading{s: m.live.current, err: context.DeadlineExceeded})
+		m.setPanel("")
+		m.inv.Pools[0].GUID = "2"
+		m.setPanel("Live")
+		m.syncLive()
+		s = m.live.current
+		if s.busy {
+			t.Error("pool switch bypassed host minimum")
+		}
+		time.Sleep(time.Second)
+		m.nextPoll(s)
+		if !s.busy {
+			t.Error("backoff leaked to replacement pool")
+		}
+	})
+}
+
+func TestMeterARCOverTarget(t *testing.T) {
+	m := liveBrowser(t, zfs.ARC)
+	sample := zfs.MeterSample{Counters: map[string]int64{
+		"size": 4500000000, "c_max": 4163481600, "mru_size": 4600000000,
+	}}
+	m.receive(reading{s: m.live.current, sample: sample})
+	for _, i := range []int{1, 3} {
+		if line := ansi.Strip(m.lines[i]); !strings.HasSuffix(line, strings.Repeat("█", 45)) {
+			t.Errorf("overshoot: %s", line)
+		}
+	}
+	if !strings.Contains(m.lines[1], "4.19 GiB") || !strings.Contains(m.lines[4], "?") {
+		t.Fatal("clamped raw value or invented missing MFU")
 	}
 }
