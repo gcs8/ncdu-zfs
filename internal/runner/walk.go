@@ -63,8 +63,8 @@ type streaming interface {
 }
 
 // Walk is the only execution path for find. A parser stopping early must
-// close the pipe, cancel the producer and join it before returning.
-func Walk(ctx context.Context, r Runner, a []string, parse func(io.Reader) error) (Result, error) {
+// cancel the producer before closing the pipe, then join it.
+func Walk(parentCtx context.Context, r Runner, a []string, parse func(io.Reader) error) (Result, error) {
 	a = slices.Clone(a)
 	if err := checkFind(a); err != nil {
 		return Result{}, err
@@ -73,7 +73,7 @@ func Walk(ctx context.Context, r Runner, a []string, parse func(io.Reader) error
 	if !ok {
 		return Result{}, errors.New("runner does not support streaming")
 	}
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
 	rd, wr := io.Pipe()
 	done := make(chan struct{})
@@ -85,9 +85,13 @@ func Walk(ctx context.Context, r Runner, a []string, parse func(io.Reader) error
 		wr.Close()
 	}()
 	err := parse(rd)
-	rd.Close()
 	cancel()
+	rd.Close()
 	<-done
+	// Caller cancellation can leave the parser mid-record.
+	if parentCtx.Err() != nil && runErr != nil {
+		return res, runErr
+	}
 	if err != nil && errors.Is(runErr, context.Canceled) {
 		return res, err
 	}

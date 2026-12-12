@@ -261,11 +261,42 @@ func TestWalkCancel(t *testing.T) {
 			return err
 		}
 		cancel()
-		_, err := io.Copy(io.Discard, r)
+		// The scanner expects a terminator after the first byte.
+		_, err := io.ReadFull(r, make([]byte, 1))
+		if err == io.EOF {
+			return io.ErrUnexpectedEOF
+		}
 		return err
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("blocked scan: %v", err)
+	}
+}
+
+// Simulate find reporting SIGPIPE if a parser stops reading before cancel.
+type pipeProducer struct{ Runner }
+
+func (pipeProducer) stream(ctx context.Context, _ []string, w io.Writer) (Result, error) {
+	if _, err := w.Write([]byte("xy")); err != nil && ctx.Err() == nil {
+		return Result{Exit: 141}, nil
+	}
+	return Result{}, ctx.Err()
+}
+
+func TestWalkParserStop(t *testing.T) {
+	args, err := Find("Linux", "/tank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := errors.New("entry limit")
+	_, err = Walk(t.Context(), pipeProducer{}, args, func(r io.Reader) error {
+		if _, err := io.ReadFull(r, make([]byte, 1)); err != nil {
+			return err
+		}
+		return limit
+	})
+	if err != limit {
+		t.Fatalf("parser error obscured: %v", err)
 	}
 }
 
