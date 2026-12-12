@@ -82,6 +82,9 @@ func check(a []string, sudo bool) error {
 				return errDenied
 			}
 			file := args[1]
+			if file == "/" || file == "/dev" || file == "/proc" || strings.HasPrefix(file, "/dev/") || strings.HasPrefix(file, "/proc/") {
+				return errDenied
+			}
 			if !utf8.ValidString(file) || !path.IsAbs(file) || path.Clean(file) != file || strings.Contains(file, "..") ||
 				strings.IndexFunc(file, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
 				return errDenied

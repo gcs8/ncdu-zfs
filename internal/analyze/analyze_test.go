@@ -112,20 +112,43 @@ func TestUnknownSpaceAndAllocationOverhead(t *testing.T) {
 }
 
 func TestSpecialSizing(t *testing.T) {
-	// Two tiny blocks need two sectors; the 4K bucket already uses
-	// more than a sector. The 8K bucket must not contribute at 4K.
+	// Three 4K-bucket blocks with 1K excess: one or two are exactly
+	// 4K. The two 512B blocks occupy a sector each.
 	hist := []zfs.Bucket{
 		{Size: 512, Physical: zfs.Distribution{Count: 2, Size: 1024}},
-		{Size: 4096, Physical: zfs.Distribution{Count: 1, Size: 5120}},
-		{Size: 8192, Physical: zfs.Distribution{Count: 1, Size: 8192}},
+		{Size: 4096, Physical: zfs.Distribution{Count: 3, Size: 13312}},
 	}
-	s, err := sizeSpecial(hist, 4096, 12, 4096)
-	if err != nil || s.Small != 13312 || s.Used != (Range{13312, 17408}) ||
-		s.Usable != (Range{17750, 23211}) || s.Mirror2 != (Range{35500, 46422}) || s.Mirror3 != (Range{53250, 69633}) {
+	p := mirrorPlan{sector: 4096, metadata: Range{8192, 12288}, oneCopy: 4096, fileMax: 16384}
+	s, err := p.size(hist, 4096, 0)
+	if err != nil || s.Small != (Range{8192, 16384}) || s.Used != (Range{16384, 28672}) ||
+		s.Usable != (Range{21846, 38230}) || s.Mirror2 != (Range{43692, 76460}) || s.Mirror3 != (Range{65538, 114690}) {
 		t.Fatal(s, err)
 	}
-	s, err = sizeSpecial(hist, 4096, 12, 0)
-	if err != nil || s.Usable != (Range{5462, 5462}) {
-		t.Fatal(s, err)
+	full, err := bucketBytes(hist[1], 8192, 4096)
+	if err != nil || full != (Range{13312, 24064}) {
+		t.Fatal(full, err)
+	}
+	p.fileMax = 0
+	p.excludedMax = 16384
+	p.excludedCount = 4
+	s, err = p.size(hist, 4096, 0)
+	if err != nil || s.Used != p.metadata {
+		t.Fatal("no plain files", s, err)
+	}
+}
+
+func TestMetadataRouting(t *testing.T) {
+	z := &zfs.ZDB{Classes: map[string]zfs.ClassUsage{"Dedup": {}}, Ganged: new(int64(1)), Deduped: new(int64(1)), Cloned: new(int64(1))}
+	for _, name := range []string{"DMU dnode", "ZIL intent log", "DDT statistics", "other uint8[]", "other uint64[]", "other ZAP", "other", "deferred free", "zvol object"} {
+		r := zfs.TypeRow{Type: name, BlockStats: zfs.BlockStats{Count: 1, PSize: 4096, ASize: 16384}}
+		z.Types = append(z.Types, zfs.BlockType{TypeRow: r})
+		z.Total.ASize += r.ASize
+	}
+	m, err := AnalyzeMetadata(z, 12, "zdb")
+	// Only dnode, ZIL and DDT count in Metadata Total. On special:
+	// dnode + deferred free, plus possibly "other", not ZIL or DDT.
+	if err != nil || m.Computed != 3*16384 || m.Eligible != (Range{2 * 16384, 3 * 16384}) ||
+		m.Footprint != (Range{4 * 4096, 9 * 4096}) || len(m.Warnings) != 4 {
+		t.Fatal(m, err)
 	}
 }

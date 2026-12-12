@@ -25,7 +25,7 @@ func (c Collector) poolValue(ctx context.Context, pool, property string) (string
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSuffix(string(r.Stdout), "\n"), nil
+	return trimLine(string(r.Stdout)), nil
 }
 
 // PlanMetadata runs only cheap zpool queries. In particular, never probe
@@ -74,9 +74,7 @@ func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string)
 	if len(p.Argv) == 0 {
 		return nil, fmt.Errorf("missing zdb command")
 	}
-	probe, cancel := context.WithTimeout(ctx, 30*time.Second)
-	value, err := c.poolValue(probe, p.Argv[len(p.Argv)-1], "ashift")
-	cancel()
+	value, err := c.poolValue(ctx, p.Argv[len(p.Argv)-1], "ashift")
 	if err != nil {
 		return nil, err
 	}

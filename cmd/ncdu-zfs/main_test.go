@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -130,7 +131,7 @@ func TestMetadataFrom(t *testing.T) {
 		want          int64
 		biggest, most string
 	}{
-		{"2.1.14", 63524864, "SPA space map", "ZFS plain file"},
+		{"2.1.14", 63524864, "SPA space map", "ZFS plain file (indirect)"},
 		{"2.2.2", 37130240, "DMU dnode", "DMU dnode"},
 	} {
 		var b bytes.Buffer
@@ -145,6 +146,45 @@ func TestMetadataFrom(t *testing.T) {
 			len(m.BySize) == 0 || m.BySize[0].Type != tc.biggest || len(m.ByCount) == 0 || m.ByCount[0].Type != tc.most ||
 			len(m.LevelsBySize) == 0 || m.LevelsBySize[0].Level != "L0" || m.LevelsBySize[0].Type != tc.biggest {
 			t.Errorf("%s: %+v", tc.version, m)
+		}
+	}
+}
+
+type previewRunner struct {
+	t     *testing.T
+	cache string
+}
+
+func (r previewRunner) Run(_ context.Context, a []string) (runner.Result, error) {
+	if len(a) != 7 || a[0] != "zpool" || a[1] != "get" || a[6] != "lab pool" {
+		r.t.Fatalf("unexpected preview command: %q", a)
+	}
+	value := r.cache
+	switch a[5] {
+	case "guid":
+		value = "100"
+	case "cachefile":
+	default:
+		r.t.Fatalf("unexpected query %q", a)
+	}
+	return runner.Result{Stdout: []byte(value + "\r\n")}, nil
+}
+
+func TestMetadataPreview(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, tc := range []struct{ cache, want string }{
+		{"-", "sudo -n zdb -P -Lbbbs 'lab pool'"},
+		{"none", ""},
+		{"/data/zfs/zpool.cache", "sudo -n zdb -U /data/zfs/zpool.cache -P -Lbbbs 'lab pool'"},
+	} {
+		var b bytes.Buffer
+		c := zfs.Collector{Runner: previewRunner{t, tc.cache}}
+		if err := (options{sudo: true}).metadata(t.Context(), &b, c, "lab pool", false, true); err != nil {
+			t.Fatal(err)
+		}
+		var r struct{ Command, Warning string }
+		if err := json.Unmarshal(b.Bytes(), &r); err != nil || r.Command != tc.want || r.Warning == "" {
+			t.Fatal(r, err)
 		}
 	}
 }

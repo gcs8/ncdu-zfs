@@ -31,9 +31,7 @@ func metadataFile(out io.Writer, pool, from string, json bool) error {
 }
 
 func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, pool string, execute, json bool) error {
-	probe, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	plan, err := c.PlanMetadata(probe, pool, o.sudo)
+	plan, err := c.PlanMetadata(ctx, pool, o.sudo)
 	if err != nil {
 		return err
 	}

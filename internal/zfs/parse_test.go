@@ -230,7 +230,7 @@ func TestZDB(t *testing.T) {
 			t.Error("lost special class or metadata total")
 		}
 	}
-	n, err := ParseObjectCount([]byte("Dataset lab pool/My Data [ZPL], ID 951, cr_txg 546, 274M, 50056 objects\n"))
+	n, err := ParseObjectCount([]byte("Dataset lab pool/My Data [ZPL], ID 951, cr_txg 546, 274M, 50056 objects, rootbp DVA[0]=<0:1234:1000>\n"))
 	if err != nil || n != 50056 {
 		t.Fatal(n, err)
 	}
@@ -238,7 +238,11 @@ func TestZDB(t *testing.T) {
 
 func TestCaptureIsolation(t *testing.T) {
 	base := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", base)
+	link := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(base, link); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("XDG_CACHE_HOME", link)
 	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "lab", End: time.Unix(1, 0), Stdout: []byte("raw")}
 	if err := c.Save("42"); err != nil {
 		t.Fatal(err)
@@ -246,9 +250,16 @@ func TestCaptureIsolation(t *testing.T) {
 	if got, err := LatestCapture("42", ""); err != nil || got != nil {
 		t.Fatal("remote capture leaked into local results", err)
 	}
+	bad := filepath.Join(base, "ncdu-zfs", "42", "zdb-blocks-z.json")
+	if err := os.WriteFile(bad, []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	got, err := LatestCapture("42", "lab")
 	if err != nil || got == nil || string(got.Stdout) != "raw" {
 		t.Fatal(got, err)
+	}
+	if err := os.Remove(bad); err != nil {
+		t.Fatal(err)
 	}
 	dir := filepath.Join(base, "ncdu-zfs")
 	if err := os.Symlink("42", filepath.Join(dir, "43")); err != nil {
