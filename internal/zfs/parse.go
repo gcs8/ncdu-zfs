@@ -62,12 +62,18 @@ func ParsePools(data []byte) ([]*model.Pool, error) {
 }
 
 func parseNames(data []byte) (map[string]bool, error) {
-	names := make(map[string]bool)
-	err := rows(data, 1, func(f []string) error {
-		names[f[0]] = true
-		return nil
-	})
-	return names, err
+	// Cap the hint so malformed input full of empty lines stays cheap.
+	names := make(map[string]bool, min(16384, bytes.Count(data, []byte("\n"))))
+	line := 0
+	for raw := range bytes.Lines(data) {
+		line++
+		name := trimBytes(raw)
+		if len(name) == 0 || bytes.IndexByte(name, '\t') >= 0 {
+			return names, fmt.Errorf("line %d: expected 1 tab-separated columns", line)
+		}
+		names[string(name)] = true
+	}
+	return names, nil
 }
 
 // Native properties, pool feature flags, and colon-qualified user properties.
@@ -113,12 +119,28 @@ func (d dictionary) intern(b []byte) string {
 	return s
 }
 
+// Share common short values without retaining an unbounded number of
+// distinct counters, paths or user properties in the lookup table.
+func (d dictionary) value(b []byte) string {
+	if len(b) <= 32 {
+		if s, ok := d[string(b)]; ok {
+			return s
+		}
+		if len(d) < 512 {
+			s := string(b)
+			d[s] = s
+			return s
+		}
+	}
+	return string(b)
+}
+
 // ParseProperties reads name,property,source,value. A value deliberately
 // embedding a complete row prefix or block start is indistinguishable from
 // real output in the unescaped CLI format.
 func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
 	result := make(map[string]model.Properties, len(names))
-	keys, sources := dictionary{}, dictionary{}
+	keys, sources, values := dictionary{}, dictionary{}, dictionary{}
 	var props model.Properties
 	var name, key, source string
 	var value []byte
@@ -128,7 +150,7 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 			return
 		}
 		if multi.Len() == 0 {
-			props[key] = model.Property{Value: string(value), Source: source}
+			props[key] = model.Property{Value: values.value(value), Source: source}
 		} else {
 			props[key] = model.Property{Value: multi.String(), Source: source}
 			multi.Reset()
@@ -211,7 +233,7 @@ func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
 	// Bound preallocation on malformed listings full of empty lines. Even
 	// the shortest valid row needs "a@b" and eleven tabs.
 	n = min(n, len(data)/14)
-	rows := make([]snapshotRow, n)
+	var rows []snapshotRow
 	var snaps []*model.Snapshot
 	for raw := range bytes.Lines(data) {
 		line := trimBytes(raw)
@@ -232,6 +254,7 @@ func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
 			return snaps, fmt.Errorf("line %d: invalid snapshot name", i+1)
 		}
 		if i == 0 {
+			rows = make([]snapshotRow, n)
 			snaps = make([]*model.Snapshot, 0, n)
 		}
 		r := &rows[i]

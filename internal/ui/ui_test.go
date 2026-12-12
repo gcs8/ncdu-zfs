@@ -179,6 +179,7 @@ func TestLabReclaim(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(r.Close)
 	m := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
 	complete := func(cmd tea.Cmd) {
 		t.Helper()
