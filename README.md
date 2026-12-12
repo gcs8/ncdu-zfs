@@ -31,6 +31,31 @@ should decide whether to copy the binary to `/root` or `/usr/local/bin`.
 You can instead run the browser elsewhere and use `--ssh` without installing
 anything on the storage host.
 
+### Verify a release build
+
+Go stamps the module version from Git tags. On Linux with GNU tar, gzip and
+`sha256sum`, use a clean clone, the exact Go toolchain named in `go.mod`,
+and the same tag as the release. From an empty directory:
+
+```sh
+set -e
+repo=gcs8/ncdu-zfs
+tag=$(gh release view -R "$repo" --json tagName --jq .tagName)
+gh release download "$tag" -R "$repo" -p SHA256SUMS
+if [ "$tag" = v0.1.0 ]; then
+  # Historical exception: the first release was built without visible tags.
+  git clone --no-tags "https://github.com/$repo.git" source
+  git -C source checkout --detach e71f06ff83dbb7e04c7cab84da93753336cb8914
+else
+  git clone --branch "$tag" --single-branch "https://github.com/$repo.git" source
+fi
+(cd source && bash scripts/package-release.sh "$tag")
+(cd source/dist && sha256sum -c ../../SHA256SUMS)
+```
+
+`bash scripts/package-release.sh --dry-run` builds a preview for the current
+commit without requiring a tag. Its hashes are not release checksums.
+
 ## Usage quick start
 
 ```sh
