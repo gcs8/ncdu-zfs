@@ -84,7 +84,7 @@ func (m *browser) View() string {
 		return m.helpView()
 	}
 	if m.inv == nil {
-		return m.screen("Pools", "", "", nil, "", "", "R retry   ? help   q quit")
+		return m.screen("Pools", "", "", nil, "", "", "R retry")
 	}
 	switch m.panel {
 	case "Snapshots":
@@ -99,14 +99,33 @@ func (m *browser) View() string {
 	}
 }
 
+// Hints are ordered by priority; help and exit always have reserved space.
+func (m *browser) keybar(hints ...string) string {
+	tail := "? help  q quit"
+	if m.panel != "" {
+		tail = "? help  q close"
+	}
+	remaining := m.width - 2 - lipgloss.Width(tail)
+	var b strings.Builder
+	for _, hint := range hints {
+		width := lipgloss.Width(hint) + 2
+		if width > remaining {
+			continue
+		}
+		b.WriteString(hint + "  ")
+		remaining -= width
+	}
+	return b.String() + tail
+}
+
 // All tables reserve the same six lines, including the contextual footer.
-func (m *browser) screen(title, summary, header string, rows []string, note, detail, keys string) string {
+func (m *browser) screen(title, summary, header string, rows []string, note, detail string, hints ...string) string {
 	brand := accent.Render("ncdu-zfs") + "  " + bold.Render(title)
 	tag := dim.Render("READ ONLY")
 	if m.active != nil {
 		status := "Collecting…"
 		if m.collecting {
-			keys = "Esc cancel"
+			hints = []string{"Esc cancel"}
 		} else {
 			status = "Running reclaim dry runs…  Esc cancel"
 		}
@@ -121,7 +140,7 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 	for len(lines) < m.height-3 {
 		lines = append(lines, "")
 	}
-	lines = append(lines, note, detail, accent.Render(keys))
+	lines = append(lines, note, detail, accent.Render(m.keybar(hints...)))
 	for j, s := range lines {
 		lines[j] = " " + clip(s, w)
 	}
@@ -134,7 +153,8 @@ var helpLines = []string{
 	"  ↑ ↓  k j          Move selection or scroll",
 	"  PgUp  PgDn        Move one page",
 	"  Home  End  g G    First / last",
-	"  →  l  Enter       Open pool or dataset",
+	"  →  l  Enter       Open pool or dataset; leaf → Properties",
+	"                    On [snapshots] → Snapshots",
 	"  ←  h  Backspace   Up one level",
 	"  n s S C           Sort: name, used, snapshots, compression",
 	"                    Repeat to reverse; unknown values sort last.", "",
@@ -142,7 +162,7 @@ var helpLines = []string{
 	"  i  o  A           Properties, ancestry, ARC",
 	"  t                 Snapshots, oldest first",
 	"  r  x              Reclaim dry run / toggle exact and recompute",
-	"  Esc               Cancel dry run or close panel",
+	"  Esc               Cancel refresh or dry run; close panel",
 	"  R                 Refresh inventory",
 	"  ?  q              Help / close panel or quit from a list", "",
 	dim.Render("Read only. Reclaim uses zfs destroy -nvp, never a live destroy."),

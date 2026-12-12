@@ -40,6 +40,7 @@ type browser struct {
 	curve         *analyze.Curve
 	points        map[int]analyze.Point
 	peak          int64
+	snapNameWidth int
 }
 
 type result struct {
@@ -185,7 +186,10 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *browser) setPanel(panel string) {
-	m.stop()
+	// Dry runs belong to the panel. Inventory refresh belongs to the browser.
+	if !m.collecting {
+		m.stop()
+	}
 	m.panel = panel
 	m.detail = cursor{}
 	m.exact = false
@@ -207,7 +211,7 @@ func (m *browser) key(k string) tea.Cmd {
 		return nil
 	}
 	if m.help {
-		if k == "esc" || k == "q" {
+		if k == "esc" || k == "q" || m.panel != "" && panels[k] == m.panel {
 			m.help = false
 			return nil
 		}

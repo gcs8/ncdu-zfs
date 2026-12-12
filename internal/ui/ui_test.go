@@ -38,6 +38,11 @@ func TestBrowse(t *testing.T) {
 	if m.panel != "Properties" || !strings.Contains(m.View(), d.Name) {
 		t.Error("leaf should open Properties")
 	}
+	m.key("?")
+	m.key("i")
+	if m.help || m.panel != "Properties" {
+		t.Error("help toggled the underlying panel")
+	}
 	m.key("t")
 	if m.panel != "Snapshots" {
 		t.Error("did not switch to snapshots")
@@ -47,8 +52,15 @@ func TestBrowse(t *testing.T) {
 		t.Error("panel toggle")
 	}
 	m.key("i")
-	if m.key("q") != nil || m.panel != "" {
-		t.Error("q should close the panel")
+	m.key("R")
+	refresh := m.active
+	if m.key("q") != nil || m.panel != "" || refresh.Err() != nil || m.active != refresh {
+		t.Error("closing panel interrupted refresh")
+	}
+	next := *m.inv
+	m.finish(result{job: refresh, inventory: &next})
+	if m.inv != &next || m.panel != "" {
+		t.Error("refresh did not finish on list")
 	}
 	if m.selected() != d || m.dir != root.Name {
 		t.Fatal("closing panel lost selection")
@@ -99,6 +111,17 @@ func TestOwnSpace(t *testing.T) {
 	}
 }
 
+func TestZeroSnapshotSpace(t *testing.T) {
+	d := &model.Dataset{Name: "tank", Props: model.Properties{"usedbysnapshots": {Value: "0"}}}
+	if len(directoryRows(d)) != 1 {
+		t.Error("empty snapshot row")
+	}
+	d.Snapshots = []*model.Snapshot{{}}
+	if len(directoryRows(d)) != 2 {
+		t.Error("hid existing snapshots with zero allocation")
+	}
+}
+
 func TestColumns(t *testing.T) {
 	if got := nameCell("friendly", "pool-id", "", 8, false); got != "friendly" {
 		t.Errorf("clipped exact fit: %q", got)
@@ -115,12 +138,16 @@ func TestColumns(t *testing.T) {
 	if propertyValue(model.Properties{"origin": {Value: "-"}}, "origin") != "-" || propertyValue(nil, "origin") != "?" {
 		t.Error("missing property conflated with not applicable")
 	}
-	narrow := snapshotFields(nil, analyze.Point{}, 80, "UTC")
-	wide := snapshotFields(nil, analyze.Point{}, 200, "UTC")
+	vol := &model.Dataset{Type: "volume"}
+	if limit(vol, "quota") != "—" || limit(vol, "refquota") != "—" || limit(vol, "reservation") != "?" {
+		t.Error("wrong zvol limits")
+	}
+	narrow := snapshotFields(nil, analyze.Point{}, 80)
+	wide := snapshotFields(nil, analyze.Point{}, 200)
 	if strings.Contains(narrow, "WRITTEN") || !strings.Contains(wide, "WRITTEN") || !strings.Contains(narrow, "RECLAIM") {
 		t.Fatal(narrow, wide)
 	}
-	missing := snapshotFields(&model.Snapshot{}, analyze.Point{}, 200, "UTC")
+	missing := snapshotFields(&model.Snapshot{}, analyze.Point{}, 200)
 	if strings.Contains(missing, "0") || !strings.Contains(missing, "?") {
 		t.Fatal(missing)
 	}
@@ -159,9 +186,13 @@ func TestLabReclaim(t *testing.T) {
 	if m.points[2].Reclaim != 209780736 || m.points[4].Reclaim != 629235712 || !strings.Contains(m.curve.Blocker, "@s5") {
 		t.Fatalf("%+v", m.curve)
 	}
-	for _, width := range []int{80, 200} {
+	for _, width := range []int{68, 72, 79, 80, 200} {
 		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
-		for _, line := range strings.Split(m.View(), "\n") {
+		lines := strings.Split(m.View(), "\n")
+		if !strings.Contains(lines[2], "Δ SPACE") || !strings.Contains(lines[23], "? help") || !strings.Contains(lines[23], "q close") {
+			t.Errorf("clipped controls at %d: %s / %s", width, lines[2], lines[23])
+		}
+		for _, line := range lines {
 			if lipgloss.Width(line) > width {
 				t.Fatalf("line wider than %d: %q", width, line)
 			}

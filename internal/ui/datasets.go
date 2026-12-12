@@ -60,8 +60,10 @@ func directoryRows(d *model.Dataset) []datasetRow {
 			used: p.Number("used"), snap: p.Number("usedbysnapshots"), ratio: model.Ratio(p["compressratio"].Value)})
 	}
 	s := analyze.Breakdown(d.Props)
-	rows = append(rows, datasetRow{dataset: d, name: own, part: own, used: s.Dataset},
-		datasetRow{dataset: d, name: snapshots, part: snapshots, used: s.Snapshots, snap: s.Snapshots})
+	rows = append(rows, datasetRow{dataset: d, name: own, part: own, used: s.Dataset})
+	if s.Snapshots == nil || *s.Snapshots != 0 || len(d.Snapshots) > 0 {
+		rows = append(rows, datasetRow{dataset: d, name: snapshots, part: snapshots, used: s.Snapshots, snap: s.Snapshots})
+	}
 	if s.Reservation != nil && *s.Reservation > 0 {
 		rows = append(rows, datasetRow{dataset: d, name: reservation, part: reservation, used: s.Reservation})
 	}
@@ -217,7 +219,7 @@ func (m *browser) datasetsView() string {
 	}
 	note, detail := m.datasetFooter()
 	return m.screen(title, summary, header+"NAME", rows, note, detail,
-		"↑↓ move  ← up  → open  n s S C sort  i info  t snaps  o tree  A ARC  ?  q quit")
+		"← up  → open", "n s S C sort", "i info", "t snaps", "R refresh", "↑↓ move", "o tree", "A ARC")
 }
 
 func (r datasetRow) partBar(largest int64, width int) string {
@@ -229,10 +231,15 @@ func (r datasetRow) partBar(largest int64, width int) string {
 	if *r.used > 0 {
 		n = max(n, 1)
 	}
+	n = min(width, n)
 	return b.style.Render(strings.Repeat(b.mark, n)) + dim.Render(strings.Repeat("·", width-n))
 }
 
-func limit(p model.Properties, key string) string {
+func limit(d *model.Dataset, key string) string {
+	p := d.Props
+	if d.Type == "volume" && (key == "quota" || key == "refquota") {
+		return "—"
+	}
 	n := p.Number(key)
 	if p[key].Value == "-" {
 		return "-"
@@ -244,7 +251,8 @@ func limit(p model.Properties, key string) string {
 }
 
 func (m *browser) datasetFooter() (string, string) {
-	p := m.selected().Props
+	d := m.selected()
+	p := d.Props
 	var legend []string
 	for j, b := range bands {
 		label := b.label
@@ -263,7 +271,7 @@ func (m *browser) datasetFooter() (string, string) {
 	}
 	var limits []string
 	for j, k := range []string{"quota", "refquota", "reservation", "refreservation"} {
-		limits = append(limits, labels[j]+" "+limit(p, k))
+		limits = append(limits, labels[j]+" "+limit(d, k))
 	}
 	return strings.Join(legend, " ") + "  " + usage, strings.Join(limits, "  ")
 }

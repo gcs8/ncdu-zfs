@@ -10,6 +10,13 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
+const (
+	poolPercentWidth = 90
+	poolRatioWidth   = 104
+	poolGapWidth     = 124
+	poolClassesWidth = 172
+)
+
 func classSize(a map[string]*int64, key string) string {
 	n, ok := a[key]
 	if !ok && len(a) > 0 {
@@ -37,16 +44,16 @@ func poolFields(p *model.Pool, w int) string {
 		}
 	}
 	fields := cell(health, 8) + cell(size, 11) + cell(alloc, 11) + cell(free, 11)
-	if w >= 90 {
+	if w >= poolPercentWidth {
 		fields += cell(frag, 5) + cell(cap, 5)
 	}
-	if w >= 104 {
+	if w >= poolRatioWidth {
 		fields += cell(ratio, 7) + cell(dedup, 7)
 	}
-	if w >= 124 {
+	if w >= poolGapWidth {
 		fields += cell(over, 11)
 	}
-	if w >= 172 {
+	if w >= poolClassesWidth {
 		for _, s := range classes {
 			fields += cell(s, 11)
 		}
@@ -71,12 +78,27 @@ func (m *browser) poolsView() string {
 		selected := j == m.list.at
 		rows = append(rows, marker(selected)+nameCell(name, p.Name, "", nameWidth, selected)+poolFields(p, m.width))
 		if selected {
-			a := report.Allocations(p)
-			note = fmt.Sprintf("Normal %s   Special %s   Dedup %s   Log %s", classSize(a, "normal"), classSize(a, "special"), classSize(a, "dedup"), classSize(a, "logs"))
-			detail = fmt.Sprintf("Comp %s  Dedup %s  Overhead %s", ratio, report.Ratio(p.DedupRatio), report.Size(analyze.PoolGap(p)))
-			if m.width < 90 {
-				detail += "  Frag " + number(p.Fragmentation, "%") + "  Cap " + number(p.Capacity, "%")
+			if m.width < poolClassesWidth {
+				a := report.Allocations(p)
+				note = fmt.Sprintf("Normal %s   Special %s   Dedup %s   Log %s", classSize(a, "normal"), classSize(a, "special"), classSize(a, "dedup"), classSize(a, "logs"))
 			}
+			var extra []string
+			if m.width < poolPercentWidth {
+				extra = append(extra, "Frag "+number(p.Fragmentation, "%"), "Cap "+number(p.Capacity, "%"))
+			}
+			if m.width < poolRatioWidth {
+				extra = append(extra, "Comp "+ratio, "Dedup "+report.Ratio(p.DedupRatio))
+			}
+			if m.width < poolGapWidth {
+				extra = append(extra, "Overhead "+report.Size(analyze.PoolGap(p)))
+			}
+			if m.width >= poolRatioWidth {
+				extra = append(extra, "GUID "+known(p.GUID))
+				if len(p.Vdevs) > 0 {
+					extra = append(extra, fmt.Sprintf("Top-level vdevs %d", len(p.Vdevs)))
+				}
+			}
+			detail = strings.Join(extra, "  ")
 		}
 	}
 	if len(rows) == 0 {
@@ -86,5 +108,5 @@ func (m *browser) poolsView() string {
 	if len(m.inv.Warnings) > 0 {
 		summary += "   " + warning.Render(report.Text(strings.Join(m.inv.Warnings, "; ")))
 	}
-	return m.screen("Pools", summary, header, rows, note, detail, "↑↓ move  Enter open  i info  t snaps  o tree  A ARC  R refresh  ? help  q quit")
+	return m.screen("Pools", summary, header, rows, note, detail, "↑↓ move", "Enter open", "i info", "t snaps", "R refresh", "o tree", "A ARC")
 }

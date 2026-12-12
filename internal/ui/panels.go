@@ -27,6 +27,15 @@ func (m *browser) panelLines() {
 	switch m.panel {
 	case "Properties":
 		m.lines = properties(m.selected(), max(38, m.width-2))
+	case "Snapshots":
+		m.snapNameWidth = 10
+		for _, snap := range m.selected().Snapshots {
+			m.snapNameWidth = max(m.snapNameWidth, lipgloss.Width(report.Text(snap.DisplayName()))+2)
+			if m.snapNameWidth >= 48 {
+				m.snapNameWidth = 48
+				break
+			}
+		}
 	case "Ancestry":
 		m.lines = ancestry(m.inv, m.selected())
 	case "ARC":
@@ -55,7 +64,10 @@ func (m *browser) textView() string {
 		subtitle = "Adaptive replacement cache   ·   host-wide"
 	}
 	pos := fmt.Sprintf("Lines %d–%d of %d", start+1, end, len(m.lines))
-	return m.screen(title, subtitle, header, m.lines[start:end], "", dim.Render(pos), "↑↓ scroll   PgUp PgDn page   g G first/last   Esc or q close   ? help")
+	if len(m.lines) == 0 {
+		pos = "No properties"
+	}
+	return m.screen(title, subtitle, header, m.lines[start:end], "", dim.Render(pos), "↑↓ scroll", "PgUp PgDn page", "Esc close", "g G first/last")
 }
 
 var groups = []struct{ name, keys string }{
@@ -186,7 +198,9 @@ func ancestry(i *model.Inventory, d *model.Dataset) []string {
 			lines = append(lines, "    ↳ "+report.Text(clone))
 		}
 	}
-	if free > 0 {
+	if free == 1 {
+		lines = append(lines, dim.Render("1 snapshot without clones"))
+	} else if free > 1 {
 		lines = append(lines, dim.Render(fmt.Sprintf("%d snapshots without clones", free)))
 	}
 	return lines
