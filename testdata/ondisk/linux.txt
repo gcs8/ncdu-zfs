@@ -1,0 +1,147 @@
+## Z02 T stdout
+LABEL 0
+    version: 5000
+    txg: 4
+    labels = 0 1 2 3
+    Uberblock[0]
+	magic = 0000000000bab10c
+	txg = 6560
+	mmp_magic = 00000000a11cea11
+	mmp_delay = 0
+	mmp_valid = 0
+
+## Z03 T stdout
+MOS Configuration:
+        txg: 4
+            type: 'root'
+                type: 'raidz'
+                nparity: 1
+                metaslab_shift: 29
+                ashift: 12
+
+## Z04 T stdout
+Uberblock:
+	txg = 6561
+	mmp_magic = 00000000a11cea11
+	mmp_delay = 0
+	mmp_valid = 0
+	checkpoint_txg = 0
+
+## Z16 T stdout
+		root_dataset = 32
+		com.delphix:log_spacemap_zap = 78
+		feature_enabled_txg = 64
+		features_for_write = 52
+		features_for_read = 51
+		config = 61
+
+## Z28 T stdout
+		org.openzfs:blake3 = 0
+		com.delphix:device_removal = 0
+		com.delphix:async_destroy = 0
+		com.delphix:spacemap_histogram = 45
+		com.delphix:log_spacemap = 1
+		com.delphix:spacemap_v2 = 1
+
+## Z06 T stdout
+	vdev          0		metaslabs   95		fragmentation  0%
+	vdev          1		metaslabs   31		fragmentation  0%
+	pool tank	fragmentation	  0%
+
+## Z07 T stdout
+	vdev          0      ms_unflushed_phys object 101
+	metaslab      0   offset            0   spacemap      0   free    536870912
+	unflushed txg=0
+	metaslab      1   offset     20000000   spacemap    100   free    268304384
+space map object 100:
+  smp_length = 0x20
+  smp_alloc = 0x10020000
+	unflushed txg=6560
+	metaslab      2   offset     40000000   spacemap    103   free    268304384
+
+## Z08 T stdout
+	On-disk histogram:		fragmentation 0
+			 14:      1 *
+			 27:      1 *
+	On-disk histogram:		fragmentation 0
+			 27:      1 *
+	On-disk histogram:		fragmentation 0
+
+## Z09 T stdout
+	                  segments          1   maxsize  536870912   freepct  100%
+	In-memory histogram:
+			 29:      1 *
+	                  segments          2   maxsize  268279808   freepct   49%
+	In-memory histogram:
+
+## Z17 T stdout
+Log Space Maps in Pool:
+Log Spacemap object 861 txg 6449
+	    [     0] ALLOC: txg 6449 pass 2
+	    [     1]    A  range: 0100221000-0100225000  size: 004000 vdev: 000001 words: 2
+	    [     2]    A  range: 0101997000-01019a8000  size: 011000 vdev: 000001 words: 2
+	    [     3] FREE: txg 6449 pass 2
+
+## Z15 T stdout
+	bp count:                105986
+	bp allocated:        4909240320      avg:  46319     compression:   0.73
+	bp deduped:                   0    ref>1:      0   deduplication:   1.00
+	bp cloned:                    0    count:      0
+	Normal class:        4596498432     used:  9.11%
+	Special class         344383488     used:  2.07%
+	Embedded log class              0     used:  0.00%
+Blocks	LSIZE	PSIZE	ASIZE	  avg	 comp	%Total	Type
+  2650	127369216	10924032	22003712	 8303	11.66	  0.45	DMU dnode
+   191	25034752	1503232	3006464	15740	16.65	  0.06	    L1 ZFS plain file
+ 69504	2869321728	2705809408	4082860032	58742	 1.06	 83.17	    L0 ZFS plain file
+   187	1431552	190464	2113536	11302	 7.52	  0.04	other
+105986	3598560256	3248184832	4909240320	46319	 1.11	100.00	Total
+  3815	203273216	17896960	37834752	 9917	11.36	  0.77	Metadata Total
+
+## Z20 T stdout
+Dataset tank/snaptest2 [ZPL], ID 281, cr_txg 34, 52516864, 7 objects
+    Deadlist: 0 (0/0 comp), 6 entries
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         0    6  131072  16384  57344     512  81920    4.38  DMU dnode
+         3    2  131072  131072  52418560     512  52428800  100.00  ZFS plain file
+    Dnode slots:
+	Total used:             7
+
+## Z27 T stdout
+Dataset tank/snaptest2@s1 [ZPL], ID 141, cr_txg 40, 209756160, 7 objects
+    Deadlist: 0 (0/0 comp), 1 entries
+
+## Z30 T stdout
+    ZIL header: claim_txg 0, claim_blk_seq 0, claim_lr_seq 0 replay_seq 0, flags 0x0
+
+## Z12 T stdout
+All DDTs are empty
+
+## Z14 T stderr
+zdb: Tried to import pool "tank_CHECKPOINTED_UNIVERSE" but spa_import() failed with error 1026
+
+## Z33 T stdout
+Dataset tank/clone-s2 [ZPL], ID 269, cr_txg 33, 314585088, 8 objects
+    Deadlist: 8192 (4096/4096 comp), 3 entries
+    Livelist: 8192 (4096/4096 comp), 1 entries
+
+## Z23 T stdout
+BRT: empty
+
+## Z13 T stdout
+History:
+2026-12-12.05:40:22 [txg:4] set ashift=12
+
+## Z15 L stdout
+	bp count:                   207
+	bp allocated:          10733568      avg:  51852     compression:   1.52
+Blocks	LSIZE	PSIZE	ASIZE	  avg	 comp	%Total	Type
+   207	16325120	10583040	10733568	51852	 1.54	100.00	Total
+    69	5480448	81408	200192	 2901	67.32	  1.87	Metadata Total
+
+## Z15 Q stdout
+	bp count:                  4483
+	bp allocated:         101928960      avg:  22736     compression:   1.05
+Blocks	LSIZE	PSIZE	ASIZE	  avg	 comp	%Total	Type
+  4483	106959872	101170176	101928960	22736	 1.06	100.00	Total
+    82	5779968	459264	1093632	13336	12.59	  1.07	Metadata Total

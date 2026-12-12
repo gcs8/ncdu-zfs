@@ -1,0 +1,116 @@
+## Z02 F stdout
+LABEL 0
+    version: 5000
+    txg: 1499803
+    labels = 0 1 2 3
+    Uberblock[0]
+	magic = 0000000000bab10c
+	txg = 1731392
+	mmp_magic = 00000000a11cea11
+	mmp_delay = 0
+	mmp_valid = 0
+
+## Z03 F stdout
+MOS Configuration:
+        txg: 1499803
+            type: 'root'
+                type: 'mirror'
+                metaslab_shift: 29
+                ashift: 12
+                    type: 'disk'
+
+## Z04 F stdout
+Uberblock:
+	txg = 1731964
+	mmp_magic = 00000000a11cea11
+	mmp_delay = 0
+	mmp_valid = 0
+	checkpoint_txg = 0
+
+## Z16 F stdout
+		features_for_write = 52
+		com.delphix:log_spacemap_zap = 129
+		config = 62
+		root_dataset = 32
+		features_for_read = 51
+		feature_enabled_txg = 65
+
+## Z28 F stdout
+		com.delphix:device_removal = 0
+		com.delphix:async_destroy = 0
+		com.delphix:log_spacemap = 1
+		com.delphix:spacemap_histogram = 109
+		com.delphix:spacemap_v2 = 1
+
+## Z06 F stdout
+	vdev          0		metaslabs   97		fragmentation  2%
+	pool Dev-Pool	fragmentation	  2%
+
+## Z07 F stdout
+	vdev          0      ms_unflushed_phys object 132
+	metaslab      0   offset            0   spacemap    425   free    536743936
+space map object 425:
+  smp_length = 0x12e80
+  smp_alloc = 0x1f000
+	unflushed txg=1731928
+	metaslab      1   offset     20000000   spacemap    141   free    535519232
+space map object 141:
+  smp_length = 0x4bd20
+
+## Z08 F stdout
+	On-disk histogram:		fragmentation 3
+			 12:    161 ****************************************
+			 13:     41 ***********
+			 14:     19 *****
+			 15:     13 ****
+			 16:     19 *****
+
+## Z09 F stdout
+	                  segments          6   maxsize  285200384   freepct   99%
+	In-memory histogram:
+			 12:      2 **
+			 15:      1 *
+			 16:      1 *
+
+## Z17 F stdout
+	    [     0] ALLOC: txg 138 pass 1
+	    [     1]    A  range: 0000001000-0000002000  size: 001000 vdev: 16777216 words: 1
+	    [     2] ALLOC: txg 1010 pass 1
+	    [     3]    A  range: 000000d000-000000e000  size: 001000 vdev: 16777216 words: 1
+	    [     4]    A  range: 000000f000-0000010000  size: 001000 vdev: 16777216 words: 1
+	    [     5] ALLOC: txg 877385 pass 1
+
+## Z15 F stdout
+	bp count:                  4913
+	bp allocated:         233586688      avg:  47544     compression:   1.86
+	bp deduped:                   0    ref>1:      0   deduplication:   1.00
+	Normal class:         233537536     used:  0.45%
+	Embedded log class          61440     used:  0.01%
+Blocks	LSIZE	PSIZE	ASIZE	  avg	 comp	%Total	Type
+   399	30965760	3182592	6639616	16640	 9.73	  2.84	DMU dnode
+   526	17235968	2203648	4407296	 8378	 7.82	  1.89	    L1 ZFS plain file
+  2679	346500096	167747072	167854080	62655	 2.07	 71.86	    L0 ZFS plain file
+   166	1524224	366080	1585152	 9549	 4.16	  0.68	other
+  4913	434621952	190489600	233586688	47544	 2.28	100.00	Total
+
+## Z20 F stdout
+Dataset Dev-Pool/ncdu-zfs-lab [ZPL], ID 122932, cr_txg 1723871, 10780672, 9 objects
+    Deadlist: 204800 (84480/84480 comp), 6 entries
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         0    6  131072  16384  172032     512  41320448    0.01  DMU dnode
+       129    2  32768  131072  10502144     512  10485760  100.00  ZFS plain file
+    Dnode slots:
+	Total used:             9
+
+## Z27 F stdout
+Dataset Dev-Pool/ncdu-zfs-lab@s1 [ZPL], ID 122937, cr_txg 1723874, 42196992, 8 objects
+    Deadlist: 0 (0/0 comp), 1 entries
+
+## Z30 F stdout
+    ZIL header: claim_txg 0, claim_blk_seq 0, claim_lr_seq 0 replay_seq 0, flags 0x0
+
+## Z12 F stdout
+All DDTs are empty
+
+## Z14 F stderr
+zdb: Tried to import pool "Dev-Pool_CHECKPOINTED_UNIVERSE" but spa_import() failed with error 1026
