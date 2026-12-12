@@ -53,35 +53,10 @@ func fatal(err error) bool {
 	return errors.Is(err, runner.ErrRecord) || errors.Is(err, runner.ErrTransport)
 }
 
-func (c Collector) properties(ctx context.Context, cmd string, names map[string]bool, target ...string) (map[string]model.Properties, error) {
-	props, err := collect(ctx, c, cmd, func(data []byte) (map[string]model.Properties, error) {
-		return ParseProperties(data, names)
+func (c Collector) properties(ctx context.Context, cmd string, names map[string]bool, start propertyStart, target ...string) (map[string]model.Properties, error) {
+	return collect(ctx, c, cmd, func(data []byte) (map[string]model.Properties, error) {
+		return ParseProperties(data, names, start)
 	}, target...)
-	if errors.Is(err, runner.ErrNotRecorded) {
-		legacy := strings.Replace(cmd, "source,value", "value,source", 1)
-		return collect(ctx, c, legacy, parseLegacyProperties, target...)
-	}
-	return props, err
-}
-
-func (c Collector) datasetProperties(ctx context.Context, target ...string) (map[string]model.Properties, error) {
-	list := datasetList
-	if len(target) != 0 {
-		list += " -d 0"
-	}
-	names, err := collect(ctx, c, list, parseNames, target...)
-	if err != nil && !errors.Is(err, runner.ErrNotRecorded) {
-		return nil, err
-	}
-	if len(target) != 0 && names[target[0]] {
-		// A targeted listing omits the ancestors named by inherited sources.
-		for j, ch := range target[0] {
-			if ch == '/' {
-				names[target[0][:j]] = true
-			}
-		}
-	}
-	return c.properties(ctx, datasetGet, names, target...)
 }
 
 // Dataset reads only the requested dataset and its immediate snapshots.
@@ -89,13 +64,7 @@ func (c Collector) Dataset(ctx context.Context, name string) (*model.Dataset, er
 	if !runner.ValidDataset(name) {
 		return nil, fmt.Errorf("invalid dataset %q", name)
 	}
-	props, err := c.datasetProperties(ctx, name)
-	// Replay recordings made before targeted collection have only the two
-	// global listings. Never retry a live failure with a wider command.
-	legacy := errors.Is(err, runner.ErrNotRecorded)
-	if legacy {
-		props, err = c.datasetProperties(ctx)
-	}
+	props, err := c.properties(ctx, datasetGet, map[string]bool{name: true}, nil, name)
 	if err != nil {
 		return nil, err
 	}
@@ -103,12 +72,7 @@ func (c Collector) Dataset(ctx context.Context, name string) (*model.Dataset, er
 	if !ok {
 		return nil, fmt.Errorf("unknown dataset %q", name)
 	}
-	var snaps []*model.Snapshot
-	if legacy {
-		snaps, err = collect(ctx, c, snapList, ParseSnapshots)
-	} else {
-		snaps, err = collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, name)
-	}
+	snaps, err := collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, name)
 	if err != nil {
 		return nil, err
 	}
@@ -146,14 +110,18 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 	for _, p := range i.Pools {
 		poolNames[p.Name] = true
 	}
-	pools, err := c.properties(ctx, poolGet, poolNames)
+	pools, err := c.properties(ctx, poolGet, poolNames, poolStart)
 	if err != nil {
 		return nil, err
 	}
 	for _, p := range i.Pools {
 		p.Vdevs, p.Props = trees[p.Name], pools[p.Name]
 	}
-	props, err := c.datasetProperties(ctx)
+	names, err := collect(ctx, c, datasetList, parseNames)
+	if err != nil {
+		return nil, err
+	}
+	props, err := c.properties(ctx, datasetGet, names, datasetStart(poolNames))
 	if err != nil {
 		return nil, err
 	}

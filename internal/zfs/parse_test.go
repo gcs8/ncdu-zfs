@@ -44,11 +44,18 @@ func TestVdevPoolNames(t *testing.T) {
 		{"special", "- - - UNAVAIL -"},
 		{"NAME ALLOC", "80 40 40 ONLINE -"},
 		{"lab pool", "80 40 40 ONLINE /alt root"},
+		{"lab  pool", "80 40 40 DEGRADED -"},
 	} {
 		data := "NAME SIZE ALLOC FREE HEALTH ALTROOT\n" + tc.name + " " + tc.values + "\n  disk 80 40 40 ONLINE\n"
 		trees, err := ParseVdevs([]byte(data), []*model.Pool{{Name: "lab"}, {Name: tc.name}})
 		if err != nil || len(trees[tc.name]) != 1 || trees[tc.name][0].Class != "normal" {
 			t.Errorf("pool %q: %v, %v", tc.name, trees, err)
+		}
+	}
+	for _, values := range []string{"80 40 40", "80 40 40 BROKEN -", "80 40 40 ONLINE"} {
+		data := "NAME SIZE ALLOC FREE HEALTH ALTROOT\ntank " + values + "\n"
+		if _, err := ParseVdevs([]byte(data), []*model.Pool{{Name: "tank"}}); err == nil {
+			t.Errorf("accepted pool row %q", values)
 		}
 	}
 }
@@ -71,13 +78,56 @@ func TestVdevClassOrPool(t *testing.T) {
 	}
 }
 
+func TestPropertySources(t *testing.T) {
+	for _, tc := range []struct {
+		name, parent string
+		valid        bool
+	}{
+		{"tank/jail/fs", "tank", true},
+		{"tank/jail/fs@s", "tank/jail/fs", true},
+		{"tank/jail/fs@s", "tank/jail", true},
+		{"tank/jail/fs", "tank/jail/fs", false},
+		{"tank/jail/fs", "tank/j", false},
+		{"tank/jail/fs", "tank/other", false},
+		{"tank", "tank", false},
+	} {
+		data := tc.name + "\tatime\tinherited from " + tc.parent + "\toff\n"
+		_, err := ParseProperties([]byte(data), map[string]bool{tc.name: true, "tank/other": true}, nil)
+		if (err == nil) != tc.valid {
+			t.Errorf("%q from %q: %v", tc.name, tc.parent, err)
+		}
+	}
+}
+
+func TestNewPropertyBlocks(t *testing.T) {
+	const note = "keep\nother/fs\ttype\t-\tfilesystem\ntank/bad@name\ttype\t-\tvolume\ntank/new\ttype\tlocal\tvolume"
+	const known = "tank\tapp:note\tlocal\t" + note + "\n"
+	dataset := datasetStart(map[string]bool{"tank": true})
+	for _, tc := range []struct {
+		name, first string
+		start       propertyStart
+	}{
+		{"tank/new fs", "type\t-\tfilesystem", dataset},
+		{"tank/vol", "type\t-\tvolume", dataset},
+		{"new pool", "size\t-\t1024", poolStart},
+	} {
+		block := tc.name + "\t" + tc.first + "\n" + tc.name + "\tguid\t-\t42\n"
+		for _, data := range []string{block + known, known + block} {
+			p, err := ParseProperties([]byte(data), map[string]bool{"tank": true}, tc.start)
+			if err != nil || p[tc.name]["guid"].Value != "42" || p["tank"]["app:note"].Value != note {
+				t.Errorf("%q: %v, %v", data, p, err)
+			}
+		}
+	}
+}
+
 func TestSnapshotGraph(t *testing.T) {
 	const note = "first\tlocal\nsecond\tline\n" +
 		"other\tused\tlocal\t1\ntank/a\tbad prop\tlocal\t2\ntank/a\tused\tinherited from other\t3"
 	props, err := ParseProperties([]byte("tank/a\torigin\t-\ttank@base\n"+
 		"tank/a\tquantastor:name\tinherited from tank\tpool\n"+
 		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"+
-		"tank/a\tused\t-\t-\r\n"), map[string]bool{"tank": true, "tank/a": true})
+		"tank/a\tused\t-\t-\r\n"), map[string]bool{"tank": true, "tank/a": true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,7 @@ func ParseVdevs(data []byte, pools []*model.Pool) (map[string][]*model.Vdev, err
 		return trees, nil
 	}
 	var header []string
+	var poolWidth, health int
 	var pool, class string
 	var stack []*model.Vdev
 	for line := range strings.Lines(string(data)) {
@@ -27,6 +28,10 @@ func ParseVdevs(data []byte, pools []*model.Pool) (map[string][]*model.Vdev, err
 				return nil, fmt.Errorf("missing zpool list -vp header")
 			}
 			header = f
+			poolWidth, health = len(header)-1, slices.Index(header, "HEALTH")-1
+			if health < 0 {
+				return nil, fmt.Errorf("missing HEALTH in zpool list -vp header")
+			}
 			if header[len(header)-1] == "ALTROOT" {
 				header = header[:len(header)-1] // Only pool rows have ALTROOT.
 			}
@@ -48,13 +53,16 @@ func ParseVdevs(data []byte, pools []*model.Pool) (map[string][]*model.Vdev, err
 			if pool == "" {
 				return nil, fmt.Errorf("unknown pool or class %q", f[0])
 			}
-			// A new pool such as "tank new" can match a known prefix "tank".
-			// HEALTH must be a state, not a shifted number or dash.
-			if j := slices.Index(header, "HEALTH"); j > 0 {
-				j += strings.Count(pool, " ")
-				if j < len(f) && (f[j][0] < 'A' || f[j][0] > 'Z') {
-					return nil, fmt.Errorf("invalid pool row for %q", pool)
-				}
+			// A newly created pool can share a known name prefix. Check
+			// the state at its expected offset, ignoring spaces in ALTROOT.
+			values := strings.Fields(line[len(pool):])
+			if len(values) < poolWidth {
+				return nil, fmt.Errorf("short pool row for %q", pool)
+			}
+			switch values[health] {
+			case "ONLINE", "DEGRADED", "FAULTED", "OFFLINE", "UNAVAIL", "REMOVED", "SUSPENDED":
+			default:
+				return nil, fmt.Errorf("invalid pool health for %q", pool)
 			}
 			class = "normal"
 			trees[pool] = nil

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
 func ParseVersion(data []byte) string {
@@ -67,19 +68,37 @@ func parseNames(data []byte) (map[string]bool, error) {
 // Native properties, pool feature flags, and colon-qualified user properties.
 var propertyName = regexp.MustCompile(`^([a-z][a-z0-9_]*|(feature|unsupported)@[a-zA-Z0-9_.:-]+|[a-z0-9_.:-]*:[a-z0-9_.:-]*)$`)
 
-func validSource(s string, names map[string]bool) bool {
+func validSource(name, s string) bool {
 	switch s {
 	case "-", "default", "local", "temporary", "received":
 		return true
 	}
 	parent, ok := strings.CutPrefix(s, "inherited from ")
-	return ok && (names == nil || names[parent])
+	// A delegated dataset may inherit from a parent hidden from zfs list.
+	dataset, _, snapshot := strings.Cut(name, "@")
+	return ok && parent != "" && (strings.HasPrefix(dataset, parent+"/") || snapshot && dataset == parent)
 }
 
-// ParseProperties reads name,property,source,value. Only a complete prefix
-// starts a row. A value deliberately embedding such a prefix for a known
-// name is indistinguishable from a real row in the unescaped CLI output.
-func ParseProperties(data []byte, names map[string]bool) (map[string]model.Properties, error) {
+// Between list and get, accept new names only at the first property of
+// a block. A targeted get has no such race and passes nil.
+type propertyStart func(name, key, value string) bool
+
+func datasetStart(pools map[string]bool) propertyStart {
+	return func(name, key, value string) bool {
+		pool, _, _ := strings.Cut(name, "/")
+		return key == "type" && (value == "filesystem" || value == "volume") &&
+			pools[pool] && runner.ValidDataset(name)
+	}
+}
+
+func poolStart(name, key, value string) bool {
+	return key == "size" && model.Number(value) != nil && !strings.Contains(name, "/") && runner.ValidDataset(name)
+}
+
+// ParseProperties reads name,property,source,value. A value deliberately
+// embedding a complete row prefix or block start is indistinguishable from
+// real output in the unescaped CLI format.
+func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
 	result := map[string]model.Properties{}
 	var name, key, source string
 	var value strings.Builder
@@ -89,10 +108,19 @@ func ParseProperties(data []byte, names map[string]bool) (map[string]model.Prope
 			value.Reset()
 		}
 	}
+	startsRow := func(f []string) bool {
+		if len(f) != 4 || !propertyName.MatchString(f[1]) || !validSource(f[0], f[2]) {
+			return false
+		}
+		if names[f[0]] || result[f[0]] != nil {
+			return true
+		}
+		return start != nil && f[2] == "-" && start(f[0], f[1], f[3])
+	}
 	for raw := range strings.Lines(string(data)) {
 		line := trimLine(raw)
 		f := strings.SplitN(line, "\t", 4)
-		if len(f) == 4 && names[f[0]] && propertyName.MatchString(f[1]) && validSource(f[2], names) {
+		if startsRow(f) {
 			flush()
 			name, key, source = f[0], f[1], f[2]
 			if result[name] == nil {
@@ -108,43 +136,6 @@ func ParseProperties(data []byte, names map[string]bool) (map[string]model.Prope
 		}
 	}
 	flush()
-	return result, nil
-}
-
-// Old replays have no name listing and put the source after the value.
-func parseLegacyProperties(data []byte) (map[string]model.Properties, error) {
-	result := map[string]model.Properties{}
-	var name, key string
-	var pending strings.Builder
-	for raw := range strings.Lines(string(data)) {
-		line := trimLine(raw)
-		if pending.Len() == 0 {
-			fields := strings.SplitN(line, "\t", 3)
-			if len(fields) != 3 || fields[0] == "" || fields[1] == "" {
-				return nil, fmt.Errorf("invalid property row")
-			}
-			name, key, line = fields[0], fields[1], fields[2]
-		}
-		j := strings.LastIndexByte(line, '\t')
-		if j < 0 || !validSource(line[j+1:], nil) {
-			pending.WriteString(line)
-			pending.WriteByte('\n')
-			continue
-		}
-		value := line[:j]
-		if pending.Len() != 0 {
-			pending.WriteString(value)
-			value = pending.String()
-			pending.Reset()
-		}
-		if result[name] == nil {
-			result[name] = model.Properties{}
-		}
-		result[name][key] = model.Property{Value: value, Source: line[j+1:]}
-	}
-	if pending.Len() != 0 {
-		return nil, fmt.Errorf("missing source for %q", key)
-	}
 	return result, nil
 }
 
