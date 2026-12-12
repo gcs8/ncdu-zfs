@@ -28,6 +28,9 @@ func ParseVdevs(data []byte, pools []*model.Pool) (map[string][]*model.Vdev, err
 				return nil, fmt.Errorf("missing zpool list -vp header")
 			}
 			header = f
+			if j := slices.Index(header, "STATE"); j >= 0 && !slices.Contains(header, "HEALTH") {
+				header[j] = "HEALTH"
+			}
 			poolWidth, health = len(header)-1, slices.Index(header, "HEALTH")-1
 			if health < 0 {
 				return nil, fmt.Errorf("missing HEALTH in zpool list -vp header")

@@ -29,6 +29,7 @@ type pool struct {
 	Free      *int64            `json:"free"`
 	Gap       *int64            `json:"gap"`
 	Classes   map[string]*int64 `json:"allocated_by_class"`
+	Devices   auxiliaryDevices  `json:"auxiliary_devices,omitempty"`
 }
 
 type dataset struct {
@@ -87,11 +88,39 @@ func poolSummary(p *model.Pool) pool {
 		Free:      p.Free,
 		Gap:       analyze.PoolGap(p),
 		Classes:   Allocations(p),
+		Devices:   Auxiliary(p),
 	}
 	if p.Root != nil {
 		out.Display = p.Root.DisplayName()
 	}
 	return out
+}
+
+type auxiliaryDevices map[string]*deviceGroup
+
+type deviceGroup struct {
+	Count  int            `json:"count"`
+	States map[string]int `json:"states"`
+}
+
+func Auxiliary(p *model.Pool) auxiliaryDevices {
+	groups := auxiliaryDevices{}
+	for _, v := range p.Vdevs {
+		class := v.AuxiliaryClass()
+		if class == "" {
+			continue
+		}
+		if groups[class] == nil {
+			groups[class] = &deviceGroup{States: map[string]int{}}
+		}
+		state := v.Health
+		if state == "" || state == "-" {
+			state = "unknown"
+		}
+		groups[class].Count++
+		groups[class].States[state]++
+	}
+	return groups
 }
 
 func Allocations(p *model.Pool) map[string]*int64 {

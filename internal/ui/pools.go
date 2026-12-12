@@ -66,6 +66,7 @@ func (m *browser) poolsView() string {
 	fields := poolFields(nil, m.width)
 	nameWidth := m.width - 4 - lipgloss.Width(fields)
 	header := "  " + pad("POOL", nameWidth) + fields
+	summary := fmt.Sprintf("%d pools   %s", len(pools), known(m.inv.Version))
 	var rows []string
 	var note, detail string
 	for j := m.list.top; j < min(len(pools), m.list.top+m.page()); j++ {
@@ -78,6 +79,9 @@ func (m *browser) poolsView() string {
 		selected := j == m.list.at
 		rows = append(rows, marker(selected)+nameCell(name, p.Name, "", nameWidth, selected)+poolFields(p, m.width))
 		if selected {
+			if devices := report.Auxiliary(p).Lines(); len(devices) > 0 {
+				summary += "   ▶ " + strings.Join(devices, "  ")
+			}
 			if m.width < poolClassesWidth {
 				a := report.Allocations(p)
 				note = fmt.Sprintf("Normal %s   Special %s   Dedup %s   Log %s", classSize(a, "normal"), classSize(a, "special"), classSize(a, "dedup"), classSize(a, "logs"))
@@ -104,7 +108,6 @@ func (m *browser) poolsView() string {
 	if len(rows) == 0 {
 		rows = append(rows, "No pools available")
 	}
-	summary := fmt.Sprintf("%d pools   %s", len(pools), known(m.inv.Version))
 	if len(m.inv.Warnings) > 0 {
 		summary += "   " + warning.Render(report.Text(strings.Join(m.inv.Warnings, "; ")))
 	}
