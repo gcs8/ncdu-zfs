@@ -54,8 +54,8 @@ func NewSSH(host string, timeout time.Duration, sudo bool) (*SSH, error) {
 	}
 	base := os.TempDir()
 	// MkdirTemp adds up to ten digits. Leave room for OpenSSH's suffix
-	// and avoid percent expansion in the control socket path.
-	if strings.Contains(base, "%") || len(filepath.Join(base, "nz-0000000000", "c")) > 80 {
+	// and avoid tilde and percent expansion in the control socket path.
+	if strings.HasPrefix(base, "~") || strings.Contains(base, "%") || len(filepath.Join(base, "nz-0000000000", "c")) > 80 {
 		base = "/tmp"
 	}
 	dir, err := os.MkdirTemp(base, "nz-")

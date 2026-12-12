@@ -92,8 +92,10 @@ func check(a []string, sudo bool) error {
 	return errDenied
 }
 
-const component = `[a-zA-Z0-9_.:][a-zA-Z0-9_.: -]*`
-const pool = `[a-zA-Z]( ?[a-zA-Z0-9_.:-])*`
+// Components may start with a space or dash. The complete operand always
+// starts with the pool's letter and is passed as one argument.
+const component = `[a-zA-Z0-9_.: -]+`
+const pool = `[a-zA-Z]([a-zA-Z0-9_.: -]*[a-zA-Z0-9_.:-])?`
 const ds = pool + `(/` + component + `)*`
 
 // ValidDataset excludes flags, snapshot syntax and range delimiters.

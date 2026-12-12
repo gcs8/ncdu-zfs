@@ -128,6 +128,10 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 			}
 			value.WriteString(f[3])
 		} else {
+			// Never append an unrecognized block to the previous value.
+			if len(f) == 4 && f[2] == "-" && (f[1] == "type" || f[1] == "size") {
+				return nil, fmt.Errorf("unexpected %s block for %q", f[1], f[0])
+			}
 			if name == "" {
 				return nil, fmt.Errorf("invalid initial property row")
 			}
