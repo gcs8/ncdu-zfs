@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestInspectionShapes(t *testing.T) {
@@ -62,6 +63,9 @@ func TestLeafMembership(t *testing.T) {
  other) leaf=/dev/sdc1;;
  *) exit 2;; esac
  case "$2" in
+ -vHP|-vHLP)
+  if [ "$2" = -vHLP ]; then leaf=${RESOLVED:-/dev/sdb1};fi
+  printf '%s\t1G\t0\t1G\t-\t-\t0%%\t0%%\t1x\tONLINE\t-\n\t%s\t1G\t-\t-\t-\t-\t-\t-\t-\tONLINE\n' "$3" "$leaf";exit;;
  -g) leaf=99;;
  -LP) leaf=${RESOLVED:-/dev/sdb1};; esac
  printf '  pool: %s\nconfig:\n\n\tNAME STATE READ WRITE CKSUM\n\t%s ONLINE 0 0 0\n\t  %s ONLINE 0 0 0\n\tcache\n\t  /dev/sdz ONLINE 0 0 0\nerrors: No known data errors\n' "$3" "$3" "$leaf"`,
@@ -128,5 +132,78 @@ func TestInspectionIngress(t *testing.T) {
 	sink := inspectionSink{cancel: cancel}
 	if _, err := sink.Write(make([]byte, 65537)); err == nil || ctx.Err() == nil {
 		t.Fatal("accepted oversized row")
+	}
+}
+
+func TestInspectionNoPTY(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	s, err := NewSSH("test", 0, 0, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(s.dir)
+	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Flag: "-u", Sudo: true}
+	for _, tc := range []struct {
+		script string
+		want   error
+	}{
+		{`printf 'sensitive PTY refused by remote sshd; refusing un-cancellable zdb' >&2;exit 97`, ErrNoPTY},
+		{`printf 'sensitive PTY allocation request failed on channel 0' >&2;exit 255`, ErrNoPTY},
+		{`printf 'incomplete';echo sensitive >&2;exit 255`, ErrTransport},
+		{`echo sensitive >&2;exit 97`, nil},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\n"+tc.script), 0700); err != nil {
+			t.Fatal(err)
+		}
+		_, err = q.Inspect(t.Context(), s, func([]byte) error { return nil })
+		if err == nil || strings.Contains(err.Error(), "sensitive") ||
+			errors.Is(err, ErrNoPTY) != (tc.want == ErrNoPTY) ||
+			tc.want != nil && !errors.Is(err, tc.want) || tc.want == nil && !strings.Contains(err.Error(), "exited 97") {
+			t.Errorf("want %v: %v", tc.want, err)
+		}
+	}
+}
+
+func TestTrailingSpaceNotAMember(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	for name, body := range map[string]string{
+		"zpool": `leaf='/dev/disk/by-id/scsi-FOO '
+ case "$2" in -LP|-vHLP) leaf=/dev/sdb1;; -g) leaf=99;; esac
+ case "$1" in
+ list) printf 'tank\t1G\t0\t1G\t-\t-\t0%%\t0%%\t1x\tONLINE\t-\n\t%s\t1G\t-\t-\t-\t-\t-\t-\t-\tONLINE\n' "$leaf";;
+ status) printf '  pool: tank\nconfig:\n\n\tNAME STATE READ WRITE CKSUM\n\ttank ONLINE 0 0 0\n\t  %s  ONLINE 0 0 0\nerrors: No known data errors\n' "$leaf";; esac`,
+		"zdb": `touch "$LAB/ran"`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Flag: "-l", Leaf: Leaf{"/dev/disk/by-id/scsi-FOO", "99", "/dev/sdb1"}}
+	_, err := q.Inspect(t.Context(), Local{}, func([]byte) error { return nil })
+	_, statErr := os.Stat(filepath.Join(dir, "ran"))
+	if !errors.Is(err, errMembers) || !os.IsNotExist(statErr) {
+		t.Fatal("ran on trimmed non-member", err, statErr)
+	}
+}
+
+func TestInspectionPartialLine(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Flag: "-C"}
+	for _, tc := range []struct {
+		end  string
+		want error
+	}{{"exec sleep 10", context.DeadlineExceeded}, {"exit 0", errShape}, {"exit 7", nil}} {
+		if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\nprintf 'ready\\npartial';"+tc.end), 0700); err != nil {
+			t.Fatal(err)
+		}
+		ready := false
+		_, err := q.Inspect(t.Context(), Local{ZDBTimeout: 500 * time.Millisecond}, func(line []byte) error { ready = string(line) == "ready"; return nil })
+		if !ready || err == nil || tc.want == nil && !strings.Contains(err.Error(), "exited 7") || tc.want != nil && !errors.Is(err, tc.want) {
+			t.Errorf("%s: %v", tc.end, err)
+		}
 	}
 }

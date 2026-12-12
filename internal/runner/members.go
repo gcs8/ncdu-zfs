@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"path"
@@ -94,7 +95,41 @@ func Members(ctx context.Context, r Runner, pool string) ([]Leaf, error) {
 			return nil, errMembers
 		}
 	}
+	// status pads NAME with spaces: the path and the resolved target
+	// could each have lost trailing bytes. Require a second exact view.
+	for i, flag := range []string{"-vHP", "-vHLP"} {
+		res, err := Poll(ctx, r, []string{"zpool", "list", flag, pool})
+		if err != nil {
+			return nil, err
+		}
+		if res.Exit != 0 || !sameNames(res.Stdout, trees[2*i]) {
+			return nil, errMembers
+		}
+	}
 	return leaves(trees[0], trees[1], trees[2])
+}
+
+// In scripted verbose output the first row is the pool. Vdev rows
+// begin with a tab and have NAME plus nine values. Never trim NAME.
+func sameNames(raw []byte, rows []memberRow) bool {
+	for i, row := range rows {
+		line, rest, ok := bytes.Cut(raw, []byte{'\n'})
+		if !ok {
+			return false
+		}
+		raw = rest
+		if i != 0 {
+			if len(line) == 0 || line[0] != '\t' || bytes.Count(line, []byte{'\t'}) != 10 {
+				return false
+			}
+			line = line[1:]
+		}
+		name, _, ok := bytes.Cut(line, []byte{'\t'})
+		if !ok || string(name) != row.name {
+			return false
+		}
+	}
+	return len(raw) == 0 || raw[0] != '\t'
 }
 
 func leaves(names, ids, resolved []memberRow) ([]Leaf, error) {

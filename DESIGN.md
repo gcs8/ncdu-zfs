@@ -99,8 +99,11 @@ No device enumeration on a cold panel. Only these complete suffixes exist:
 
 Re-read the pool GUID and cache before and after each operation. For a
 label plan, read **that pool’s** `zpool status -P P`, `-g P` and `-LP P`.
-Pair the exact path with its GUID and resolved spelling in matching kernel
-trees. The only new status spelling is `-LP`. Only ordinary data leaves in
+Pair the path with its GUID and resolved spelling in matching kernel trees.
+The status NAME column is padded. Cross-check both spellings, in order,
+against the untrimmed tab fields from `zpool list -vHP P` and `-vHLP P`.
+A trailing space, layout mismatch or unsupported row blocks the read.
+The only new status spelling is `-LP`. Only ordinary data leaves in
 reviewed `/dev` layouts are eligible. Never accept user-entered paths, file
 vdevs, globs, relative components, ambiguous rows, or auxiliary devices.
 Linux by-id or mapper names must resolve to an admitted disk/partition;
@@ -119,6 +122,23 @@ printer groups identical copies. 2.1 does not emit the later checksum warning;
 2.2/2.3 can report `Bad label cksum` on a printed header. Display that warning,
 never infer that every suppressed copy passed verification. Require disjoint
 coverage of labels 0–3. Unknown or incomplete structural records are errors.
+
+### MOS versus live topology
+
+A single `-C` unpacks the MOS config object. The sync path writes spare
+and L2ARC lists to their own objects (`DMU_POOL_SPARES`, `DMU_POOL_L2CACHE`).
+`spa_get_stats` adds them to the live tree used by `zpool`; this is not the
+packed nvlist that `dump_config` prints. A data label contains its top-level
+subtree. If a producer includes `spares[i]` or `l2cache[i]` arrays beside
+`children[i]`, ignore only those auxiliary subtrees. Active `dspare` leaves
+remain part of the data tree. Explicit zero ashift is valid only for
+non-allocating top-level `hole` or `indirect` slots.
+
+|Upstream|MOS printer|Root write|Separate auxiliary writes / keys|Live stats|Data label and subtree|
+|---|---|---|---|---|---|
+|2.1.14|[zdb.c:3900–3919](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L3900-L3919)|[spa.c:8681–8697](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa.c#L8681-L8697)|[spa.c:9095–9099](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa.c#L9095-L9099) [dmu.h:370–374](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/include/sys/dmu.h#L370-L374)|[spa.c:5494–5534](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa.c#L5494-L5534)|[vdev_label.c:1791–1798](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/vdev_label.c#L1791-L1798) [spa_config.c:484–521](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa_config.c#L484-L521)|
+|2.2.2|[zdb.c:4224–4243](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L4224-L4243)|[spa.c:8839–8855](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa.c#L8839-L8855)|[spa.c:9259–9263](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa.c#L9259-L9263) [dmu.h:371–375](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/include/sys/dmu.h#L371-L375)|[spa.c:5626–5666](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa.c#L5626-L5666)|[vdev_label.c:1837–1844](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/vdev_label.c#L1837-L1844) [spa_config.c:487–524](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa_config.c#L487-L524)|
+|2.3.9|[zdb.c:4435–4454](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L4435-L4454)|[spa.c:10117–10133](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa.c#L10117-L10133)|[spa.c:10548–10552](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa.c#L10548-L10552) [dmu.h:393–397](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/include/sys/dmu.h#L393-L397)|[spa.c:6633–6673](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa.c#L6633-L6673)|[vdev_label.c:1939–1946](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/vdev_label.c#L1939-L1946) [spa_config.c:490–527](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa_config.c#L490-L527)|
 
 ### Disclosure and storage
 

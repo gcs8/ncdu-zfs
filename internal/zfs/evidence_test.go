@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
@@ -200,5 +201,103 @@ func TestMOSSecretsNeverRecorded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestAuxiliaryTrees(t *testing.T) {
+	// Real MOS and label output omit the auxiliary arrays. Verify the
+	// review's synthetic nested-array case separately, without promoting
+	// any of those fields (even children) into the displayed topology.
+	config := evidenceFixture(t, "linux-aux-config")
+	label := strings.NewReplacer("'file'", "'disk'", "1001", "1002").Replace(evidenceFixture(t, "linux-aux-label"))
+	if e, err := decodeFixture("-l", "tank", label); err != nil || len(e.Labels) != 1 {
+		t.Fatal(err)
+	}
+	const aux = `            spares[0]:
+                type: 'disk'
+                guid: 1009
+                is_spare: 1
+            l2cache[0]:
+                type: 'disk'
+                guid: 1010
+                ashift: 12
+                children[0]:
+                    guid: 999
+`
+	mixed := strings.Replace(config, "            children[0]:", aux+"            children[0]:", 1)
+	for _, text := range []string{config, mixed} {
+		e, err := decodeFixture("-C", "tank", text)
+		if err != nil || len(e.Nodes) != 2 || e.Nodes[1].GUID != "1001" {
+			t.Fatal(e.Nodes, err)
+		}
+	}
+	if _, err := decodeFixture("-C", "tank", strings.Replace(mixed, "guid: 1001", "guid: invalid", 1)); err == nil {
+		t.Fatal("skipped real sibling validation")
+	}
+}
+
+func TestRemovedLogAshift(t *testing.T) {
+	text := evidenceFixture(t, "linux-hole-config")
+	for _, kind := range []string{"hole", "indirect", "disk", "file"} {
+		e, err := decodeFixture("-C", "tank", strings.Replace(text, "'hole'", "'"+kind+"'", 1))
+		if kind == "hole" || kind == "indirect" {
+			if err != nil || len(e.Nodes) != 4 || e.Nodes[2].Kind != kind || e.Nodes[2].Ashift != 0 {
+				t.Errorf("%s: %v %v", kind, e.Nodes, err)
+			}
+		} else if err == nil {
+			t.Errorf("accepted zero ashift on %s", kind)
+		}
+	}
+	for _, n := range []string{"8", "21"} {
+		if _, err := decodeFixture("-C", "tank", strings.Replace(text, "ashift: 0", "ashift: "+n, 1)); err == nil {
+			t.Fatal("invalid hole ashift", n)
+		}
+	}
+}
+
+func TestDistributedSpare(t *testing.T) {
+	text := strings.Replace(evidenceFixture(t, "linux-config"), "'raidz'", "'draid'", 1)
+	before, tail, _ := strings.Cut(text, "type: 'disk'")
+	_, after, _ := strings.Cut(tail, "com.delphix:vdev_zap_leaf: 68")
+	text = before + `type: 'spare'
+                    id: 0
+                    guid: 1098
+                    children[0]:
+                        type: 'disk'
+                        id: 0
+                        guid: 1002
+                    children[1]:
+                        type: 'dspare'
+                        id: 1
+                        guid: 1099` + after
+	e, err := decodeFixture("-C", "tank", text)
+	if err != nil || len(e.Nodes) < 5 || e.Nodes[4].Kind != "dspare" || e.Nodes[4].GUID != "1099" {
+		t.Fatal(e.Nodes, err)
+	}
+	if _, err := decodeFixture("-C", "tank", strings.Replace(text, "'spare'", "'dspare'", 1)); err == nil {
+		t.Fatal("accepted dspare as a parent")
+	}
+}
+
+func TestEvidenceRecacheAfterCrash(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	p := EvidencePlan{Query: runner.Inspection{Pool: "tank", GUID: "1000", Cache: "/data/cache", Flag: "-u"}}
+	e := &Evidence{At: time.Now(), Uber: []Uber{{TXG: 7}}}
+	if err := p.Save(e); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "ncdu-zfs", "1000", p.file()+".tmp")
+	if err := os.WriteFile(stale, []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	e.Uber[0].TXG++
+	if err := p.Save(e); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Cached(); err != nil || got == nil || got.Uber[0].TXG != 8 {
+		t.Fatal(got, err)
+	}
+	if b, err := os.ReadFile(stale); err != nil || string(b) != "partial" {
+		t.Fatal("touched foreign temporary file")
 	}
 }

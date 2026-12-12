@@ -91,7 +91,7 @@ func privateDir(info os.FileInfo, open func(string) (*os.Root, error), name stri
 }
 
 func writeAtomic(dir *os.Root, name string, data []byte) error {
-	tmp := name + ".tmp"
+	tmp := name + "." + rand.Text() + ".tmp"
 	f, err := dir.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return err

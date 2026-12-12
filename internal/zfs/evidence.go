@@ -47,6 +47,7 @@ var errEvidence = errors.New("unexpected, incomplete or mismatched zdb evidence"
 var labelHeader = regexp.MustCompile(`^LABEL ([0-3])( \(Bad label cksum\))?$`)
 var reflowLine = regexp.MustCompile(`^	raidz_reflow state=([0-9]+) off=[0-9]+$`)
 var slotHeader = regexp.MustCompile(`^    Uberblock\[([0-9]+)\]$`)
+var auxiliaryKey = regexp.MustCompile(`^(spares|l2cache)\[[0-9]+\]:$`)
 var childKey = regexp.MustCompile(`^children\[([0-9]+)\]:$`)
 
 // Pin feature keys instead of copying arbitrary names from a ZAP. Unknown
@@ -297,6 +298,7 @@ func (d *decoder) labelLine(raw []byte) error {
 // nested lists (e.g. paths, spare and L2ARC sections), never flatten them.
 type configSection struct {
 	indent                int
+	skipAux               bool
 	name, pool, leaf, top string
 	txg, count            uint64
 	bad, tree, version    bool
@@ -311,6 +313,16 @@ func (c *configSection) field(raw []byte) error {
 		return errEvidence
 	}
 	depth := (spaces - c.indent) / 4
+	// Upstream keeps auxiliaries in separate MOS objects. If a producer
+	// includes the live tree's auxiliary arrays, skip only those subtrees,
+	// never their siblings or the displayed children[i] records.
+	if c.skipAux && depth > 1 {
+		return nil
+	}
+	c.skipAux = c.tree && depth == 1 && auxiliaryKey.Match(text)
+	if c.skipAux {
+		return nil
+	}
 	if depth == 0 {
 		c.tree = bytes.Equal(text, []byte("vdev_tree:"))
 		if c.tree {
@@ -396,7 +408,7 @@ func (c *configSection) field(raw []byte) error {
 	c.keys[k] = true
 	if k == "type" {
 		switch string(val) {
-		case "'root'", "'mirror'", "'disk'", "'file'", "'raidz'", "'draid'", "'indirect'", "'hole'", "'replacing'", "'spare'":
+		case "'root'", "'mirror'", "'disk'", "'file'", "'raidz'", "'draid'", "'indirect'", "'hole'", "'replacing'", "'spare'", "'dspare'":
 			node.Kind = string(val[1 : len(val)-1])
 			return nil
 		}
@@ -415,6 +427,10 @@ func (c *configSection) field(raw []byte) error {
 	case "guid":
 		node.GUID = string(val)
 	case "ashift":
+		// The MOS root's direct children include non-allocating slots.
+		if n == 0 && node.Depth == 1 && c.nodes[0].Kind == "root" && (node.Kind == "hole" || node.Kind == "indirect") {
+			return nil
+		}
 		if n < 9 || n > 20 {
 			return errEvidence
 		}

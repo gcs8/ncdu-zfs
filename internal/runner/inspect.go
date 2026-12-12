@@ -134,7 +134,7 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 		return none, orphan
 	}
 	clear(sink.buf[:sink.used])
-	if sink.bad || sink.used != 0 {
+	if sink.bad {
 		return none, errShape
 	}
 	if err != nil {
@@ -143,7 +143,7 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 	if res.Exit != 0 {
 		return none, fmt.Errorf("inspection exited %d; no evidence saved", res.Exit)
 	}
-	if sink.directory != nil && (directory.ids[0] == "" || directory.ids[1] == "") {
+	if sink.used != 0 || sink.directory != nil && (directory.ids[0] == "" || directory.ids[1] == "") {
 		return none, errShape
 	}
 	return directory, nil
@@ -152,6 +152,7 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 // A line lives only in bounded scratch until the consumer has decoded it.
 // Never tee untrusted lines or include them in diagnostics, even on the PTY.
 type inspectionSink struct {
+	pty          ptyDiagnostic
 	cancel       context.CancelFunc
 	visit        func([]byte) error
 	directory    *Objects
@@ -220,4 +221,34 @@ func (s *inspectionSink) decode(row []byte) error {
 		return nil
 	}
 	return s.visit(row)
+}
+
+// Only prefix lengths survive SSH stderr writes. Both literals begin with
+// their only capital P, so a mismatch can restart only at that byte.
+type ptyDiagnostic struct{ guard, client int }
+
+func (d *ptyDiagnostic) Write(p []byte) (int, error) {
+	d.guard = matchDiagnostic(d.guard, ttyRefused, p)
+	d.client = matchDiagnostic(d.client, ptyAllocationFailed, p)
+	return len(p), nil
+}
+
+func matchDiagnostic(n int, literal string, p []byte) int {
+	for _, b := range p {
+		if n == len(literal) {
+			break
+		}
+		if b == literal[n] {
+			n++
+		} else if b == 'P' {
+			n = 1
+		} else {
+			n = 0
+		}
+	}
+	return n
+}
+
+func (d ptyDiagnostic) refused(exit int) bool {
+	return exit == 97 && d.guard == len(ttyRefused) || exit == 255 && d.client == len(ptyAllocationFailed)
 }

@@ -1,0 +1,21 @@
+------------------------------------
+LABEL 0
+------------------------------------
+    version: 5000
+    name: 'tank'
+    state: 0
+    txg: 10
+    pool_guid: 1000
+    top_guid: 1001
+    guid: 1001
+    vdev_children: 1
+    vdev_tree:
+        type: 'file'
+        id: 0
+        guid: 1001
+        metaslab_shift: 24
+        ashift: 12
+        asize: 263716864
+        is_log: 0
+        create_txg: 4
+    labels = 0 1 2 3

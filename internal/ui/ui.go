@@ -308,8 +308,10 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	var focus tea.Cmd
 	if wasFocusPanel && !focusPanel {
-		focus = tea.DisableReportFocus
 		m.live.blurred = false
+		m.unsubscribe()
+		// A concurrent Quit could win a Batch and strand focus reporting.
+		return m, tea.Sequence(tea.DisableReportFocus, cmd)
 	}
 	if !wasFocusPanel && focusPanel {
 		focus = tea.EnableReportFocus
@@ -418,7 +420,7 @@ func (m *browser) key(k string) tea.Cmd {
 	}
 	if k == "ctrl+c" || k == "q" && !m.help && m.panel == "" {
 		m.stop()
-		if m.panel == "Live" {
+		if m.panel == "Live" || m.panel == "Evidence" {
 			m.setPanel("")
 		}
 		return tea.Quit

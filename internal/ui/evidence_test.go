@@ -80,3 +80,32 @@ func TestEvidenceConsent(t *testing.T) {
 		}
 	}
 }
+
+type interruptEvidence struct{ *browser }
+
+func (m interruptEvidence) Init() tea.Cmd {
+	return func() tea.Msg { return tea.KeyMsg{Type: tea.KeyCtrlC} }
+}
+
+func TestEvidenceInterrupt(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.key("E")
+	if m.panel != "Evidence" {
+		t.Fatal("missing panel")
+	}
+	disabled := false
+	program := tea.NewProgram(interruptEvidence{m}, tea.WithInput(nil), tea.WithoutRenderer(), tea.WithoutSignalHandler(), tea.WithFilter(func(_ tea.Model, msg tea.Msg) tea.Msg {
+		if msg == tea.DisableReportFocus() {
+			disabled = true
+		}
+		return msg
+	}))
+	if _, err := program.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if m.panel != "" || !disabled {
+		t.Fatal("quit before disabling focus reporting")
+	}
+
+}
