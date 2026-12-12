@@ -179,22 +179,48 @@ func (m *browser) datasetsView() string {
 	}
 	title := strings.ReplaceAll(report.Text(m.dir), "/", " / ")
 	summary := fmt.Sprintf("Used %s  Avail %s  Snap %s  %d children  %s%s",
-		report.Size(d.Props.Number("used")), report.Size(d.Props.Number("available")), report.Size(d.Props.Number("usedbysnapshots")), len(d.Children), order, arrow)
+		m.size(d.Props.Number("used")), m.size(d.Props.Number("available")), m.size(d.Props.Number("usedbysnapshots")), len(d.Children), order, arrow)
 	width := barWidth(m.width)
-	fields := func(used, refer, snap, ratio, kind string) string {
-		out := cell(used, 11)
-		if m.width >= 104 {
-			out += cell(refer, 11)
+	cols := m.prefs.Columns.Datasets
+	// Drop REFER first on narrow terminals to retain room for names.
+	widths := map[string]int{"used": 11, "refer": 11, "snap": 11, "comp": 7, "type": 5}
+	nameWidth := m.width - 2 - 3 - width
+	lastVisible := ""
+	for _, id := range cols {
+		if id == "refer" && m.width < 104 {
+			continue
 		}
-		return out + cell(snap, 11) + cell(ratio, 7) + cell(kind, 5)
+		lastVisible = id
+		if id != "name" {
+			nameWidth -= widths[id] + 1
+		}
 	}
-	header := "  " + pad("SPACE", width) + " " + fields("USED", "REFER", "SNAP", "COMP", "TYPE")
-	nameWidth := m.width - 2 - lipgloss.Width(header)
+	if lastVisible != "name" { // leave a gutter before the next visible field
+		nameWidth--
+	}
+	fields := func(name, used, refer, snap, ratio, kind string) string {
+		vals := map[string]string{"name": name, "used": used, "refer": refer, "snap": snap, "comp": ratio, "type": kind}
+		var b strings.Builder
+		for _, id := range cols {
+			if id == "name" {
+				if lastVisible == "name" {
+					b.WriteString(name)
+				} else {
+					b.WriteString(pad(name, nameWidth))
+					b.WriteByte(' ')
+				}
+			} else if id != "refer" || m.width >= 104 {
+				b.WriteString(cell(vals[id], widths[id]))
+			}
+		}
+		return b.String()
+	}
+	header := "  " + pad("SPACE", width) + " " + fields("NAME", "USED", "REFER", "SNAP", "COMP", "TYPE")
 	var rows []string
 	for j := m.list.top; j < min(m.count(), m.list.top+m.page()); j++ {
 		selected := j == m.list.at
 		if j == 0 {
-			rows = append(rows, marker(selected)+strings.Repeat(" ", lipgloss.Width(header)-2)+nameCell("/..", "", "", nameWidth, selected))
+			rows = append(rows, marker(selected)+strings.Repeat(" ", width+1)+fields(nameCell("/..", "", "", nameWidth, selected), "", "", "", "", ""))
 			continue
 		}
 		row := m.rows[j-1]
@@ -204,8 +230,8 @@ func (m *browser) datasetsView() string {
 		var graph string
 		if row.part == "" {
 			graph = stack(analyze.Breakdown(child.Props), m.largest, width)
-			refer = report.Size(child.Props.Number("referenced"))
-			snap, ratio, typ = report.Size(row.snap), report.Ratio(row.ratio), kind(child)
+			refer = m.size(child.Props.Number("referenced"))
+			snap, ratio, typ = m.size(row.snap), report.Ratio(row.ratio), kind(child)
 			raw, comment = path.Base(child.Name), description(child)
 			if len(child.Children) > 0 {
 				title += "/"
@@ -214,15 +240,15 @@ func (m *browser) datasetsView() string {
 		} else {
 			graph = row.partBar(m.largest, width)
 			if row.part == snapshots {
-				snap = report.Size(row.snap)
+				snap = m.size(row.snap)
 			}
 		}
-		stats := fields(report.Size(row.used), refer, snap, ratio, typ)
+
 		name := nameCell(title, raw, comment, nameWidth, selected)
-		rows = append(rows, marker(selected)+graph+" "+stats+name)
+		rows = append(rows, marker(selected)+graph+" "+fields(name, m.size(row.used), refer, snap, ratio, typ))
 	}
 	note, detail := m.datasetFooter()
-	return m.screen(title, summary, header+"NAME", rows, note, detail,
+	return m.screen(title, summary, header, rows, note, detail,
 		"← up  → open", "f files", "n s S C sort", "i info", "t snaps", "M metadata", "R refresh", "↑↓ move", "o tree", "A ARC")
 }
 
@@ -239,7 +265,7 @@ func (r datasetRow) partBar(largest int64, width int) string {
 	return b.style.Render(strings.Repeat(b.mark, n)) + dim.Render(strings.Repeat("·", width-n))
 }
 
-func limit(d *model.Dataset, key string) string {
+func (m *browser) limit(d *model.Dataset, key string) string {
 	p := d.Props
 	if d.Type == "volume" && (key == "quota" || key == "refquota") {
 		return "—"
@@ -251,7 +277,7 @@ func limit(d *model.Dataset, key string) string {
 	if p[key].Value == "none" || n != nil && *n == 0 {
 		return dim.Render("none")
 	}
-	return report.Size(n)
+	return m.size(n)
 }
 
 func (m *browser) datasetFooter() (string, string) {
@@ -265,9 +291,9 @@ func (m *browser) datasetFooter() (string, string) {
 		}
 		legend = append(legend, b.style.Render(b.mark)+" "+label)
 	}
-	usage := fmt.Sprintf("Used %s  Avail %s  Ref %s", report.Size(p.Number("used")), report.Size(p.Number("available")), report.Size(p.Number("referenced")))
+	usage := fmt.Sprintf("Used %s  Avail %s  Ref %s", m.size(p.Number("used")), m.size(p.Number("available")), m.size(p.Number("referenced")))
 	if lipgloss.Width(usage)+lipgloss.Width(strings.Join(legend, " "))+4 > m.width {
-		usage = fmt.Sprintf("U %s A %s Ref %s", report.Size(p.Number("used")), report.Size(p.Number("available")), report.Size(p.Number("referenced")))
+		usage = fmt.Sprintf("U %s A %s Ref %s", m.size(p.Number("used")), m.size(p.Number("available")), m.size(p.Number("referenced")))
 	}
 	labels := []string{"Quota", "Refquota", "Reservation", "Refreservation"}
 	if m.width < 94 {
@@ -275,7 +301,7 @@ func (m *browser) datasetFooter() (string, string) {
 	}
 	var limits []string
 	for j, k := range []string{"quota", "refquota", "reservation", "refreservation"} {
-		limits = append(limits, labels[j]+" "+limit(d, k))
+		limits = append(limits, labels[j]+" "+m.limit(d, k))
 	}
 	return strings.Join(legend, " ") + "  " + usage, strings.Join(limits, "  ")
 }

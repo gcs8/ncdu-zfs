@@ -2,7 +2,12 @@ package ui
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -150,22 +155,22 @@ func TestColumns(t *testing.T) {
 	if lipgloss.Height(m.View()) > 16 {
 		t.Error("help overflow")
 	}
-	if classSize(nil, "logs") != "?" || classSize(map[string]*int64{"normal": nil}, "logs") != "—" || classSize(map[string]*int64{"logs": nil}, "logs") != "?" {
+	if m.classSize(nil, "logs") != "?" || m.classSize(map[string]*int64{"normal": nil}, "logs") != "—" || m.classSize(map[string]*int64{"logs": nil}, "logs") != "?" {
 		t.Error("missing class and missing reading conflated")
 	}
-	if propertyValue(model.Properties{"origin": {Value: "-"}}, "origin") != "-" || propertyValue(nil, "origin") != "?" {
+	if m.propertyValue(model.Properties{"origin": {Value: "-"}}, "origin") != "-" || m.propertyValue(nil, "origin") != "?" {
 		t.Error("missing property conflated with not applicable")
 	}
 	vol := &model.Dataset{Type: "volume"}
-	if limit(vol, "quota") != "—" || limit(vol, "refquota") != "—" || limit(vol, "reservation") != "?" {
+	if m.limit(vol, "quota") != "—" || m.limit(vol, "refquota") != "—" || m.limit(vol, "reservation") != "?" {
 		t.Error("wrong zvol limits")
 	}
-	narrow := snapshotFields(nil, analyze.Point{}, 80)
-	wide := snapshotFields(nil, analyze.Point{}, 200)
+	narrow := m.snapshotFields(nil, analyze.Point{}, 80)
+	wide := m.snapshotFields(nil, analyze.Point{}, 200)
 	if strings.Contains(narrow, "WRITTEN") || !strings.Contains(wide, "WRITTEN") || !strings.Contains(narrow, "RECLAIM") {
 		t.Fatal(narrow, wide)
 	}
-	missing := snapshotFields(&model.Snapshot{}, analyze.Point{}, 200)
+	missing := m.snapshotFields(&model.Snapshot{}, analyze.Point{}, 200)
 	if strings.Contains(missing, "0") || !strings.Contains(missing, "?") {
 		t.Fatal(missing)
 	}
@@ -289,6 +294,11 @@ func TestLabReclaim(t *testing.T) {
 	target("500MiB")
 	if m.progress.calls.Load() == 0 {
 		t.Error("refresh retained old reclaim results")
+	}
+	m.key("q")
+	m.prefs.Advanced = true
+	if m.key("T") != nil || !strings.Contains(m.View(), "200.01 MiB") || !strings.Contains(m.View(), "[hold 1]") {
+		t.Fatal(m.View())
 	}
 }
 
@@ -525,4 +535,278 @@ func TestFiles(t *testing.T) {
 		t.Fatal("reused stale dataset")
 	}
 	m.key("esc")
+}
+
+func labBrowser(t *testing.T) *browser {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	r, err := runner.NewReplay("../../testdata/lab-zfs-2.2.2/report", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	c := zfs.Collector{Runner: r}
+	m := newBrowser(t.Context(), c, "")
+	m.inv, err = c.Collect(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.open("", "tank")
+	return m
+}
+
+// Pin the original terminal bytes, including spacing, column breakpoints and hints.
+func TestDefaultScreens(t *testing.T) {
+	// Lip Gloss styles and help text are initialized before tests run.
+	// Pin color detection before package initialization, even on a TTY.
+	if os.Getenv("NO_COLOR") != "1" || os.Getenv("CLICOLOR_FORCE") != "0" {
+		t.Setenv("NO_COLOR", "1")
+		t.Setenv("CLICOLOR_FORCE", "0")
+		cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestDefaultScreens$", "-test.v")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("default screens: %v\n%s", err, out)
+		}
+		t.Logf("%s", out)
+		return
+	}
+	m := labBrowser(t)
+	m.loadPreferences()
+	h := sha256.New()
+	for _, w := range []int{80, 120} {
+		m.width = w
+		m.open("", "tank")
+		fmt.Fprint(h, m.View())
+		m.open("tank", "")
+		fmt.Fprint(h, m.View())
+		m.key("?")
+		fmt.Fprint(h, m.View())
+		m.key("?")
+	}
+	got := fmt.Sprintf("%x", h.Sum(nil))
+	t.Logf("default screens SHA-256: %s", got)
+	if got != "d93933f2f7bd17fb7914454aef39eaff4689414ea57a98aa16e4e961ba66bc95" {
+		t.Fatalf("default layout changed: %s", got)
+	}
+}
+
+func TestSetup(t *testing.T) {
+	m := labBrowser(t)
+	file := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "ncdu-zfs", "config")
+	keys := func(steps ...string) {
+		t.Helper()
+		for _, k := range steps {
+			if m.key(k) != nil {
+				t.Fatalf("unexpected command for %s", k)
+			}
+		}
+	}
+	keys("W", "V", "T", "B", "f2", " ", "esc")
+	if m.prefs.Advanced || m.panel != "" {
+		t.Fatal("advanced view before opt-in")
+	}
+	keys("f2", " ", "down", " ", "down", " ", "down", " ", "down", "+", "right", " ", "enter")
+	keys("M", "B", "W")
+	if m.panel != "" || !m.prefs.Advanced || strings.Contains(m.View(), "M metadata") || m.size(new(int64(1024))) != "1.02 kB" {
+		t.Fatal(m.View())
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("implicit save")
+	}
+	keys("f2", "left", " ", "d", "end", "-", "up", " ", "s")
+	if m.setup != nil {
+		t.Fatal(m.setup.message)
+	}
+	p, err := loadConfig()
+	if err != nil || !reflect.DeepEqual(p, m.prefs) || p.Theme != "dark" || p.Refresh != 6 {
+		t.Fatal(p, err)
+	}
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal(info, err)
+	}
+	m.open("tank", "")
+	if strings.Contains(strings.Split(m.View(), "\n")[2], "TYPE") {
+		t.Fatal("hidden column")
+	}
+	original, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []string{
+		"{",
+		strings.Replace(string(original), `"version": 1`, `"version": 2`, 1),
+		strings.Replace(string(original), `"version": 1`, `"version": 1,"version":1`, 1),
+	} {
+		if err := os.WriteFile(file, []byte(input), 0600); err != nil {
+			t.Fatal(err)
+		}
+		m.loadPreferences()
+		if m.configError == "" || m.prefs.Advanced || m.prefs.ShowZDB {
+			t.Fatal("invalid config accepted")
+		}
+		keys("f2", "s")
+		if m.setup == nil {
+			t.Fatal("overwrote invalid config")
+		}
+		keys("esc")
+		if got, err := os.ReadFile(file); err != nil || string(got) != input {
+			t.Fatal("changed invalid config", err)
+		}
+	}
+}
+
+func TestLayoutEvidence(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	p := m.selectedPool()
+	c := analyze.NormalCapacity(p)
+	// 32 data sectors + 16 parity; floor(131072 / 384) = 341.
+	if c == nil || *c != (analyze.Capacity{
+		Raw: 51508150272, Top: 51002736640, Deflated: 33968619520,
+		Parity: 17000912213, Padding: 0, Slop: 1061519360,
+	}) || *analyze.PoolGap(p) != 149092736 {
+		t.Fatalf("tank: %+v", c)
+	}
+	vol := analyze.Breakdown(m.inv.Datasets["tank/vol-thick"].Props)
+	if *vol.Reservation != 1092558848 || *vol.Gap != 0 {
+		t.Fatal(vol)
+	}
+	for _, width := range []int{80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		for key, words := range map[string][]string{
+			"f2": {"Setup"}, "W": {"parity", "refreservation", "slop"},
+			"V": {"raidz1-0", "special", "mirror-1", "logs"}, "T": {"HELD"},
+		} {
+			if m.key(key) != nil {
+				t.Fatalf("%s launched a command", key)
+			}
+			v := m.View()
+			for _, word := range words {
+				if !strings.Contains(v, word) {
+					t.Fatal(v)
+				}
+			}
+			if lipgloss.Width(v) > width || lipgloss.Height(v) > 24 {
+				t.Fatal(v)
+			}
+			m.Update(tea.WindowSizeMsg{Width: 15, Height: 5})
+			m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+			m.key("esc")
+		}
+	}
+	for _, pool := range m.inv.Pools {
+		if strings.HasPrefix(pool.Name, "qs-") {
+			pool.Vdevs = append(pool.Vdevs,
+				&model.Vdev{Class: "cache", Name: "read-cache", Allocated: new(int64(9))},
+				&model.Vdev{Class: "spare", Name: "replacement", Health: "AVAIL"})
+			m.open("", pool.Name)
+			m.key("V")
+			v := m.View()
+			if !strings.Contains(v, "qs.img") || !strings.Contains(v, "read-cache") || !strings.Contains(v, "AVAIL") ||
+				analyze.NormalCapacity(pool).Top != 2013265920 {
+				t.Fatal(v)
+			}
+			return
+		}
+	}
+	t.Fatal("missing QS-shaped pool")
+}
+
+func TestWaterfallDelegatedChild(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.selectedPool().Root = nil
+	delete(m.inv.Datasets, "tank")
+	m.open("tank/home/alice", "")
+	m.key("W")
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "tank/home/alice") || !strings.Contains(strings.Join(strings.Fields(view), " "), "Root USED ? ? ALLOC − root USED ?") {
+		t.Fatal(view)
+	}
+}
+
+func TestTopologyWithoutRoot(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	p := m.selectedPool()
+	p.Root = nil
+	p.Health = "FAULTED"
+	for _, key := range []string{"W", "T", "B"} {
+		if m.key(key) != nil || m.panel != "" {
+			t.Fatalf("opened %s without a dataset", key)
+		}
+	}
+	m.key("V")
+	if v := m.View(); !strings.Contains(v, "Vdev topology  /  tank") || !strings.Contains(v, "raidz1-0") {
+		t.Fatal(v)
+	}
+}
+
+func TestDatasetNameGutter(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Columns.Datasets = []string{"name", "used", "refer", "snap", "comp", "type"}
+	m.selectedPool().Root.Children = []*model.Dataset{{
+		Name:  "tank/" + strings.Repeat("x", 100),
+		Props: model.Properties{"used": {Value: "1073731338"}},
+	}}
+	m.open("tank", "")
+	for _, w := range []int{80, 120} {
+		m.width = w
+		if v := ansi.Strip(m.View()); !strings.Contains(v, "… 1023.99 MiB ") {
+			t.Errorf("%d: missing gutter around full-width USED: %s", w, v)
+		}
+	}
+}
+
+func TestTopologyHealthColumn(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.key("V")
+	for _, w := range []int{80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
+		rows := strings.Split(ansi.Strip(m.View()), "\n")
+		column := func(line, label string) int {
+			left, _, ok := strings.Cut(line, label)
+			if !ok {
+				t.Fatalf("no %s in %s", label, line)
+			}
+			return lipgloss.Width(left)
+		}
+		want := column(rows[2], "HEALTH")
+		for _, row := range rows[3:5] {
+			if got := column(row, "ONLINE"); got != want {
+				t.Errorf("%d: ONLINE at %d, HEALTH at %d", w, got, want)
+			}
+		}
+	}
+}
+
+func TestWaterfallEmptyDataset(t *testing.T) {
+	m := labBrowser(t)
+	p := m.selectedPool()
+	d := p.Root
+	for _, k := range []string{"used", "usedbydataset", "usedbychildren", "usedbysnapshots", "usedbyrefreservation"} {
+		d.Props[k] = model.Property{Value: "0"}
+	}
+	rows := func() string { return ansi.Strip(strings.Join(m.waterfall(p, d), "\n")) }
+	if got := strings.Count(rows(), "0 B   ·"); got != 6 {
+		t.Errorf("got %d empty bars, want root, USED and four partitions", got)
+	}
+	delete(d.Props, "usedbychildren")
+	if strings.Count(rows(), "0 B   ·") != 2 {
+		t.Fatal("stacked an incomplete partition")
+	}
+}
+
+func TestBlockBandUpperBound(t *testing.T) {
+	m := labBrowser(t)
+	d := m.selected()
+	m.meta.data = &report.MetadataReport{Blocks: &zfs.ZDB{Histogram: []zfs.Bucket{{Size: 128 << 10}}}}
+	for _, limit := range []int{128 << 10, 256 << 10, 1 << 20} {
+		d.Props["special_small_blocks"] = model.Property{Value: fmt.Sprint(limit)}
+		if marked := strings.HasPrefix(m.blockBands(d)[0], "▶"); marked != (limit == 128<<10) {
+			t.Errorf("threshold %d: last bin marked=%v", limit, marked)
+		}
+	}
 }

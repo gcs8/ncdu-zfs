@@ -17,30 +17,30 @@ const (
 	poolClassesWidth = 172
 )
 
-func classSize(a map[string]*int64, key string) string {
+func (m *browser) classSize(a map[string]*int64, key string) string {
 	n, ok := a[key]
 	if !ok && len(a) > 0 {
 		return "—"
 	}
-	return report.Size(n)
+	return m.size(n)
 }
 
-func poolFields(p *model.Pool, w int) string {
+func (m *browser) poolFields(p *model.Pool, w int) string {
 	health, size, alloc, free, frag, cap := "HEALTH", "SIZE", "ALLOC", "FREE", "FRAG", "CAP"
 	ratio, dedup, over := "COMP", "DEDUP", "OVERHEAD"
 	classes := []string{"NORMAL", "SPECIAL", "DEDUP CLASS", "LOG"}
 	if p != nil {
 		health = known(p.Health)
-		size, alloc, free = report.Size(p.Size), report.Size(p.Allocated), report.Size(p.Free)
+		size, alloc, free = m.size(p.Size), m.size(p.Allocated), m.size(p.Free)
 		frag, cap = number(p.Fragmentation, "%"), number(p.Capacity, "%")
 		ratio = "?"
 		if p.Root != nil {
 			ratio = report.Ratio(model.Ratio(p.Root.Props["compressratio"].Value))
 		}
-		dedup, over = report.Ratio(p.DedupRatio), report.Size(analyze.PoolGap(p))
+		dedup, over = report.Ratio(p.DedupRatio), m.size(analyze.PoolGap(p))
 		totals := report.Allocations(p)
 		for j, k := range []string{"normal", "special", "dedup", "logs"} {
-			classes[j] = classSize(totals, k)
+			classes[j] = m.classSize(totals, k)
 		}
 	}
 	fields := cell(health, 8) + cell(size, 11) + cell(alloc, 11) + cell(free, 11)
@@ -63,7 +63,7 @@ func poolFields(p *model.Pool, w int) string {
 
 func (m *browser) poolsView() string {
 	pools := m.inv.Pools
-	fields := poolFields(nil, m.width)
+	fields := m.poolFields(nil, m.width)
 	nameWidth := m.width - 4 - lipgloss.Width(fields)
 	header := "  " + pad("POOL", nameWidth) + fields
 	summary := fmt.Sprintf("%d pools   %s", len(pools), known(m.inv.Version))
@@ -77,14 +77,14 @@ func (m *browser) poolsView() string {
 			ratio = report.Ratio(model.Ratio(p.Root.Props["compressratio"].Value))
 		}
 		selected := j == m.list.at
-		rows = append(rows, marker(selected)+nameCell(name, p.Name, "", nameWidth, selected)+poolFields(p, m.width))
+		rows = append(rows, marker(selected)+nameCell(name, p.Name, "", nameWidth, selected)+m.poolFields(p, m.width))
 		if selected {
 			if devices := report.Auxiliary(p).Lines(); len(devices) > 0 {
 				summary += "   ▶ " + strings.Join(devices, "  ")
 			}
 			if m.width < poolClassesWidth {
 				a := report.Allocations(p)
-				note = fmt.Sprintf("Normal %s   Special %s   Dedup %s   Log %s", classSize(a, "normal"), classSize(a, "special"), classSize(a, "dedup"), classSize(a, "logs"))
+				note = fmt.Sprintf("Normal %s   Special %s   Dedup %s   Log %s", m.classSize(a, "normal"), m.classSize(a, "special"), m.classSize(a, "dedup"), m.classSize(a, "logs"))
 			}
 			var extra []string
 			if m.width < poolPercentWidth {
@@ -94,7 +94,7 @@ func (m *browser) poolsView() string {
 				extra = append(extra, "Comp "+ratio, "Dedup "+report.Ratio(p.DedupRatio))
 			}
 			if m.width < poolGapWidth {
-				extra = append(extra, "Overhead "+report.Size(analyze.PoolGap(p)))
+				extra = append(extra, "Overhead "+m.size(analyze.PoolGap(p)))
 			}
 			if m.width >= poolRatioWidth {
 				extra = append(extra, "GUID "+known(p.GUID))

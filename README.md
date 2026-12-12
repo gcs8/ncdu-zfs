@@ -85,6 +85,58 @@ these panels describe the current dataset. In snapshots, `r` measures reclaim,
 inventory; Esc cancels a refresh. Press `?` for help. `q` closes the current
 panel or quits from the pool and dataset lists.
 
+## Advanced views (F2)
+
+From a pool or dataset list, press **F2**. Use ↑/↓ to select a setting,
+←/→ to jump sections, Space to change a setting and +/− to adjust a
+value or move a visible dataset column. `d` resets the current section. Enter applies for this session;
+Esc discards. Only `s` saves. The local JSON file is
+`$XDG_CONFIG_HOME/ncdu-zfs/config` (normally `~/.config/ncdu-zfs/config`).
+It is never written to an SSH peer. The app requires an owner-only 0700
+app directory and 0600 regular file. Invalid settings disable advanced
+views and zdb entry points and are not overwritten. Move the bad file
+aside yourself to start fresh. Refresh seconds are saved for future live
+meters; nothing polls in this release.
+
+Enable Advanced views for the following shortcuts. Hide panels individually
+or turn off zdb visibility to hide both `M` and `B`. Visibility never grants
+consent to run a command. IEC/SI affects browser sizes, not JSON or inputs.
+
+| Key | Evidence |
+| --- | --- |
+| `W` | Space waterfall: normal-class capacity model, pool vs root, then the selected dataset's USED partition. |
+| `V` | Kernel vdev tree with widths, health, class, SIZE, ALLOC and percentage-point deviation from the size-weighted class usage. No leaf error counters or per-vdev ashift are inferred. Cache and spares are not capacity peers. |
+| `T` | Snapshot timeline. The dot marks relative creation time. HELD comes only from adjacent prefixes already measured in this session. Unknowns and sampled gaps stay `?`. Refresh clears those measurements. |
+| `B` | Existing local pool capture only. Tab cycles bytes, counts and cumulative bytes for physical, logical and allocated sizes. The marker is the selected dataset's current small-block policy, not proof of placement. Replay never consults the host cache. |
+| `M` | Observed first, then Tab for **Size a special mirror**. The 2.1 residual stays labelled computed. The classic combined layout remains the default. |
+
+### Reading the waterfall
+
+These are three related comparisons, **not one subtraction chain**:
+
+1. For normal vdevs sum leaf SIZE once and compare with top-level SIZE.
+   Mirrors contribute one top SIZE, not one per copy. For direct leaves
+   with reserved ends use the pool SIZE only when all capacity is normal.
+   For RAIDZ model a 128 KiB record at the reported pool ashift. With `w`
+   columns, `p` parity columns and sector size `s`, use `d = 131072 / s`
+   data sectors, `q = p × ceil(d / (w − p))` parity sectors, and `n = d + q`
+   rounded up to a multiple of `p + 1`. Padding is `n − d − q`. Scale the
+   parity and padding shares by `SIZE / n`. The ZFS fixed-point capacity
+   estimate is `floor(SIZE / 512) × floor(131072 / (n × s / 512))`.
+   For the resulting normal-class sum `D`, show the stock slop **model**
+   `max(min(D >> 5, 128 GiB), min(D / 2, 128 MiB))`. This assumes no
+   embedded-log discount or nonallocating space. Actual geometry, expansion,
+   sharing, tunables and record mix can differ. Unknown geometry stays unknown.
+   See [RAIDZ](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/vdev_raidz.c#L1561-L1575),
+   [deflation](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/vdev.c#L1922-L1928)
+   and [slop](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa_misc.c#L1818-L1844).
+2. The signed gap is `pool ALLOC − root USED`. Neither parity nor slop
+   can be isolated from that difference. Inventory commands are not atomic.
+3. `USED = usedbydataset + usedbysnapshots + usedbychildren + usedbyrefreservation`
+   plus any displayed residual. Never subtract reservation settings again.
+   The lab's thick volume used 57,344 bytes itself and 1,092,558,848 bytes
+   through refreservation, for 1,092,616,192 bytes total.
+
 ## Browse files
 
 Open a filesystem and press Enter on `[own data]`, or press `f` on the

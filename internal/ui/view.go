@@ -42,6 +42,7 @@ func cell(s string, w int) string {
 	s = clip(s, w)
 	return strings.Repeat(" ", max(0, w-lipgloss.Width(s))) + s + " "
 }
+func (m *browser) size(n *int64) string { return report.Units(m.prefs.Units).Size(n) }
 func number(n *int64, suffix string) string {
 	if n == nil {
 		return "?"
@@ -74,12 +75,30 @@ func nameCell(name, raw, comment string, w int, selected bool) string {
 	return pad(main, w)
 }
 
+func (m *browser) theme() string {
+	if m.setup != nil {
+		return m.setup.Theme
+	}
+	return m.prefs.Theme
+}
+
 func (m *browser) View() string {
+	v := m.view()
+	if m.theme() == "mono" {
+		return ansi.Strip(v)
+	}
+	return v
+}
+
+func (m *browser) view() string {
 	if m.width < 68 {
 		return clip("Terminal too narrow (minimum 68 columns)", m.width)
 	}
 	if m.height < 10 {
 		return clip("Enlarge terminal  ·  q quit", m.width)
+	}
+	if m.setup != nil {
+		return m.setupView()
 	}
 	if m.modal != "" {
 		return m.modalView()
@@ -109,7 +128,22 @@ func (m *browser) View() string {
 
 // Hints are ordered by priority; help and exit always have reserved space.
 func (m *browser) keybar(hints ...string) string {
+	if m.setup != nil {
+		return "Enter apply    s save locally    Esc cancel"
+	}
 	tail := "? help  q quit"
+	if m.panel == "" && m.prefs.Advanced {
+		tail = "F2 setup  ? help  q quit"
+		var keys []string
+		for _, id := range m.prefs.Panels {
+			if id != "arc" && m.prefs.enabled(id) {
+				keys = append(keys, panelLabels[id][:1])
+			}
+		}
+		if len(keys) > 0 {
+			hints = append([]string{strings.Join(keys, " ") + " views"}, hints...)
+		}
+	}
 	if m.panel != "" {
 		tail = "? help  q close"
 	}
@@ -131,6 +165,9 @@ func (m *browser) keybar(hints ...string) string {
 	remaining := m.width - 2 - lipgloss.Width(tail)
 	var b strings.Builder
 	for _, hint := range hints {
+		if !m.prefs.ShowZDB && hint == "M metadata" || !m.prefs.enabled("arc") && hint == "A ARC" {
+			continue
+		}
 		width := lipgloss.Width(hint) + 2
 		if width > remaining {
 			continue
@@ -143,7 +180,14 @@ func (m *browser) keybar(hints ...string) string {
 
 // All tables reserve the same six lines, including the contextual footer.
 func (m *browser) screen(title, summary, header string, rows []string, note, detail string, hints ...string) string {
-	brand := accent.Render("ncdu-zfs") + "  " + bold.Render(title)
+	color := accent
+	switch m.theme() {
+	case "light":
+		color = ink("4").Bold(true)
+	case "dark":
+		color = ink("14").Bold(true)
+	}
+	brand := color.Render("ncdu-zfs") + "  " + bold.Render(title)
 	tag := dim.Render("READ ONLY")
 	if m.active != nil {
 		status := "Collecting…"
@@ -153,6 +197,9 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 				status = fmt.Sprintf("Scanning · %s · %d entries", time.Since(m.files.start).Truncate(time.Second), m.files.plan.Progress.Load())
 			}
 			hints = nil
+		} else if m.panel == "bands" {
+			status = "Reading local metadata cache…"
+			hints = []string{"Esc cancel"}
 		} else if m.panel == "Metadata" {
 			status = m.meta.status()
 			hints = []string{"Esc cancel"}
@@ -163,7 +210,10 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 		}
 		summary = accent.Render(string([]rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")[m.frame%10]) + " " + status)
 	}
-	if m.notice != "" {
+	if m.panel == "" && m.setup == nil && m.configError != "" {
+		note = warning.Render(report.Text(m.configError))
+	}
+	if m.notice != "" && m.setup == nil {
 		note = warning.Render(report.Text(m.notice))
 	}
 	w := m.width - 2
@@ -172,7 +222,7 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 	for len(lines) < m.height-3 {
 		lines = append(lines, "")
 	}
-	lines = append(lines, note, detail, accent.Render(m.keybar(hints...)))
+	lines = append(lines, note, detail, color.Render(m.keybar(hints...)))
 	for j, s := range lines {
 		lines[j] = " " + clip(s, w)
 	}
@@ -213,11 +263,35 @@ var helpLines = []string{
 
 func (m *browser) scrollHelp(k string) {
 	page := max(1, m.height-3)
-	m.helpScroll.move(k, max(1, len(helpLines)-page+1), page)
+	m.helpScroll.move(k, max(1, len(m.helpText())-page+1), page)
 }
 
+func (m *browser) helpText() []string {
+	if m.prefs.ShowZDB && !m.prefs.Advanced && m.prefs.enabled("arc") {
+		return helpLines
+	}
+	var lines []string
+	for _, l := range helpLines {
+		if !m.prefs.ShowZDB && strings.Contains(l, "to run zdb") {
+			continue
+		}
+		if !m.prefs.enabled("arc") && strings.HasSuffix(l, ", ARC") {
+			l = "  i  o              Properties, ancestry"
+		}
+		lines = append(lines, l)
+		if l == helpLines[0] && m.prefs.Advanced {
+			lines = append(lines, "  F2 Setup    From pool or dataset list:")
+			for _, id := range m.prefs.Panels {
+				if id != "arc" && m.prefs.enabled(id) {
+					lines = append(lines, "  "+panelLabels[id])
+				}
+			}
+		}
+	}
+	return lines
+}
 func (m *browser) helpView() string {
-	lines := helpLines
+	lines := m.helpText()
 	if len(lines)+2 > m.height {
 		start := m.helpScroll.at
 		end := min(len(lines), start+m.height-3)

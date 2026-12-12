@@ -20,6 +20,11 @@ import (
 )
 
 type browser struct {
+	prefs         preferences
+	setup         *setup
+	configError   string
+	bandMode      int
+	history       map[*model.Dataset]map[int]analyze.Point
 	ctx           context.Context
 	collector     zfs.Collector
 	idle          chan struct{} // single token: collection and reclaim share the runner
@@ -97,6 +102,7 @@ func serialized(out io.Writer) io.Writer {
 func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer, options MetadataOptions) error {
 	ctx, cancel := context.WithCancel(ctx)
 	m := newBrowser(ctx, c, scope)
+	m.loadPreferences()
 	m.output = serialized(out)
 	m.metadata = options
 	_, err := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithOutput(m.output)).Run()
@@ -110,7 +116,7 @@ func Run(ctx context.Context, c zfs.Collector, scope string, out io.Writer, opti
 func newBrowser(ctx context.Context, c zfs.Collector, scope string) *browser {
 	idle := make(chan struct{}, 1)
 	idle <- struct{}{}
-	return &browser{cache: newCache(), idle: idle, ctx: ctx, collector: c, dir: scope, order: "s", width: 80, height: 24}
+	return &browser{prefs: defaults(), cache: newCache(), idle: idle, ctx: ctx, collector: c, dir: scope, order: "s", width: 80, height: 24}
 }
 
 func (m *browser) Init() tea.Cmd { return m.start(nil) }
@@ -135,6 +141,7 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 	opt := analyze.Options{Exact: m.exact, Target: m.target, SearchOnly: m.target > 0}
 	if m.collecting {
 		m.cache = newCache()
+		m.history = nil
 		m.latency = 0
 	} else {
 		m.progress = plan(d, opt.Exact, opt.Target, m.marked != nil)
@@ -240,6 +247,10 @@ func (m *browser) finish(r result) {
 				m.peak = max(m.peak, *p.Marginal)
 			}
 		}
+		if m.history == nil {
+			m.history = make(map[*model.Dataset]map[int]analyze.Point)
+		}
+		m.history[m.selected()] = m.points
 		if m.heldOrder != nil {
 			m.sortHeld(true)
 		}
@@ -267,7 +278,7 @@ func (m *browser) finish(r result) {
 func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
-		reflow := v.Width != m.width && (m.panel == "Properties" || m.panel == "Metadata")
+		reflow := v.Width != m.width && (m.panel == "Properties" || m.panel == "Metadata" || panelLabels[m.panel] != "")
 		m.meta.armed = false
 		m.files.armed = false
 		m.width, m.height = max(1, v.Width), max(1, v.Height)
@@ -318,6 +329,7 @@ func (m *browser) setPanel(panel string) {
 		m.stop()
 	}
 	m.panel = panel
+	m.bandMode = 0
 	m.meta = metadataPanel{}
 	m.files = filePanel{}
 	m.detail = cursor{}
@@ -330,6 +342,20 @@ func (m *browser) setPanel(panel string) {
 var panels = map[string]string{"i": "Properties", "o": "Ancestry", "t": "Snapshots", "A": "ARC", "M": "Metadata"}
 
 func (m *browser) key(k string) tea.Cmd {
+	if m.setup != nil && k != "ctrl+c" {
+		if (m.width < 68 || m.height < 10) && k != "esc" && k != "q" {
+			return nil
+		}
+		m.setupKey(k)
+		return nil
+	}
+	if k == "f2" && m.panel == "" && !m.help && m.active == nil {
+		m.openSetup()
+		return nil
+	}
+	if m.modal == "" && (k == "M" && !m.prefs.ShowZDB || k == "A" && !m.prefs.enabled("arc")) {
+		return nil
+	}
 	if k == "ctrl+c" || k == "q" && !m.help && m.panel == "" {
 		m.stop()
 		return tea.Quit
@@ -388,14 +414,25 @@ func (m *browser) key(k string) tea.Cmd {
 		return nil
 	}
 	if k == "R" {
+		if panelLabels[m.panel] != "" {
+			m.setPanel("")
+		}
 		return m.start(nil)
 	}
 	if m.inv == nil {
 		return nil
 	}
+	if k == "tab" && m.panel == "bands" {
+		m.bandMode = (m.bandMode + 1) % 3
+		m.panelLines()
+		return nil
+	}
 	if k == "esc" && m.active != nil {
 		m.stop()
 		m.notice = "Dry run canceled"
+		if m.panel == "bands" {
+			m.notice = "Cache read canceled"
+		}
 		return nil
 	}
 	m.notice = ""
@@ -403,6 +440,9 @@ func (m *browser) key(k string) tea.Cmd {
 		return m.openMetadata()
 	}
 	d := m.selected()
+	if id := panelKeys[k]; m.panel == "" && (d != nil || id == "topology") && m.prefs.enabled(id) {
+		return m.openVisual(id)
+	}
 	if panel, ok := panels[k]; ok {
 		if panel == m.panel {
 			panel = ""

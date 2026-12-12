@@ -16,19 +16,27 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
-func Size(n *int64) string {
+func Size(n *int64) string { return Units("iec").Size(n) }
+
+type Units string
+
+func (u Units) Size(n *int64) string {
 	if n == nil {
 		return "?"
 	}
 	x := float64(*n)
-	for _, unit := range []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"} {
-		if math.Abs(math.Round(x*100)/100) < 1024 {
+	base, units := 1024.0, []string{"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"}
+	if u == "si" {
+		base, units = 1000, []string{"B", "kB", "MB", "GB", "TB", "PB", "EB"}
+	}
+	for _, unit := range units {
+		if math.Abs(math.Round(x*100)/100) < base {
 			if unit == "B" {
 				return fmt.Sprintf("%d B", *n)
 			}
 			return fmt.Sprintf("%.2f %s", x, unit)
 		}
-		x /= 1024
+		x /= base
 	}
 	return "?"
 }
