@@ -19,6 +19,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: '1.26.12' # Keep in sync with the toolchain directive in go.mod.
@@ -30,11 +33,8 @@ jobs:
         run: go vet ./...
       - name: test
         run: go test -count=1 ./...
-      - name: cross-build
-        run: |
-          for t in linux/amd64 linux/arm64 freebsd/amd64; do
-            CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -o /dev/null ./cmd/ncdu-zfs
-          done
+      - name: Reproduce tagged cross-builds
+        run: bash scripts/check-reproducibility.sh
 
   lint:
     runs-on: ncdu-zfs-native

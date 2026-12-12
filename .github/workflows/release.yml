@@ -28,19 +28,11 @@ jobs:
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - name: Select build version
-        env:
-          DRY_RUN: ${{ inputs.dry-run }}
+      - name: Require dry-run for manual builds
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry-run
         run: |
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch && $DRY_RUN != true ]]; then
-            echo 'Manual runs must be dry runs. Only a tag push can publish.' >&2
-            exit 1
-          fi
-          if [[ $GITHUB_REF_TYPE == tag ]]; then
-            echo "VERSION=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
-          else
-            echo "VERSION=v0.0.0-dry-run.${GITHUB_SHA:0:12}" >> "$GITHUB_ENV"
-          fi
+          echo 'Manual runs must be dry runs. Only a tag push can publish.' >&2
+          exit 1
 
       # The minimal ARC image need not have gh. Verify the Linux/amd64 CLI
       # before giving it a token. The publish job has no source checkout.
@@ -75,7 +67,10 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          # Go derives the module version from visible tags. Pin branch
+          # rehearsals by SHA, but check out the actual ref for tag pushes.
+          ref: ${{ github.ref_type == 'tag' && github.ref || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -92,7 +87,11 @@ jobs:
           if [[ -n $out ]]; then echo "gofmt needed: $out"; exit 1; fi
           go vet ./...
           go test -count=1 ./...
-          bash scripts/package-release.sh "$VERSION"
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            bash scripts/package-release.sh --dry-run
+          else
+            bash scripts/package-release.sh "$GITHUB_REF_NAME"
+          fi
           wc -c dist/*
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
