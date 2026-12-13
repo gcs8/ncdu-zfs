@@ -44,7 +44,8 @@ func heat(slabs []zfs.Metaslab, first, focus, width int, frag bool) string {
 		}
 		ch := "?"
 		if val >= 0 {
-			ch = string(levels[int(math.Ceil(val/25))])
+			idx := min(len(levels)-1, max(0, int(math.Ceil(val/25))))
+			ch = string(levels[idx])
 		}
 		if i == focus {
 			ch = "[" + ch + "]"
@@ -89,13 +90,16 @@ func (m *browser) slabView() string {
 		}
 	}
 	pending := v.Pending()
-	if p.slabPage == 2 || p.slabPage == 3 {
+	if p.slabPage == 2 || (p.slabPage == 3 && p.flag != "-mmm") {
 		n := 0
 		for i := range a.Vdevs {
 			n += len(a.Vdevs[i].Slabs)
 			pending = pending || a.Vdevs[i].Pending()
 		}
 		summary = fmt.Sprintf("Pool · %d vdevs · %d slabs · %s", len(a.Vdevs), n, p.data.At.UTC().Format(time.RFC3339))
+	}
+	if p.flag == "-mmm" && p.slabPage == 3 {
+		summary = "Pool-wide logs · slab TXGs for selected vdev only"
 	}
 	badge := epoch(pending)
 	if a.Stats == nil {
@@ -107,7 +111,14 @@ func (m *browser) slabView() string {
 	start := min(m.detail.at, len(m.lines))
 	end := min(len(m.lines), start+m.page())
 	detail := fmt.Sprintf("Lines %d–%d / %d", start+1, end, len(m.lines))
-	return m.screen(title, summary, badge, m.lines[start:end], "1 summary   2 stored bins   3 reconstructed runs (heavy)", detail)
+	return m.screen(title, summary, badge, m.lines[start:end], "1 summary   2 stored bins   Tab next page", detail)
+}
+
+func fragLabel(s zfs.Metaslab) string {
+	if s.Fragmentation == nil {
+		return "?"
+	}
+	return slabField(s.Fragmentation) + "%"
 }
 
 func (m *browser) slabTable(title, summary, badge string, v *zfs.SlabGroup) string {
@@ -129,10 +140,7 @@ func (m *browser) slabTable(title, summary, badge string, v *zfs.SlabGroup) stri
 	rows = append(rows, header)
 	for i := c.top; i < min(len(v.Slabs), c.top+m.slabHeight()); i++ {
 		s := v.Slabs[i]
-		frag := slabField(s.Fragmentation)
-		if s.Fragmentation != nil {
-			frag += "%"
-		}
+		frag := fragLabel(s)
 		line := marker(i == c.at) + fmt.Sprintf("%4d %15x %11s %12s %12s %7s %7d",
 			i, s.Offset, m.slabBytes(s.Size()), m.slabBytes(s.Alloc), m.slabBytes(s.Free), frag, s.Map)
 		if wide {
@@ -143,6 +151,10 @@ func (m *browser) slabTable(title, summary, badge string, v *zfs.SlabGroup) stri
 	s := v.Slabs[c.at]
 	txg := slabField(s.Unflushed)
 	note := fmt.Sprintf("unflushed txg %s  ·  map %d length %s  ·  weight ?", txg, s.Map, m.slabBytes(s.Length))
+	if m.width < 80 {
+		frag := fragLabel(s)
+		note = fmt.Sprintf("FRAG U %s · unflushed txg %s · map %d %s", frag, txg, s.Map, m.slabBytes(s.Length))
+	}
 	detail := fmt.Sprintf("0x%x..0x%x  runs F / max: %s", s.Offset, s.Offset+s.Size()-1, m.runFields(s))
 	return m.screen(title, summary, badge, rows, note, detail)
 }
@@ -219,10 +231,22 @@ func (m *browser) freeHistogram(stored, rebuilt zfs.Histogram, total int) []stri
 		fmt.Sprintf("Stored U: %d/%d slabs     Reconstructed F: %d/%d slabs", stored.Covered, total, rebuilt.Covered, total),
 	}
 	if stored.Covered == 0 {
-		lines = append(lines, "Stored histogram unavailable · 2 requests -mm.")
+		msg := "No stored histogram in this capture."
+		if total > 0 && m.evidence.flag == "-m" {
+			msg += " 2 requests -mm."
+		}
+		lines = append(lines, msg)
 	}
 	if rebuilt.Covered == 0 {
-		lines = append(lines, "Reconstructed histogram unavailable · 3 requests -mmm.")
+		msg := "No reconstructed histogram in this capture."
+		available := total > 0 && m.evidence.flag != "-mmm"
+		if p := m.evidence; p.slabPage == 2 && p.data != nil {
+			available = available && len(p.data.Allocator.Vdevs[p.group].Slabs) > 0
+		}
+		if available {
+			msg += " 3 requests -mmm for one vdev."
+		}
+		lines = append(lines, msg)
 	}
 	if stored.Covered+rebuilt.Covered == 0 {
 		return lines

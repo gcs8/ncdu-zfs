@@ -59,6 +59,8 @@ type browser struct {
 	latency  time.Duration
 	baseline time.Duration
 	output   io.Writer
+
+	summarySince time.Time
 }
 
 type result struct {
@@ -146,6 +148,7 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 	if m.collecting {
 		m.cache = newCache()
 		m.configs = nil
+		m.summarySince = time.Now()
 		m.history = nil
 		m.latency = 0
 	} else {

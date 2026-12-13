@@ -125,7 +125,7 @@ checkpoint allocation. Opening it never starts zdb. Choose a source:
 | `f` | `-dddd` on MOS object 1 resolves the read, write and optional enable-TXG ZAP IDs. Review and confirm the resolved command separately. Zero references and missing counts are distinct; neither is a byte value. |
 | `1` | `-m` slab geometry, flushed space maps, log maps and removal summaries. |
 | `2` | `-mm` also reads stored free-region histograms and fragmentation. |
-| `3` | `-mmm` also reconstructs each slab’s free tree. Heavy I/O; never automatic. |
+| `3` | From a fresh `1` or `2` result, plan `-mmm` for the selected top-level vdev only. |
 
 Review the exact command on screen. **Enter twice** confirms only that
 command. Resize, blur or any other key disarms the plan. Esc cancels. `r`
@@ -138,7 +138,7 @@ checkpoint open. `cachefile=none` leaves the kernel views available.
 
 See the [execution and disclosure contract](DESIGN.md#pool-evidence-boundary).
 
-### Metaslabs (E → 1, 2 or 3)
+### Metaslabs (E → 1 or 2, then optionally 3)
 
 Use `[` / `]` to switch top-level vdevs. `Tab` / `Shift+Tab` cycle through
 the slab table, vdev and pool histograms, log maps and removal evidence.
@@ -165,9 +165,19 @@ These printers do not report allocator weight. Log and removal pages show
 counts and birth TXGs, never extent mappings. This is not the current kernel
 free tree or a leak check.
 
-Even `-m` can use substantial memory on the source. `-mmm` loads every
-slab’s ranges and can take hours. Each tier has a separate plan and cache;
-`--zdb-timeout` bounds deep reads. See [limits](DESIGN.md#allocator-limits).
+For reconstruction, open `1` or `2`, choose a vdev with `[` or `]`,
+then press `3`. A saved summary older than five minutes or from before the
+latest inventory refresh is display-only. Press `r` on the summary and
+confirm a new read. The plan shows the selected ID, slab count and total
+space-map bytes. No deep read above 4,096 slabs or 512 MiB of map data,
+or on an empty vdev. The reconstructed view has no pool histogram: return
+to `1` or `2` for pool coverage or to select another vdev.
+
+Even a scoped read opens the pool and can use substantial source RAM.
+`-mmm` loads each selected slab’s ranges and still reads pool-wide log
+maps. The summary estimates map bytes, not elapsed time or a hard I/O cap.
+Live changes can abort zdb. `--zdb-timeout` bounds deep reads.
+See [limits and source](DESIGN.md#single-vdev-reconstruction).
 
 ### Live meters (L)
 

@@ -2,7 +2,9 @@ package zfs
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,31 +22,62 @@ func TestSlabFixtures(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := decodeFixture("-mmm", "tank", string(b))
-		if err != nil {
-			t.Fatal(err)
-		}
-		a := e.Allocator
-		v := a.Vdevs[0]
-		s := v.Slabs[0]
-		h, r := a.Histograms()
-		if len(a.Vdevs) != tc.vdevs || len(a.Logs) != tc.logs ||
-			a.Stats.Valid != tc.valid || a.Stats.Total != tc.total || s.Size() != 1<<29 || v.Shift != nil || !v.Pending() {
+		// Project one header at a time, retaining the pool-wide log trailer.
+		prefix, logs, ok := strings.Cut(string(b), "Log Space Maps in Pool:")
+		if !ok {
 			t.Fatal(tc.lab)
 		}
-		if tc.lab == "linux" {
-			if s.Map != 0 || s.Fragmentation != nil || *s.Unflushed != 0 || s.Runs.Largest != 1<<29 ||
-				v.Slabs[1].Offset != 0x20000000 || v.Slabs[1].Alloc != 0x10020000 ||
-				h.Covered != 5 || r.Covered != 6 || r.Bins[29] == 0 ||
-				a.Vdevs[1].Class != "special" || a.Vdevs[2].Class != "log" {
+		groups := strings.Split(prefix, "\tvdev ")[1:]
+		if len(groups) != tc.vdevs {
+			t.Fatal(tc.lab)
+		}
+		for index, g := range groups {
+			text := "Metaslabs:\n\tvdev " + g + "Log Space Maps in Pool:" + logs
+			parse := func(data string) (*Allocator, error) {
+				d := slabDecoder{mode: "-mmm", budget: runner.VdevCost{ID: uint64(index), Slabs: 2}}
+				for _, line := range strings.Split(data, "\n") {
+					if err := d.line([]byte(line)); err != nil {
+						return nil, err
+					}
+				}
+				if !d.complete() {
+					return nil, errEvidence
+				}
+				return &d.result, nil
+			}
+			a, err := parse(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			v := a.Vdevs[0]
+			s := v.Slabs[0]
+			h, r := a.Histograms()
+			if len(a.Vdevs) != 1 || v.ID != uint64(index) || len(a.Logs) != tc.logs ||
+				a.Stats.Valid != tc.valid || a.Stats.Total != tc.total || s.Size() != 1<<29 || v.Shift != nil || !v.Pending() {
+				t.Fatal(tc.lab, index)
+			}
+			if tc.lab == "linux" {
+				if v.Class != []string{"normal", "special", "log"}[index] {
+					t.Fatal(v.Class)
+				}
+				if index == 0 && (s.Map != 0 || s.Fragmentation != nil || *s.Unflushed != 0 || s.Runs.Largest != 1<<29 ||
+					v.Slabs[1].Offset != 0x20000000 || v.Slabs[1].Alloc != 0x10020000 || h.Covered != 1 || r.Covered != 2 || r.Bins[29] == 0) {
+					t.Fatal(s)
+				}
+			} else if *s.Fragmentation != 3 || s.Length != 0x12e80 || s.Runs.Segments != 6 || s.Runs.Largest != 285200384 ||
+				h.Bins[12] < 161 || r.Bins[12] >= h.Bins[12] {
 				t.Fatal(s)
 			}
-		} else if *s.Fragmentation != 3 || s.Length != 0x12e80 || s.Runs.Segments != 6 || s.Runs.Largest != 285200384 ||
-			h.Bins[12] < 161 || r.Bins[12] >= h.Bins[12] {
-			t.Fatal(s)
-		}
-		if _, err = decodeFixture("-mmm", "tank", string(b[:strings.LastIndex(string(b), "valid entries")])); err == nil {
-			t.Fatal("truncated log accepted")
+			for _, bad := range []string{
+				text[:strings.LastIndex(text, "valid entries")],
+				strings.Replace(text, "metaslabs     2", "metaslabs     1", 1),
+				strings.Replace(text, fmt.Sprintf("vdev %10d", index), "vdev 99", 1),
+				text + g,
+			} {
+				if _, err = parse(bad); err == nil {
+					t.Fatal("accepted wrong or incomplete scope")
+				}
+			}
 		}
 	}
 }
@@ -137,4 +170,92 @@ func TestRemovedVdevMaps(t *testing.T) {
 	if e.Allocator.Vdevs[1].Slabs[0].Size() != 1<<25 {
 		t.Fatal("bad live sibling geometry")
 	}
+}
+
+func TestRebuildPreflight(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	for name, body := range map[string]string{
+		"cache": "fixture",
+		"zpool": `case "$5" in guid) echo 1000;; cachefile) echo "$LAB/cache";; *) exit 1;; esac`,
+		"zdb":   `touch "$LAB/ran";exit 1`,
+	} {
+		if err := os.WriteFile(dir+"/"+name, []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := Collector{Runner: runner.Local{}}
+	ctx := t.Context()
+	p, err := c.PlanEvidence(ctx, EvidencePlan{Query: runner.Inspection{Pool: "tank", GUID: "1000", Flag: "-m"}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]Metaslab, 4097)
+	for i := range rows {
+		rows[i] = Metaslab{Offset: uint64(i) << 30, Map: uint64(i + 1), Free: 1 << 30}
+	}
+	rows[0].Length = 512 << 20
+	e := &Evidence{At: time.Now(), Allocator: &Allocator{Vdevs: []SlabGroup{{Class: "normal", Slabs: rows[:4096]}}}}
+	save := func() {
+		t.Helper()
+		if err := p.Save(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refuse := func(expected string) {
+		t.Helper()
+		if _, err := c.PlanRebuild(ctx, p, e.At, 0); err == nil || !strings.Contains(err.Error(), expected) {
+			t.Fatalf("want %s, got %v", expected, err)
+		}
+	}
+	refuse("missing")
+	save()
+	plan, err := c.PlanRebuild(ctx, p, e.At, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv, err := plan.Query.Argv()
+	if err != nil || !slices.Equal(argv, []string{"zdb", "-U", dir + "/cache", "-P", "-mmm", "tank", "0"}) || runner.Check(argv) == nil {
+		t.Fatal(argv, err)
+	}
+	q := plan.Query
+	q.GUID = "2000"
+	if _, err := q.Argv(); err == nil {
+		t.Fatal("foreign pool")
+	}
+	foreign := p
+	foreign.Build = "other"
+	if _, err := c.PlanRebuild(ctx, foreign, e.At, 0); err == nil {
+		t.Fatal("wrong source build")
+	}
+	foreign = p
+	foreign.Host = "other"
+	if _, err := c.PlanRebuild(ctx, foreign, e.At, 0); err == nil {
+		t.Fatal("foreign host")
+	}
+	rows[1].Length = 1
+	save()
+	refuse("512 MiB")
+	if _, _, err := c.RunEvidence(ctx, plan); err == nil {
+		t.Fatal("stale authorization")
+	}
+	if _, err := os.Stat(dir + "/ran"); !os.IsNotExist(err) {
+		t.Fatal("zdb ran after replacement")
+	}
+	rows[1].Length = ^uint64(0)
+	save()
+	refuse("changed")
+	rows[1].Length = 0
+	e.Allocator.Vdevs[0].Slabs = rows
+	save()
+	refuse("4096")
+	e.Allocator.Vdevs[0].Slabs = nil
+	save()
+	refuse("no slabs")
+	e.Allocator.Vdevs[0].Slabs = rows[:1]
+	e.At = time.Now().Add(-6 * time.Minute)
+	save()
+	refuse("expired")
 }

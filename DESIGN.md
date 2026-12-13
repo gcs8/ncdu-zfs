@@ -90,8 +90,9 @@ No device enumeration on a cold panel. Only these complete suffixes exist:
   [the separate cached-config branch needs repeated C](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L8538-L8547)).
 - `-u P`, not `-ku`, rewind or checkpoint access.
 - `-l L` and `-lu L` on one data member only.
-- `-m P`, `-mm P` or separately confirmed `-mmm P`. Pool only. No uppercase
-  group switch, extra operands, `-L`, `-mmmm`, or `--allocated-map`.
+- `-m P`, `-mm P` or [separately confirmed `-mmm P VDEVID`](#single-vdev-reconstruction).
+  No pool-wide `-mmm`, uppercase group switch, extra operands, `-L`,
+  `-mmmm`, or `--allocated-map`.
 - `-dddd P 1`, then `-dddd P READ WRITE [ENABLE_TXG]`. No arbitrary ID,
   range or address. IDs are canonical, distinct decimals obtained from
   `features_for_read`, `features_for_write`, and optional `feature_enabled_txg`
@@ -160,6 +161,40 @@ inspection refuses recording and replay before launch. Typed snapshots use
 M4’s local owner-only directory, 0600 exclusive temporary file and atomic
 rename. Failed or incomplete reads never replace good evidence. The version
 comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
+
+### Single-vdev reconstruction
+
+Only a **current cached** `-m` or `-mm` summary can authorize a separate
+`zdb -U CACHE -P -mmm POOL VDEVID`. Select a top-level row, never type a
+path, name, GUID or selector. Upstream parses trailing operands with
+`strtoull(..., 0)`: emit one unsigned decimal ID, no leading zeroes except
+`0` itself. One operand changes the bounds to `[id, id+1)`; further operands
+would select individual slabs and are not admitted.
+
+| zdb.c | Operand parsing | Vdev selection |
+| --- | --- | --- |
+| 2.1.14 | [numeric operands](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L8794-L8804) | [one top-level ID](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L1850-L1873) |
+| 2.2.2 | [numeric operands](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L9453-L9463) | [one top-level ID](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L1910-L1933) |
+| 2.3.9 | [numeric operands](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L9967-L9977) | [one top-level ID](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L1913-L1936) |
+
+A summary must be from this inventory refresh, at most five minutes old,
+with matching host, source build, pool name and GUID, explicit cachefile
+and privilege mode. A disk cache is still viewable when older. Re-read the
+typed summary before dispatch and reject a missing row, changed capture,
+empty member, overflowing sum, **more than 4,096 slabs or more than 512 MiB
+of `smp_length`**. Equality is allowed. Show both estimates and the exact
+command before the two confirmations. Recheck pool identity and cache as
+for other inspections. The response and typed cache must contain just the
+selected ID and matching slab count; pool-wide log statistics are separate.
+
+The limits constrain different costs. At 4,096 slabs, 64 MiB allows 16 KiB
+per slab before log and indirect overhead. Observed summary and reconstructed
+outputs were much smaller per slab. The independent 512 MiB budget bounds
+estimated sequential map reads, including on a small but fragmented vdev.
+`-mmm` loads and unloads one tree at a time, but can prefetch each complete
+map. Pool-open RAM, log reads and live changes remain outside that estimate;
+concurrent condensation can abort zdb. Keep stream limits and cancellation
+independent. No automatic fallback or retry.
 
 ### Allocator limits
 

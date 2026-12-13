@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-
 	"time"
 )
 
@@ -34,6 +33,7 @@ type Inspection struct {
 	Sudo                    bool
 	Leaf                    Leaf
 	Objects                 Objects
+	deep                    *rebuild
 }
 
 func decimalID(s string) bool {
@@ -44,7 +44,7 @@ func decimalID(s string) bool {
 // Argv is the complete streaming-only allowlist. No free-form options,
 // numeric ranges, user-entered device paths or recording backend.
 func (q Inspection) Argv() ([]string, error) {
-	if !validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) {
+	if !validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) || q.deep != nil && q.Flag != "-mmm" {
 		return nil, errDenied
 	}
 	a := []string{"zdb", "-U", q.Cache, "-P", q.Flag}
@@ -52,8 +52,13 @@ func (q Inspection) Argv() ([]string, error) {
 		a = append([]string{"sudo", "-n"}, a...)
 	}
 	switch q.Flag {
-	case "-C", "-u", "-m", "-mm", "-mmm":
+	case "-C", "-u", "-m", "-mm":
 		a = append(a, q.Pool)
+	case "-mmm":
+		if q.deep == nil || !q.deep.matches(q) {
+			return nil, errDenied
+		}
+		a = append(a, q.Pool, strconv.FormatUint(q.deep.cost.ID, 10))
 	case "-l", "-lu":
 		if !device(q.Leaf.Path) || !resolvedDisk.MatchString(q.Leaf.Resolved) || !decimalID(q.Leaf.GUID) {
 			return nil, errDenied
@@ -105,7 +110,14 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 	if q.Objects.backend != nil && q.Objects.backend != r {
 		return none, errDenied
 	}
-	if q.Flag != "-mmm" {
+	if q.Flag == "-mmm" {
+		if q.deep.backend != r {
+			return none, errDenied
+		}
+		if err := q.CheckBudget(); err != nil {
+			return none, err
+		}
+	} else {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()

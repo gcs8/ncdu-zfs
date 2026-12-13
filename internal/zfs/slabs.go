@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
 // Retain typed rows, not the original dump. Histograms are folded as they
@@ -56,6 +58,7 @@ const (
 // must finish before another begins. An empty histogram prints no bins.
 type slabDecoder struct {
 	mode                          string
+	budget                        runner.VdevCost
 	result                        Allocator
 	next                          string
 	v                             *SlabGroup
@@ -164,7 +167,7 @@ func (d *slabDecoder) line(raw []byte) error {
 			return errEvidence
 		}
 		n, ok := numberField(fields[1], 10)
-		if !ok || n > uint64(maxSlabs-d.total) {
+		if !ok || n > uint64(maxSlabs-d.total) || d.mode == "-mmm" && n != uint64(d.budget.Slabs) {
 			return errEvidence
 		}
 		d.expected = int(n)
@@ -263,7 +266,7 @@ func (d *slabDecoder) vdev(line string) error {
 		return errEvidence
 	}
 	id, ok := numberField(m[1], 10)
-	if !ok || id != uint64(len(d.result.Vdevs)) {
+	if !ok || id != d.budget.ID+uint64(len(d.result.Vdevs)) || d.mode == "-mmm" && len(d.result.Vdevs) > 0 {
 		return errEvidence
 	}
 	v := SlabGroup{ID: id, Class: "normal"}
@@ -456,20 +459,23 @@ func (d *slabDecoder) logLine(line string, f []string) error {
 }
 
 func (d *slabDecoder) complete() bool {
-	return (d.next == "done" || d.next == "row") && d.groupComplete() && d.result.valid(d.mode)
+	return (d.next == "done" || d.next == "row") && d.groupComplete() && d.result.valid(d.mode, d.budget)
 }
 
 // Apply the same numerical and shape checks on a private cache hit. In
 // particular, a nil log summary and zero valid entries are not equivalent.
-func (a *Allocator) valid(mode string) bool {
+func (a *Allocator) valid(mode string, budget runner.VdevCost) bool {
 	if a == nil || len(a.Vdevs) == 0 || len(a.Vdevs) > maxVdevs || len(a.Logs) > maxLogMaps {
+		return false
+	}
+	if mode == "-mmm" && (len(a.Vdevs) != 1 || len(a.Vdevs[0].Slabs) != budget.Slabs) {
 		return false
 	}
 	var groups, slabs, births int
 	var totalBytes uint64
 	var stored, rebuilt Histogram
 	for i, v := range a.Vdevs {
-		if v.ID != uint64(i) || v.Shift != nil && *v.Shift > 63 ||
+		if v.ID != budget.ID+uint64(i) || v.Shift != nil && *v.Shift > 63 ||
 			v.FlushObject != nil && (*v.FlushObject == 0 || a.Stats == nil) {
 			return false
 		}

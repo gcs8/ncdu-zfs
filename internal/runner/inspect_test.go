@@ -210,7 +210,7 @@ func TestInspectionPartialLine(t *testing.T) {
 
 func TestAllocatorTemplates(t *testing.T) {
 	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/data/cache file", Sudo: true}
-	for _, mode := range []string{"-m", "-mm", "-mmm"} {
+	for _, mode := range []string{"-m", "-mm"} {
 		q.Flag = mode
 		a, err := q.Argv()
 		if err != nil || !slices.Equal(a, []string{"sudo", "-n", "zdb", "-U", q.Cache, "-P", mode, q.Pool}) {
@@ -220,7 +220,7 @@ func TestAllocatorTemplates(t *testing.T) {
 			t.Error("allocator reached buffered execution")
 		}
 	}
-	for _, mode := range []string{"-M", "-MM", "-mmmm", "-mL", "-m 0", "-mmv", "-mmp", "--allocated-map"} {
+	for _, mode := range []string{"-M", "-MM", "-mmm", "-mmm 0", "-mmmm", "-mL", "-m 0", "-mmv", "-mmp", "--allocated-map"} {
 		q.Flag = mode
 		if _, err := q.Argv(); err == nil {
 			t.Error(mode)
@@ -248,7 +248,7 @@ func TestAllocatorBudgetsAndCancellation(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\nprintf 'Metaslabs:\\n';exec sleep 20\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Flag: "-mmm"}
+	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Flag: "-mm"}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	_, err := q.Inspect(ctx, Local{ZDBTimeout: 3 * time.Second}, func(row []byte) error { cancel(); return nil })

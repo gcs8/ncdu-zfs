@@ -15,6 +15,7 @@ import (
 // Only typed, allowlisted fields survive a line. GUIDs are never parsed as
 // signed byte counts. Device names and the original command are not cached.
 type Evidence struct {
+	Source    string `json:",omitempty"`
 	At        time.Time
 	Nodes     []DiskNode
 	Labels    []Label
@@ -94,7 +95,7 @@ func (d *decoder) line(raw []byte) error {
 	switch d.q.Flag {
 	case "-m", "-mm", "-mmm":
 		if d.slabs == nil {
-			d.slabs = &slabDecoder{mode: d.q.Flag}
+			d.slabs = &slabDecoder{mode: d.q.Flag, budget: d.q.Budget()}
 		}
 		return d.slabs.line(raw)
 	case "-dddd":
