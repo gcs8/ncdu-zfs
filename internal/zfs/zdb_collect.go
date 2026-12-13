@@ -29,10 +29,11 @@ func (c Collector) poolValue(ctx context.Context, pool, property string) (string
 	return trimLine(string(r.Stdout)), nil
 }
 
-// PlanMetadata uses only zpool and file metadata. In particular, never probe
-// for a pool by trying zdb, and never retry with -e.
-func (c Collector) PlanMetadata(ctx context.Context, pool string, sudo bool) (MetadataPlan, error) {
-	var p MetadataPlan
+// Resolve cache and pool identity without invoking zdb or trying discovery.
+type poolCache struct{ GUID, Path, Unavailable string }
+
+func (c Collector) poolCache(ctx context.Context, pool string) (poolCache, error) {
+	var p poolCache
 	if !runner.ValidDataset(pool) || strings.Contains(pool, "/") {
 		return p, fmt.Errorf("invalid pool %q", pool)
 	}
@@ -57,8 +58,7 @@ func (c Collector) PlanMetadata(ctx context.Context, pool string, sudo bool) (Me
 		// FreeBSD open-error fallback, not the default to select here.
 		cache = "/etc/zfs/zpool.cache"
 	}
-	a := []string{"zdb", "-U", cache, "-P", "-Lbbbs", pool}
-	if err := runner.Check(a); err != nil {
+	if err := runner.Check([]string{"test", "-f", cache}); err != nil {
 		return p, fmt.Errorf("invalid zdb cachefile %q: %w", cache, err)
 	}
 	for _, flag := range []string{"-f", "-s"} {
@@ -71,11 +71,21 @@ func (c Collector) PlanMetadata(ctx context.Context, pool string, sudo bool) (Me
 			return p, nil
 		}
 	}
-	if sudo {
-		a = append([]string{"sudo", "-n"}, a...)
-	}
-	p.Argv = a
+	p.Path = cache
 	return p, nil
+}
+
+func (c Collector) PlanMetadata(ctx context.Context, pool string, sudo bool) (MetadataPlan, error) {
+	bound, err := c.poolCache(ctx, pool)
+	p := MetadataPlan{GUID: bound.GUID, Unavailable: bound.Unavailable}
+	if err != nil || p.Unavailable != "" {
+		return p, err
+	}
+	p.Argv = []string{"zdb", "-U", bound.Path, "-P", "-Lbbbs", pool}
+	if sudo {
+		p.Argv = append([]string{"sudo", "-n"}, p.Argv...)
+	}
+	return p, err
 }
 
 const CopiesCommand = "zfs get -Hp -o value -t filesystem -r copies"

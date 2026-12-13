@@ -1,0 +1,95 @@
+Dataset mos [META], ID 0, cr_txg 4, 8306688, 706 objects,
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+        51    1  131072   1536  12288     512   1536  100.00  zap
+	dnode flags: USED_BYTES
+	dnode maxblkid: 0
+	microzap: 1536 bytes, 21 entries
+
+		com.datto:bookmark_v2 = 1
+		com.delphix:hole_birth = 1
+		org.illumos:edonr = 0
+		com.delphix:redaction_bookmarks = 0
+		org.open-zfs:large_blocks = 1
+		com.delphix:embedded_data = 1
+		com.delphix:head_errlog = 1
+		com.delphix:extensible_dataset = 153
+		org.openzfs:blake3 = 0
+		com.delphix:device_removal = 0
+		com.datto:encryption = 0
+		org.illumos:skein = 0
+		com.klarasystems:vdev_zaps_v2 = 1
+		com.delphix:bookmark_written = 1
+		org.zfsonlinux:large_dnode = 0
+		org.illumos:sha512 = 0
+		org.illumos:lz4_compress = 1
+		com.joyent:multi_vdev_crash_dump = 0
+		com.delphix:redacted_datasets = 0
+		org.freebsd:zstd_compress = 1
+		org.openzfs:draid = 0
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+        52    1  131072   1536  12288     512   1536  100.00  zap
+	dnode flags: USED_BYTES
+	dnode maxblkid: 0
+	microzap: 1536 bytes, 18 entries
+
+		org.openzfs:zilsaxattr = 140
+		com.delphix:async_destroy = 0
+		com.delphix:enabled_txg = 34
+		org.zfsonlinux:userobj_accounting = 147
+		com.delphix:obsolete_counts = 0
+		org.zfsonlinux:project_quota = 147
+		com.delphix:livelist = 1
+		com.fudosecurity:block_cloning = 0
+		com.datto:resilver_defer = 0
+		com.delphix:empty_bpobj = 7213
+		com.delphix:spacemap_histogram = 49
+		org.zfsonlinux:allocation_classes = 1
+		com.delphix:zpool_checkpoint = 0
+		com.delphix:bookmarks = 1
+		com.delphix:log_spacemap = 1
+		com.joyent:filesystem_limits = 0
+		com.delphix:spacemap_v2 = 1
+		org.openzfs:device_rebuild = 0
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+        64    1  131072   2560  12288     512   2560  100.00  zap
+	dnode flags: USED_BYTES
+	dnode maxblkid: 0
+	microzap: 2560 bytes, 34 entries
+
+		org.openzfs:zilsaxattr = 4
+		com.delphix:livelist = 4
+		org.illumos:sha512 = 4
+		org.openzfs:draid = 4
+		com.joyent:filesystem_limits = 4
+		com.datto:bookmark_v2 = 4
+		org.freebsd:zstd_compress = 4
+		com.delphix:extensible_dataset = 4
+		org.zfsonlinux:userobj_accounting = 4
+		com.datto:encryption = 4
+		org.openzfs:device_rebuild = 4
+		com.delphix:bookmark_written = 4
+		com.delphix:device_removal = 4
+		com.delphix:enabled_txg = 4
+		com.delphix:redaction_bookmarks = 4
+		org.illumos:skein = 4
+		com.datto:resilver_defer = 4
+		com.delphix:zpool_checkpoint = 4
+		org.zfsonlinux:large_dnode = 4
+		com.delphix:spacemap_v2 = 4
+		com.delphix:embedded_data = 4
+		com.delphix:bookmarks = 4
+		org.open-zfs:large_blocks = 4
+		com.delphix:obsolete_counts = 4
+		com.delphix:head_errlog = 4
+		com.fudosecurity:block_cloning = 4
+		org.zfsonlinux:allocation_classes = 4
+		com.klarasystems:vdev_zaps_v2 = 4
+		com.delphix:log_spacemap = 4
+		org.openzfs:blake3 = 4
+		com.delphix:redacted_datasets = 4
+		com.delphix:hole_birth = 4
+		org.illumos:edonr = 4
+		org.zfsonlinux:project_quota = 4

@@ -1,0 +1,362 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/report"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
+)
+
+type poolPanel struct {
+	pool                            *model.Pool
+	plan                            zfs.EvidencePlan
+	data                            *zfs.Evidence
+	flag                            string
+	ordinal                         int
+	armed, running, cached, refresh bool
+	status                          []string
+}
+
+var evidenceKeys = map[string]string{"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd"}
+
+func (m *browser) evidenceKey(k string) tea.Cmd {
+	p := &m.evidence
+	if k != "enter" {
+		p.armed = false
+	}
+	if k == "esc" || k == "q" || k == "E" {
+		if m.active != nil {
+			m.stop()
+			m.notice = "Evidence request canceled"
+			*p = poolPanel{pool: p.pool}
+			m.detail = cursor{}
+			m.panelLines()
+		} else {
+			m.setPanel("")
+		}
+		return nil
+	}
+	if m.active != nil {
+		return nil
+	}
+	if flag := evidenceKeys[k]; flag != "" {
+		return m.prepareEvidence(flag, 0, true)
+	}
+	switch k {
+	case "s":
+		// The existing bounded status reader reports the kernel view. Never
+		// infer active removal from an enabled feature or a historical uberblock.
+		panel := poolPanel{pool: p.pool}
+		*p = panel
+		m.detail = cursor{}
+		m.lines = nil
+		c := m.collector
+		return m.background(func(ctx context.Context) result {
+			sample, err := c.Meter(ctx, zfs.Maintenance, panel.pool.Name, false)
+			if err == nil {
+				panel.status = sample.Status
+			}
+			return result{job: ctx, evidence: &panel, err: err}
+		})
+	case "r":
+		if p.flag != "" {
+			return m.prepareEvidence(p.flag, p.ordinal, false)
+		}
+	case "[", "]":
+		if n := len(p.plan.Leaves); n > 1 {
+			step := 1
+			if k == "[" {
+				step = -1
+			}
+			return m.prepareEvidence(p.flag, (p.ordinal+step+n)%n, true)
+		}
+	case "enter":
+		if p.running || p.data != nil || p.plan.Query.Flag == "" || !m.planFits() {
+			return nil
+		}
+		if p.armed {
+			return m.runEvidence()
+		}
+		p.armed = true
+	default:
+		if p.data != nil || p.flag == "" {
+			m.detail.move(k, max(1, len(m.lines)-m.page()+1), m.page())
+		}
+	}
+	return nil
+}
+
+func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd {
+	panel := poolPanel{pool: m.evidence.pool, flag: flag, ordinal: ordinal, refresh: !cache}
+	m.evidence = panel
+	m.detail = cursor{}
+	m.lines = nil
+	opts, c, build := m.metadata, m.collector, m.inv.Version
+	return m.background(func(ctx context.Context) result {
+		out := result{job: ctx, evidence: &panel}
+		p := panel.pool
+		request := zfs.EvidencePlan{Host: opts.Host, Build: build, Query: runner.Inspection{Pool: p.Name, GUID: p.GUID, Sudo: opts.Sudo, Flag: flag}}
+		plan, err := c.PlanEvidence(ctx, request, ordinal)
+		if err != nil {
+			out.err = err
+			return out
+		}
+		panel.plan = plan
+		if cache && flag != "-dddd" {
+			panel.data, out.err = plan.Cached()
+			panel.cached = panel.data != nil
+		}
+		return out
+	})
+}
+
+func (m *browser) runEvidence() tea.Cmd {
+	m.evidence.armed = false
+	m.evidence.running = true
+	panel, c := m.evidence, m.collector
+	return m.background(func(ctx context.Context) result {
+		panel.running = false
+		out := result{job: ctx, evidence: &panel}
+		data, objects, err := c.RunEvidence(ctx, panel.plan)
+		if err != nil {
+			panel.plan = zfs.EvidencePlan{}
+			out.err = err
+			return out
+		}
+		if len(objects.IDs()) > 0 {
+			// Directory lookup is not consent for the resolved objects. Never
+			// authorize an object read from cached IDs, even after a restart.
+			panel.plan.Query.Objects = objects
+			if panel.refresh {
+				return out
+			}
+			panel.data, out.err = panel.plan.Cached()
+			panel.cached = panel.data != nil
+			return out
+		}
+		panel.data = data
+		if ctx.Err() == nil {
+			if err := panel.plan.Save(data); err != nil {
+				out.err = fmt.Errorf("not cached: %w", err)
+			}
+		}
+		return out
+	})
+}
+
+func (m *browser) evidenceLines() []string {
+	p := m.evidence
+	if p.pool == nil {
+		return nil
+	}
+	if p.status != nil {
+		rows := []string{poolState(p.pool, m.size), "Kernel status · absent lines are not proof of completion"}
+		for _, line := range p.status {
+			rows = append(rows, strings.Split(ansi.Wrap(report.Text(line), max(1, m.width-2), ""), "\n")...)
+		}
+		return rows
+	}
+	if p.flag == "" {
+		rows := []string{"Kernel inventory · no device read", poolState(p.pool, m.size), ""}
+		if p.pool.Props["cachefile"].Value == "none" {
+			rows = append(rows, "cachefile=none: zdb unavailable; device discovery disabled.")
+		}
+		return append(rows, featureRows(p.pool, nil)...)
+	}
+	if p.data != nil {
+		return p.rows()
+	}
+	if p.plan.Query.Flag == "" {
+		return nil
+	}
+	q := p.plan.Query
+	a, err := q.Argv()
+	if err != nil {
+		return []string{"Cannot validate plan"}
+	}
+	host := p.plan.Host
+	if host == "" {
+		host = "local"
+	}
+	rows := []string{"Host: " + report.Text(host), "Pool GUID " + q.GUID + "  ·  ALLOC " + m.size(p.pool.Allocated)}
+	if len(p.plan.Leaves) > 0 {
+		rows = append(rows, fmt.Sprintf("Data leaf %d/%d · GUID %s · [ ] select", p.ordinal+1, len(p.plan.Leaves), q.Leaf.GUID))
+	}
+	rows = append(rows, "", "Exact command:")
+	rows = append(rows, strings.Split(ansi.Hardwrap(report.Command(a...), max(1, m.width-2), true), "\n")...)
+	rows = append(rows, "", "Read-only raw devices · active pool state can change.", "May cause I/O · 30 s, 4 MiB · sensitive fields discarded.")
+	if q.Flag == "-dddd" && len(q.Objects.IDs()) == 0 {
+		rows = append(rows, "Step 1: resolve MOS keys. Counts need separate consent.")
+	}
+	return rows
+}
+
+func poolState(p *model.Pool, size func(*int64) string) string {
+	checkpoint := size(p.Checkpoint)
+	if p.Props["checkpoint"].Value == "-" {
+		checkpoint = "none"
+	}
+	return "Checkpoint: " + checkpoint + "   device_removal feature: " + known(p.Props["feature@device_removal"].Value)
+}
+
+func featureRows(pool *model.Pool, data *zfs.Evidence) []string {
+	// Join ZAP GUID suffixes to kernel feature names; a missing key is
+	// different from a recorded refcount of zero.
+	type row struct{ state, group, refs, txg string }
+	entries := map[string]row{}
+	for k, v := range pool.Props {
+		if name, ok := strings.CutPrefix(k, "feature@"); ok {
+			entries[name] = row{state: v.Value}
+		}
+		if guid, ok := strings.CutPrefix(k, "unsupported@"); ok {
+			_, name, valid := strings.Cut(guid, ":")
+			if !valid {
+				name = guid
+			}
+			entries[name] = row{state: "unsupported"}
+		}
+	}
+	if data != nil {
+		for i, table := range data.Features {
+			for guid, n := range table {
+				_, name, ok := strings.Cut(guid, ":")
+				if !ok {
+					continue
+				}
+				r := entries[name]
+				if i == 2 {
+					r.txg = strconv.FormatUint(n, 10)
+				} else {
+					r.group = []string{"read", "write"}[i]
+					r.refs = strconv.FormatUint(n, 10)
+				}
+				entries[name] = r
+			}
+		}
+	}
+	rows := []string{bold.Render("FEATURE                     KERNEL      ZAP        REFS    ENABLE TXG")}
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		r := entries[name]
+		rows = append(rows, pad(known(name), 28)+pad(known(r.state), 12)+pad(known(r.group), 7)+cell(known(r.refs), 8)+cell(known(r.txg), 13))
+	}
+	if len(entries) == 0 {
+		rows = append(rows, "No kernel feature inventory")
+	}
+	return rows
+}
+
+func (p poolPanel) rows() []string {
+	e := p.data
+	switch p.flag {
+	case "-C":
+		return topologyEvidence(e)
+	case "-dddd":
+		return append([]string{"MOS objects (read, write, optional enable TXG): " + report.Text(strings.Join(e.Objects, ", "))}, featureRows(p.pool, e)...)
+	}
+	var lines []string
+	if len(e.Labels) > 0 {
+		lines = append(lines, "Data leaf GUID "+p.plan.Query.Leaf.GUID)
+		for _, l := range e.Labels {
+			status := "checksum not independently verified"
+			if l.Bad {
+				status = "BAD label checksum"
+			}
+			lines = append(lines, fmt.Sprintf("Labels %s · config TXG %d · %s", report.Text(l.Copies), l.TXG, status))
+		}
+	}
+	if p.flag == "-lu" {
+		lines = append(lines, "Ring entries (not the active uberblock)")
+	}
+	for _, ub := range e.Uber {
+		stamp := time.Unix(int64(ub.Timestamp), 0).UTC().Format(time.RFC3339)
+		if p.flag == "-lu" {
+			lines = append(lines, fmt.Sprintf("%3d  TXG %-12d  %s  copies %s", ub.Slot, ub.TXG, stamp, report.Text(ub.Copies)))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("Selected uberblock · TXG %d · %s", ub.TXG, stamp), fmt.Sprintf("Checkpoint TXG field: %d (not proof of active checkpoint)", ub.Checkpoint))
+		if ub.Delay != nil {
+			lines = append(lines, fmt.Sprintf("MMP delay %d ns", *ub.Delay))
+		}
+		if ub.Valid != nil {
+			lines = append(lines, fmt.Sprintf("MMP valid mask 0x%x", *ub.Valid))
+		}
+		if ub.Reflow != nil {
+			lines = append(lines, fmt.Sprintf("RAIDZ reflow state %d", *ub.Reflow))
+		}
+	}
+	return lines
+}
+
+func topologyEvidence(e *zfs.Evidence) []string {
+	rows := []string{fmt.Sprintf("MOS config · TXG %d · %s", e.ConfigTXG, e.At.UTC().Format(time.RFC3339)), "VDEV                 ASHIFT  CREATE TXG   GUID"}
+	for _, v := range e.Nodes {
+		label := fmt.Sprintf("%s%s-%d", strings.Repeat("  ", min(v.Depth, 8)), report.Text(v.Kind), v.ID)
+		shift := "—"
+		if v.Ashift != 0 {
+			shift = fmt.Sprint(v.Ashift)
+		}
+		born := "?"
+		if v.Created != 0 {
+			born = fmt.Sprint(v.Created)
+		}
+		rows = append(rows, pad(label, 22)+cell(shift, 5)+cell(born, 12)+"  "+report.Text(v.GUID))
+		if v.Parity > 0 {
+			rows = append(rows, fmt.Sprintf("    parity %d · ASIZE %d B", v.Parity, v.ASize))
+		}
+		if v.DTL != nil {
+			rows = append(rows, fmt.Sprintf("    DTL object %d", *v.DTL))
+		}
+		if v.Removing || v.Kind == "indirect" {
+			rows = append(rows, "  Removal / indirect mapping · current physical target unknown")
+		}
+	}
+	return rows
+}
+
+func (m *browser) evidenceView() string {
+	p := m.evidence
+	header := "Kernel features · f resolves MOS reference counts"
+	summary := "c config   u uber   l labels   b ring   f features   s status"
+	note := "No implicit zdb reads · choose a source to preview"
+	detail := "↑↓ scroll   Esc close"
+	if p.status != nil {
+		header = "Kernel status · checkpoint and removal"
+		note = "s refresh · ↑↓ scroll"
+	}
+	if p.flag != "" {
+		header = "Inspection " + p.flag
+		note = "r replan   Esc close"
+	}
+	if p.data != nil {
+		kind := "Observed"
+		if p.cached {
+			kind = "Cached"
+		}
+		header = kind + "  " + p.flag + "  " + p.data.At.UTC().Format(time.RFC3339)
+		note = "r refresh plan · ↑↓ scroll"
+	} else if p.plan.Query.Flag != "" {
+		header = "Read plan"
+		note = "Enter twice to run · Esc cancel"
+		if !m.planFits() {
+			note = "Enlarge terminal to see full plan before confirming"
+		} else if p.armed {
+			note = warning.Render("Confirm device I/O: press Enter again · Esc cancel")
+		}
+	}
+	if len(p.plan.Leaves) > 0 {
+		detail = "[ ] select data leaf · ↑↓ scroll · Esc close"
+	}
+	start := min(m.detail.at, len(m.lines))
+	end := min(start+m.page(), len(m.lines))
+	return m.screen("Evidence  /  "+known(p.pool.Name), summary, header, m.lines[start:end], note, detail, "Esc close")
+}

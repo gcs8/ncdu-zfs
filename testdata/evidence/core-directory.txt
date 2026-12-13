@@ -1,0 +1,11 @@
+Dataset mos [META], ID 0, cr_txg 4, 50774016, 422 objects,
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         1    1  32768  16384  24576     512  32768  100.00  object directory
+	dnode flags: USED_BYTES
+	dnode maxblkid: 1
+	Fat ZAP stats:
+
+		features_for_write = 52
+		features_for_read = 51
+		feature_enabled_txg = 65

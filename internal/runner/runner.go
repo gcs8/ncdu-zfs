@@ -95,6 +95,10 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 	if err := check(a, s.sudo); err != nil {
 		return Result{}, err
 	}
+	return s.run(ctx, a, nil)
+}
+
+func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error) {
 	if s.dir == "" {
 		return Result{}, fmt.Errorf("%w: closed session", ErrTransport)
 	}
@@ -115,7 +119,10 @@ func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
 		args = append(args, "-T", "-S", s.control(), "-o", "ControlMaster=auto", "-o", "ControlPersist=60s")
 	}
 	args = append(args, "--", s.host, command)
-	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch, nil)
+	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch, dst)
+	if sink, ok := dst.(*inspectionSink); ok && privileged && err == nil && sink.pty.refused(r.Exit) {
+		return r, fmt.Errorf("%w: %w", ErrTransport, ErrNoPTY)
+	}
 	var stdinHint error
 	if watch {
 		stdinHint = ErrZDBStdin
@@ -133,7 +140,7 @@ func sshResult(r Result, err error, stdinHint error, privileged bool) (Result, e
 		return r, fmt.Errorf("%w: %w (exit %d)", ErrTransport, stdinHint, r.Exit)
 	}
 	if privileged && (r.Exit == 97 && bytes.Contains(r.Stderr, []byte(ttyRefused)) ||
-		r.Exit == 255 && bytes.Contains(r.Stderr, []byte("PTY allocation request failed"))) {
+		r.Exit == 255 && bytes.Contains(r.Stderr, []byte(ptyAllocationFailed))) {
 		return r, fmt.Errorf("%w: %w", ErrTransport, ErrNoPTY)
 	}
 	if r.Exit == 255 {
@@ -181,6 +188,7 @@ const watchCommand = `exec 3<&0; "$@" </dev/null 3<&- & pid=$!; ` +
 	waitWatched
 const waitWatched = `wait "$pid" 2>/dev/null; rc=$?; kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null; exit "$rc"`
 
+const ptyAllocationFailed = "PTY allocation request failed"
 const ttyRefused = "PTY refused by remote sshd; refusing un-cancellable zdb"
 
 var ErrNoPTY = errors.New(ttyRefused)
@@ -250,7 +258,12 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 	if dst != nil {
 		cmd.Stdout = dst
 		cmd.Stderr = &diag
-		if !watch {
+		if sink, ok := dst.(*inspectionSink); ok {
+			// Classify only fixed SSH refusal signatures. Never retain stderr
+			// or copy a merged PTY tail into an error or recording.
+			cmd.Stderr = &sink.pty
+			sink.cancel = cancel
+		} else if !watch {
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		}

@@ -1,0 +1,43 @@
+
+MOS Configuration:
+        version: 5000
+        name: 'Dev-Pool'
+        state: 0
+        txg: 1499803
+        pool_guid: 1000
+        errata: 0
+        com.delphix:has_per_vdev_zaps
+        vdev_children: 1
+        vdev_tree:
+            type: 'root'
+            id: 0
+            guid: 1000
+            create_txg: 4
+            children[0]:
+                type: 'mirror'
+                id: 0
+                guid: 1001
+                metaslab_array: 128
+                metaslab_shift: 29
+                ashift: 12
+                asize: 52608368640
+                is_log: 0
+                create_txg: 4
+                com.delphix:vdev_zap_top: 67
+                children[0]:
+                    type: 'disk'
+                    id: 0
+                    guid: 1002
+                    DTL: 2743
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 68
+                children[1]:
+                    type: 'disk'
+                    id: 1
+                    guid: 1003
+                    DTL: 2742
+                    create_txg: 4
+                    com.delphix:vdev_zap_leaf: 69
+        features_for_read:
+            com.delphix:hole_birth
+            com.delphix:embedded_data

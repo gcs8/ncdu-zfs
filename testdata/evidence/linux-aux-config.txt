@@ -1,0 +1,21 @@
+MOS Configuration:
+        version: 5000
+        name: 'tank'
+        state: 0
+        txg: 10
+        pool_guid: 1000
+        vdev_children: 1
+        vdev_tree:
+            type: 'root'
+            id: 0
+            guid: 1000
+            create_txg: 4
+            children[0]:
+                type: 'file'
+                id: 0
+                guid: 1001
+                metaslab_shift: 24
+                ashift: 12
+                asize: 263716864
+                is_log: 0
+                create_txg: 4

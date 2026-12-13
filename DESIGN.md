@@ -54,8 +54,9 @@ Allowed:
   `-Hpvy`, `-Hpvly`, `-Hpvqy`, `-Hpvry` or `-Hpvwy`. These skip the first
   report and exit after one interval. Keep the original `iostat -v P`
   one-shot. No script flags, arbitrary counts or interval loops.
-- `zdb` with read-only inspection flags only (`-b` family, `-L`, `-s`, `-d`
-  family on a dataset, `-D` family, `-C`, `-P`). Require leading `-U` with a
+- `zdb` uses fixed templates: buffered `-P -Lbbbs POOL`, `-dd DATASET`
+  or `-D POOL`, plus [streaming evidence](#pool-evidence-boundary).
+  Require leading `-U` with a
   clean absolute cache file path other than `/` and outside `/dev` and `/proc`.
   Permit only `test -f PATH` and `test -s PATH` for cache preflight, without
   sudo. No `-e` discovery, `-F`/`-X` recovery or `-R` raw reads. zdb is **opt-in**: the
@@ -76,6 +77,87 @@ The allowlist has a permanent unit test (storage-safety boundary, keep bar
 met). The tool also prints, never executes, real destroy commands the user
 may choose to copy (clearly labelled).
 
+## Pool evidence boundary
+
+M6a-2 uses a streaming-only runner separate from ordinary buffered `Run`.
+Prefix every inspection with `zdb -U CACHE -P` (optional leading `sudo -n`
+only when explicitly enabled). Use the same cache resolver as M4. `CACHE`
+is a clean absolute path, with `-`/empty mapped to `/etc/zfs/zpool.cache`.
+Require `test -f` and `test -s` on the inspected host, never `-e` or `-p`.
+No device enumeration on a cold panel. Only these complete suffixes exist:
+
+- `-C P` (the printed **MOS Configuration**, not the host cache contents;
+  [the separate cached-config branch needs repeated C](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L8538-L8547)).
+- `-u P`, not `-ku`, rewind or checkpoint access.
+- `-l L` and `-lu L` on one data member only.
+- `-dddd P 1`, then `-dddd P READ WRITE [ENABLE_TXG]`. No arbitrary ID,
+  range or address. IDs are canonical, distinct decimals obtained from
+  `features_for_read`, `features_for_write`, and optional `feature_enabled_txg`
+  in that pool's live object directory. Reject an unexpected ID, type,
+  entry count, duplicate key, unknown feature GUID or unsupported ZAP layout.
+  The second plan needs another confirmation. Disk caches cannot mint IDs.
+
+Re-read the pool GUID and cache before and after each operation. For a
+label plan, read **that pool’s** `zpool status -P P`, `-g P` and `-LP P`.
+Pair the path with its GUID and resolved spelling in matching kernel trees.
+The status NAME column is padded. Cross-check both spellings, in order,
+against the untrimmed tab fields from `zpool list -vHP P` and `-vHLP P`.
+A trailing space, layout mismatch or unsupported row blocks the read.
+The only new status spelling is `-LP`. Only ordinary data leaves in
+reviewed `/dev` layouts are eligible. Never accept user-entered paths, file
+vdevs, globs, relative components, ambiguous rows, or auxiliary devices.
+Linux by-id or mapper names must resolve to an admitted disk/partition;
+FreeBSD GPT IDs and conventional disk partitions are supported. Use the
+original `-P` spelling only. Revalidate on confirmation, again in the runner
+before launch and after capture; reject drift rather than follow a replacement.
+This cannot lock the kernel or pin the fd a separate zdb process will open.
+
+`dump_label` uses `open64(path, O_RDONLY)` and `pread64` on each source line:
+[2.1.14: 4755–4797](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L4755-L4797),
+[2.2.2: 5197–5242](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L5197-L5242),
+[2.3.9: 5412–5457](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L5412-L5457).
+An open can still cause device I/O and Linux block-device cache invalidation
+(`zfs_dev_flush`); read-only means no intended pool mutation. The label
+printer groups identical copies. 2.1 does not emit the later checksum warning;
+2.2/2.3 can report `Bad label cksum` on a printed header. Display that warning,
+never infer that every suppressed copy passed verification. Require disjoint
+coverage of labels 0–3. Unknown or incomplete structural records are errors.
+
+### MOS versus live topology
+
+A single `-C` unpacks the MOS config object. The sync path writes spare
+and L2ARC lists to their own objects (`DMU_POOL_SPARES`, `DMU_POOL_L2CACHE`).
+`spa_get_stats` adds them to the live tree used by `zpool`; this is not the
+packed nvlist that `dump_config` prints. A data label contains its top-level
+subtree. If a producer includes `spares[i]` or `l2cache[i]` arrays beside
+`children[i]`, ignore only those auxiliary subtrees. Active `dspare` leaves
+remain part of the data tree. Explicit zero ashift is valid only for
+non-allocating top-level `hole` or `indirect` slots.
+
+|Upstream|MOS printer|Root write|Separate auxiliary writes / keys|Live stats|Data label and subtree|
+|---|---|---|---|---|---|
+|2.1.14|[zdb.c:3900–3919](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L3900-L3919)|[spa.c:8681–8697](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa.c#L8681-L8697)|[spa.c:9095–9099](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa.c#L9095-L9099) [dmu.h:370–374](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/include/sys/dmu.h#L370-L374)|[spa.c:5494–5534](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa.c#L5494-L5534)|[vdev_label.c:1791–1798](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/vdev_label.c#L1791-L1798) [spa_config.c:484–521](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/spa_config.c#L484-L521)|
+|2.2.2|[zdb.c:4224–4243](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L4224-L4243)|[spa.c:8839–8855](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa.c#L8839-L8855)|[spa.c:9259–9263](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa.c#L9259-L9263) [dmu.h:371–375](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/include/sys/dmu.h#L371-L375)|[spa.c:5626–5666](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa.c#L5626-L5666)|[vdev_label.c:1837–1844](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/vdev_label.c#L1837-L1844) [spa_config.c:487–524](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/spa_config.c#L487-L524)|
+|2.3.9|[zdb.c:4435–4454](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L4435-L4454)|[spa.c:10117–10133](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa.c#L10117-L10133)|[spa.c:10548–10552](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa.c#L10548-L10552) [dmu.h:393–397](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/include/sys/dmu.h#L393-L397)|[spa.c:6633–6673](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa.c#L6633-L6673)|[vdev_label.c:1939–1946](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/vdev_label.c#L1939-L1946) [spa_config.c:490–527](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/spa_config.c#L490-L527)|
+
+### Disclosure and storage
+
+| Source fields | Handling |
+| --- | --- |
+| Inspected host, pool name and GUID, device path, cache path, literal argv | Required for identity/confirmation. Display locally, including the exact path in the command. Cache key hashes host, source build, GUID, mode, arguments and selected member identity. No cached command or device path. |
+| Hostname/hostid in zdb, path, devid, serial, physical path, raw nvlist | Drop. The ordinary kernel inventory/status views still show their own device names. |
+| Config TXG, vdev kind/ID/GUID/depth, reported ashift, creation TXG, parity, ASIZE, DTL object and removing marker | Typed private snapshot. Show the tree separately from kernel data; never join by row position. Missing leaf ashift is not inherited from a pool default. An indirect vdev is not proof of current physical placement. |
+| Label copy group, config TXG and reported bad checksum; ring slot, copies, TXG, timestamp, MMP delay/mask, checkpoint TXG and optional RAIDZ reflow state | Typed snapshot. Show selected and ring observations separately. Validate but do not display `guid_sum` as a pool GUID. |
+| MOS feature IDs, reviewed GUIDs, read/write refcounts and enable TXGs | Only typed numbers and known feature identifiers. Retain the source object IDs as provenance, never as authority to execute. |
+| `org.illumos:checksum_salt`, ZAP salts, cryptographic material, BP/DVA text, unknown directory values and diagnostics | Discard at ingress. No raw stdout, stderr, merged PTY tail, record, log or cache entry. A bounded line scratch buffer is cleared after consumption. |
+
+Use a 30-second maximum inspection, 4 MiB stdout and 64 KiB line limit.
+Keep M4’s dedicated SSH watchdog or sudo PTY cancellation path. Each new
+inspection refuses recording and replay before launch. Typed snapshots use
+M4’s local owner-only directory, 0600 exclusive temporary file and atomic
+rename. Failed or incomplete reads never replace good evidence. The version
+comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
+
 ## Execution backends
 
 - **Local**: `os/exec` with context cancellation, `LC_ALL=C`, captured
@@ -84,7 +166,7 @@ may choose to copy (clearly labelled).
   through the system `ssh` binary (BatchMode, argv shell-quoted). This is the
   main way to inspect TrueNAS/QuantaStor without copying the binary there.
   File scans use a separate non-PTY session and the same EOF watchdog as zdb.
-- **Record**: `--record DIR` tees every command (argv, stdout, stderr, exit,
+- **Record**: `--record DIR` tees ordinary commands (argv, stdout, stderr, exit,
   duration, timestamp) into `DIR` with a `manifest.json`.
 - **Replay**: `--replay DIR` answers commands from a recording; unknown argv
   is an error. Tests and demos use replay fixtures.

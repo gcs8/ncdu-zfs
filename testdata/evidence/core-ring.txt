@@ -1,0 +1,60 @@
+------------------------------------
+LABEL 0
+------------------------------------
+    version: 5000
+    name: 'Dev-Pool'
+    state: 0
+    txg: 1499803
+    pool_guid: 1000
+    errata: 0
+    top_guid: 1001
+    guid: 1002
+    vdev_children: 1
+    vdev_tree:
+        type: 'mirror'
+        id: 0
+        guid: 1001
+        metaslab_array: 128
+        metaslab_shift: 29
+        ashift: 12
+        asize: 52608368640
+        is_log: 0
+        create_txg: 4
+        children[0]:
+            type: 'disk'
+            id: 0
+            guid: 1002
+            DTL: 2743
+            create_txg: 4
+        children[1]:
+            type: 'disk'
+            id: 1
+            guid: 1003
+            DTL: 2742
+            create_txg: 4
+    features_for_read:
+        com.delphix:hole_birth
+        com.delphix:embedded_data
+    labels = 0 1 2 3
+    Uberblock[0]
+	magic = 0000000000bab10c
+	version = 5000
+	txg = 1735488
+	guid_sum = 1999
+	timestamp = 1797114529 UTC = Sat Dec 12 17:28:49 2026
+	mmp_magic = 00000000a11cea11
+	mmp_delay = 0
+	mmp_valid = 0
+	checkpoint_txg = 0
+        labels = 0 1 2 3
+    Uberblock[1]
+	magic = 0000000000bab10c
+	version = 5000
+	txg = 1735073
+	guid_sum = 1999
+	timestamp = 1797112438 UTC = Sat Dec 12 16:53:58 2026
+	mmp_magic = 00000000a11cea11
+	mmp_delay = 0
+	mmp_valid = 0
+	checkpoint_txg = 0
+        labels = 0 1 2 3

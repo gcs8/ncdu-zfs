@@ -73,7 +73,7 @@ func check(a []string, sudo bool) error {
 		case "get":
 			return nil
 		case "status":
-			if len(a) == 4 && (a[2] == "-t" || a[2] == "-g" || a[2] == "-P") && validPool(a[3]) {
+			if len(a) == 4 && (a[2] == "-t" || a[2] == "-g" || a[2] == "-P" || a[2] == "-LP") && validPool(a[3]) {
 				return nil
 			}
 			if len(a) == 2 || len(a) == 3 && validPool(a[2]) {
@@ -112,12 +112,11 @@ func check(a []string, sudo bool) error {
 		if len(a) < 5 || a[1] != "-U" || !cachePath(a[2]) || !ValidDataset(a[len(a)-1]) {
 			return errDenied
 		}
-		for _, arg := range a[3 : len(a)-1] {
-			if !flags(arg, "bLsdDCP") {
-				return errDenied
-			}
+		// Sensitive inspection templates require the separate streaming gate.
+		if len(a) == 6 && a[3] == "-P" && a[4] == "-Lbbbs" && validPool(a[5]) ||
+			len(a) == 5 && (a[3] == "-D" || a[3] == "-dd") {
+			return nil
 		}
-		return nil
 	case "cat":
 		if len(a) == 2 {
 			rest, ok := strings.CutPrefix(a[1], "/proc/spl/kstat/zfs/")
