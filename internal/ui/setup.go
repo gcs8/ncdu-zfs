@@ -63,6 +63,7 @@ func (s *setup) rows() []string {
 		"Theme               " + s.Theme,
 		fmt.Sprintf("Refresh interval    %d s   (1–60 seconds)", s.Refresh),
 		"Live meters (L)     " + check(s.Live) + "   requires advanced views",
+		"Treemap             " + check(s.Treemap) + "   Tab switches to the dataset list",
 	}
 	for _, id := range panelIDs {
 		label := panelLabels[id]
@@ -85,7 +86,7 @@ func (s *setup) rows() []string {
 	return rows
 }
 
-const firstPanel = 6
+const firstPanel = 7
 
 func (s *setup) section() int {
 	if s.at < firstPanel {
@@ -110,6 +111,9 @@ func (m *browser) setupKey(k string) {
 				return
 			}
 			m.configError = ""
+		}
+		if m.prefs.Treemap != s.Treemap {
+			m.listOnly = false
 		}
 		m.prefs = s.preferences
 		m.setup = nil
@@ -161,6 +165,8 @@ func (m *browser) setupKey(k string) {
 		s.Refresh = min(60, max(1, s.Refresh+delta))
 	case 5:
 		s.Live = !s.Live
+	case 6:
+		s.Treemap = !s.Treemap
 	default:
 		i := s.at - firstPanel
 		if i < len(panelIDs) {

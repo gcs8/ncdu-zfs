@@ -39,6 +39,7 @@ type browser struct {
 	inv           *model.Inventory
 	dir           string // empty at the pool list
 	rows          []datasetRow
+	listOnly      bool // Tab temporarily restores the dataset list
 	largest       int64
 	order         string
 	ascending     bool
@@ -427,6 +428,9 @@ func (m *browser) key(k string) tea.Cmd {
 	if m.inspector != nil {
 		return m.inspectorKey(k)
 	}
+	if m.showMap() && !m.help && m.active == nil && m.mapKey(k) {
+		return nil
+	}
 	if k == "i" && m.prefs.Advanced && m.prefs.ShowZDB && !m.help && m.modal == "" && m.setup == nil && m.active == nil && m.inv != nil && (m.panel == "" || m.panel == "Files" || m.panel == "Snapshots") {
 		m.openInspector()
 		return nil
@@ -493,7 +497,7 @@ func (m *browser) key(k string) tea.Cmd {
 			m.help = false
 			return nil
 		}
-		if panels[k] == "" {
+		if panels[k] == "" || m.showMap() {
 			m.scrollHelp(k)
 			return nil
 		}
@@ -579,6 +583,10 @@ func (m *browser) key(k string) tea.Cmd {
 		return nil
 	}
 	switch k {
+	case "tab":
+		if m.dir != "" && m.prefs.Treemap {
+			m.listOnly = false
+		}
 	case "enter", "l", "right":
 		switch {
 		case m.dir != "" && m.list.at == 0:

@@ -127,6 +127,9 @@ func (m *browser) view() string {
 		if m.dir == "" {
 			return m.poolsView()
 		}
+		if m.showMap() {
+			return m.treemapView()
+		}
 		return m.datasetsView()
 	default:
 		return m.textView()
@@ -143,6 +146,12 @@ func (m *browser) keybar(hints ...string) string {
 	}
 	if m.setup != nil {
 		return "Enter apply    s save locally    Esc cancel"
+	}
+	if m.showMap() && m.active == nil {
+		return "↑↓ move  Enter open  ← up  Tab list  F2 setup  ? help  q quit"
+	}
+	if m.panel == "" && m.dir != "" && m.prefs.Treemap && m.listOnly {
+		hints = append([]string{"Tab map"}, hints...)
 	}
 	tail := "? help  q quit"
 	if m.panel == "" && m.prefs.Advanced {
@@ -306,6 +315,9 @@ func (m *browser) scrollHelp(k string) {
 }
 
 func (m *browser) helpText() []string {
+	if m.showMap() {
+		return mapHelp
+	}
 	if m.prefs.ShowZDB && !m.prefs.Advanced && m.prefs.enabled("arc") {
 		return helpLines
 	}
