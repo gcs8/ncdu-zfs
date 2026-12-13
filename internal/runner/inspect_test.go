@@ -272,6 +272,29 @@ func TestChangingLayout(t *testing.T) {
 	}
 }
 
+// Neon re-review of 1c823fe: an evacuating vdev and a suspended pool both
+// print ONLINE rows, so the header and annotations must block selection.
+func TestRemovalAndSuspended(t *testing.T) {
+	table := "config:\n\ttank ONLINE 0 0 0\n\t  mirror-0 ONLINE 0 0 0\n\t    /dev/sda ONLINE 0 0 0\n\t    /dev/sdb ONLINE 0 0 0\n"
+	for _, c := range []struct {
+		raw  string
+		want error
+	}{
+		{"  pool: tank\n state: ONLINE\nremove: Evacuation of mirror-1 in progress since Sun Dec 13 18:00:00 2026\n" + table, errRemoving},
+		{"  pool: tank\n state: ONLINE\n" + table + "\t  mirror-1 ONLINE 0 0 0  (removing)\n\t    /dev/sdc ONLINE 0 0 0\n", errRemoving},
+		{"  pool: tank\n state: ONLINE\n" + table + "\tspecial\n\t  /dev/sdd ONLINE 0 0 0  (removing)\n", errRemoving},
+		{"  pool: tank\n state: SUSPENDED\n" + table, errSuspended},
+		{"  pool: tank\n state: UNAVAIL\n" + table, errMembers},
+		{"  pool: tank\n state: ONLINE\n" + table + "\t  /dev/sde SPLIT 0 0 0  split into new pool\n", nil},
+		{"  pool: tank\n state: ONLINE\nremove: Removal of vdev 1 copied 1G in 0h1m, completed on Sun\n" + table, nil},
+		{"  pool: tank\n state: ONLINE\nremove: Removal of mirror-1 canceled on Sun\n" + table, nil},
+	} {
+		if _, err := statusTree("tank", []byte(c.raw)); !errors.Is(err, c.want) && (c.want != nil || err != nil) {
+			t.Errorf("%q: got %v, want %v", c.raw, err, c.want)
+		}
+	}
+}
+
 func TestExcludedLeafCollisions(t *testing.T) {
 	for _, field := range []string{"path", "guid", "resolved"} {
 		v := memberViews{}

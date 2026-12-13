@@ -26,7 +26,7 @@ var devicePath = regexp.MustCompile(`^/dev/(?:` +
 // Match the last state/counter tuple and verify both names against list.
 const counter = `[0-9]+(?:\.[0-9]+)?[KMGTPE]?`
 
-var statusRow = regexp.MustCompile(`^\t( *)(\S(?:.*\S)?) +(ONLINE|DEGRADED|FAULTED|OFFLINE|UNAVAIL|REMOVED) +(` + counter + ` +` + counter + ` +` + counter + `)(?: +.*)?$`)
+var statusRow = regexp.MustCompile(`^\t( *)(\S(?:.*\S)?) +(ONLINE|DEGRADED|FAULTED|OFFLINE|UNAVAIL|REMOVED|SPLIT) +(` + counter + ` +` + counter + ` +` + counter + `)(?: +.*)?$`)
 var spareRow = regexp.MustCompile(`^\t +(\S(?:.*\S)?) +(INUSE|AVAIL)(?: +.*)?$`)
 var activeScan = regexp.MustCompile(`^scan: (resilver|rebuild)(?: \(.+\))? in progress\b`)
 var spareName = regexp.MustCompile(`^(?:spare-[0-9]+|draid[123]-[0-9]+-[0-9]+|dspare-[0-9]+)$`)
@@ -37,6 +37,11 @@ var errMembers = errors.New("cannot verify pool membership")
 var errResilver = errors.New("pool layout changing: resilver in progress")
 var errRebuild = errors.New("pool layout changing: rebuild in progress")
 var errReplace = errors.New("pool layout changing: replacement or resilver pending")
+var errRemoving = errors.New("pool layout changing: device removal in progress")
+var errSuspended = errors.New("pool is suspended; leaf devices are not offered")
+
+// Only a completed or canceled removal leaves a stable layout.
+var activeRemoval = regexp.MustCompile(`^remove: Evacuation of .+ in progress\b`)
 
 type memberRow struct {
 	name, state, counters string
@@ -59,6 +64,20 @@ func statusTree(pool string, raw []byte) ([]memberRow, error) {
 					return nil, errMembers
 				}
 				matched = true
+			}
+			// The pool header can be SUSPENDED (e.g. multihost) while every
+			// vdev row still reads ONLINE. Never echo the header value.
+			if st, ok := strings.CutPrefix(strings.TrimSpace(line), "state: "); ok {
+				switch st {
+				case "ONLINE", "DEGRADED":
+				case "SUSPENDED":
+					return nil, errSuspended
+				default:
+					return nil, errMembers
+				}
+			}
+			if activeRemoval.MatchString(strings.TrimSpace(line)) {
+				return nil, errRemoving
 			}
 			if scan := activeScan.FindStringSubmatch(strings.TrimSpace(line)); scan != nil {
 				if scan[1] == "rebuild" {
@@ -95,6 +114,8 @@ func statusTree(pool string, raw []byte) ([]memberRow, error) {
 			return nil, errors.New("pool layout changing: awaiting resilver")
 		case strings.Contains(text, "(rebuilding)"):
 			return nil, errRebuild
+		case strings.Contains(text, "(removing)"):
+			return nil, errRemoving
 		}
 		if aux != "" {
 			name, _, _ := strings.Cut(text, " ")
