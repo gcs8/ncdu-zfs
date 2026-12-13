@@ -2,6 +2,7 @@ package block
 
 import (
 	"bytes"
+	"errors"
 	"math"
 	"regexp"
 	"slices"
@@ -10,6 +11,7 @@ import (
 )
 
 const MaxCensus = 65536
+const MaxCensusLine = 4096
 
 // Dsize is the dnode's block charge, not exclusive ownership. Identity
 // comes from the planned target, not a string extracted from the stream.
@@ -67,7 +69,8 @@ type CensusDecoder struct {
 	Lists                bool
 	result               Census
 	stage                string
-	zil, remapMarker     bool
+	zil                  *censusZIL
+	remapMarker          bool
 	accounts             int
 	seen, slots, maxSlot uint64
 }
@@ -76,7 +79,7 @@ func (d *CensusDecoder) Line(row []byte) error {
 	if len(row) == 0 {
 		return nil
 	}
-	if len(row) > 4096 {
+	if len(row) > MaxCensusLine {
 		return ErrLimit
 	}
 	switch d.stage {
@@ -88,6 +91,8 @@ func (d *CensusDecoder) Line(row []byte) error {
 		d.result.Header = h
 		d.result.Types = make(map[string]TypeUsage)
 		d.stage = "lists"
+	case "zil":
+		return d.logRow(row)
 	case "lists", "remap":
 		if columns.Match(row) {
 			if d.stage == "remap" || d.Lists && d.result.Dead == nil {
@@ -141,8 +146,8 @@ func (d *CensusDecoder) Line(row []byte) error {
 
 func (d *CensusDecoder) list(row []byte) error {
 	c := &d.result
-	if !d.zil && !d.remapMarker && c.Dead == nil && zilHeader.Match(row) {
-		d.zil = true
+	if d.zil == nil && !d.remapMarker && c.Dead == nil && zilHeader.Match(row) {
+		d.zil, d.stage = new(censusZIL), "zil"
 		return nil
 	}
 	// The remap marker is unconditional even when -dd suppresses
@@ -293,4 +298,157 @@ func (c *Census) Valid(t Target, lists bool) bool {
 		n += v.Count
 	}
 	return n == c.Objects
+}
+
+var ErrActiveZIL = errors.New("active ZIL can expose names or xattrs at -ddd; use o (-dd) for object counts, retry after a TXG sync, or inspect a snapshot")
+
+// zdb_il.c: zil_rec_info in print_log_stats order. 2.1 ends at WRITE2.
+var zilOps = [...]string{
+	"Total", "TX_CREATE", "TX_MKDIR", "TX_MKXATTR", "TX_SYMLINK", "TX_REMOVE", "TX_RMDIR", "TX_LINK", "TX_RENAME",
+	"TX_WRITE", "TX_TRUNCATE", "TX_SETATTR", "TX_ACL_V0", "TX_ACL_ACL", "TX_CREATE_ACL", "TX_CREATE_ATTR",
+	"TX_CREATE_ACL_ATTR", "TX_MKDIR_ACL", "TX_MKDIR_ATTR", "TX_MKDIR_ACL_ATTR", "TX_WRITE2",
+	"TX_SETSAXATTR", "TX_RENAME_EXCHANGE", "TX_RENAME_WHITEOUT", "TX_CLONE_RANGE",
+}
+
+const zilTime = `(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: [1-9]|[12]\d|3[01]) (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d \d{4}`
+
+func zilLine(s string) *regexp.Regexp { return regexp.MustCompile(`^\t\t\t` + s + `$`) }
+
+var (
+	zilRecord  = regexp.MustCompile(`^\t\t(?:CI-)?(TX_[A-Z0-9_]+) +len +\d{1,20}, txg \d{1,20}, seq \d{1,20}$`)
+	zilStat    = regexp.MustCompile(`^\t\t(\w+) +(\d{1,20})$`)
+	zilWrite   = `foid \d{1,20}, offset [\da-f]{1,16}, length [\da-f]{1,16}`
+	zilACL     = zilLine(`foid \d{1,20}, aclcnt \d{1,20}`)
+	zilMask    = zilLine(`foid \d{1,20}, mask 0x([\da-f]{1,16})`)
+	zilClone   = zilLine(zilWrite + `, blksize [\da-f]{1,16}`)
+	zilBP      = zilLine(`\[(\d{1,20})/(\d{1,20})\] (.+)`)
+	zilBPs     = []*regexp.Regexp{zilBP}
+	zilHole    = zilLine(`\[\d{1,20}/\d{1,20}\] HOLE \[L0 (?:unallocated|ZFS plain file)\] size=[\da-f]{1,16}L birth=\d{1,20}L`)
+	zilData    = regexp.MustCompile(`\[L0 ZFS plain file\] (?:off|noparity|fletcher[24]|sha256|sha512|skein|edonr|blake3) [\w-]+ unencrypted `)
+	zilSum     = regexp.MustCompile(`^[\da-f]{16}(:[\da-f]{16}){3}$`)
+	zilDetails = map[string][]*regexp.Regexp{
+		"TX_WRITE": {zilLine(zilWrite)}, "TX_WRITE2": {zilLine(zilWrite)},
+		"TX_TRUNCATE": {zilLine(`foid \d{1,20}, offset 0x[\da-f]{1,16}, length 0x[\da-f]{1,16}`)},
+		"TX_ACL_V0":   {zilACL}, "TX_ACL_ACL": {zilACL}, "TX_SETATTR": {zilMask}, "TX_CLONE_RANGE": {zilClone},
+		// zil_prt_rec_create explicitly omits the name only for MKXATTR.
+		"TX_MKXATTR": {zilLine(zilTime),
+			zilLine(`doid \d{1,20}, foid \d{1,20}, slots \d{1,20}, mode [0-7]{1,22}`),
+			zilLine(`uid \d{1,20}, gid \d{1,20}, gen \d{1,20}, rdev 0x[\da-f]{1,16}`)},
+	}
+	// Userland AT_* bits from include/sys/zfs_context.h, in printer order.
+	zilAttrs = []struct {
+		bit  uint64
+		line *regexp.Regexp
+	}{
+		{2, zilLine(`AT_MODE  [0-7]{1,22}`)}, {4, zilLine(`AT_UID   \d{1,20}`)}, {8, zilLine(`AT_GID   \d{1,20}`)}, {128, zilLine(`AT_SIZE  \d{1,20}`)},
+		{256, zilLine(`AT_ATIME \d{1,20}\.\d{9} ` + zilTime)}, {512, zilLine(`AT_MTIME \d{1,20}\.\d{9} ` + zilTime)},
+	}
+)
+
+type censusZIL struct {
+	counts    [len(zilOps)]uint64
+	stat      int
+	pending   []*regexp.Regexp
+	first     bool
+	bp, total uint64
+}
+
+// A header alone is normal. Otherwise require every count, including
+// zeroes at -ddd, before allowing the first non-ZIL row through.
+func (d *CensusDecoder) logRow(row []byte) error {
+	z := d.zil
+	if len(z.pending) > 0 {
+		return z.detail(row, d.Target)
+	}
+	ops := zilOps[:]
+	if strings.HasPrefix(d.Target.Build, "zfs-2.1.") {
+		ops = ops[:21] // through TX_WRITE2
+	}
+	if m := zilRecord.FindSubmatch(row); m != nil && z.stat == 0 {
+		op := string(m[1])
+		// Even an apparent encrypted marker could be a filename.
+		if d.Lists {
+			z.pending, z.first = zilDetails[op], true
+			if z.pending == nil {
+				return ErrActiveZIL
+			}
+		}
+		i := slices.Index(ops, op)
+		if i < 1 {
+			return ErrFrame
+		}
+		z.counts[0]++
+		z.counts[i]++
+		return nil
+	}
+
+	for !d.Lists && z.stat < len(ops) && z.counts[z.stat] == 0 {
+		z.stat++
+	}
+	if m := zilStat.FindSubmatch(row); m != nil {
+		if z.counts[0] == 0 || z.stat >= len(ops) || string(m[1]) != ops[z.stat] || num(m[2], 10) != z.counts[z.stat] {
+			return ErrFrame
+		}
+		z.stat++
+		return nil
+	}
+	if z.counts[0] != 0 && z.stat != len(ops) {
+		return ErrFrame
+	}
+	d.stage = "lists"
+	return d.Line(row)
+}
+
+func (z *censusZIL) detail(row []byte, t Target) error {
+	if z.first && string(row) == "\t\t\t(encrypted)" {
+		z.pending = nil
+		return nil
+	}
+	pattern := z.pending[0]
+	m := pattern.FindSubmatch(row)
+	if m == nil {
+		return ErrFrame
+	}
+	z.first = false
+	z.pending = slices.Clip(z.pending[1:])
+	switch pattern {
+	case zilMask:
+		mask := num(m[1], 16)
+		for _, a := range zilAttrs {
+			if mask&a.bit != 0 {
+				z.pending = append(z.pending, a.line)
+			}
+		}
+	case zilClone:
+		if strings.HasPrefix(t.Build, "zfs-2.2.") {
+			z.pending = zilBPs
+			z.bp = 0
+		}
+	case zilBP:
+		return z.pointer(m, t)
+	}
+	return nil
+}
+
+// Only 2.2 prints clone BPs at -ddd. Validate the checksum suffix too:
+// the block inspector normally discards it. No BP enters census data.
+func (z *censusZIL) pointer(m [][]byte, t Target) error {
+	n := num(m[2], 10)
+	z.bp++
+	if num(m[1], 10) != z.bp || n < z.bp || z.bp > 1 && n != z.total {
+		return ErrFrame
+	}
+	z.total = n
+	if z.bp < n {
+		z.pending = zilBPs
+	}
+	if zilHole.Match(m[0]) {
+		return nil
+	}
+	raw, sum, has := bytes.Cut(m[3], []byte(" cksum="))
+	if bytes.Contains(raw, []byte("salt=")) || has != bytes.HasPrefix(raw, []byte("DVA[")) || has && (!zilData.Match(raw) || !zilSum.Match(sum)) {
+		return ErrFrame
+	}
+	_, err := t.parseBP(raw, 0, File)
+	return err
 }

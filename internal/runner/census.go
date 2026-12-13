@@ -68,8 +68,8 @@ func (p CensusRead) Count(ctx context.Context) (CensusRead, block.Header, error)
 		p.header, err = p.source.target.Count(line)
 		return err
 	}
-	budget := 4096
-	if _, err := p.source.q.inspect(ctx, p.source.backend, p.Command(), visit, &budget); err != nil {
+	budget := block.MaxCensusLine
+	if _, err := p.source.q.inspect(ctx, p.source.backend, p.Command(), visit, &budget, block.MaxCensusLine); err != nil {
 		return empty, block.Header{}, err
 	}
 	if p.header.Creation == 0 {
@@ -100,7 +100,7 @@ func (p CensusRead) Read(ctx context.Context) (*block.Census, error) {
 	}
 	d := block.CensusDecoder{Target: p.source.target, Expected: p.header, Lists: p.lists}
 	budget := 12 << 20
-	_, err := p.source.q.inspect(ctx, p.source.backend, p.Command(), d.Line, &budget)
+	_, err := p.source.q.inspect(ctx, p.source.backend, p.Command(), d.Line, &budget, block.MaxCensusLine)
 	if err != nil {
 		return nil, err
 	}

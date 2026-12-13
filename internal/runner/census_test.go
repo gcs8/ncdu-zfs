@@ -120,3 +120,60 @@ func TestCensusLimits(t *testing.T) {
 		t.Fatal("stale sizing")
 	}
 }
+
+func TestCensusStreamLimits(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	t.Setenv("DATA", filepath.Join(dir, "out"))
+	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\nexec cat \"$DATA\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	emit := func(raw string) {
+		t.Helper()
+		if err := os.WriteFile(os.Getenv("DATA"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile("../../testdata/census/linux-volume-ddd.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Flag: "-C"}
+	p, err := q.CensusRead(ctx, Local{}, block.Target{Name: "tank/vol-thin", Objset: 729, Zvol: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, _, _ := strings.Cut(string(raw), "\n")
+	emit(header + "\n")
+	p, _, err = p.Count(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err = p.Detail(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const dead = "    Deadlist: 0 (0/0 comp), 3 entries"
+	padded := func(n int) string {
+		return strings.Replace(string(raw), dead, dead+strings.Repeat(" ", n-len(dead)), 1)
+	}
+	emit(padded(4096))
+	if _, err := p.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, input := range []string{padded(4097), strings.Repeat("x", 4097), strings.Repeat("x", 4097) + "\n"} {
+		emit(input)
+		if v, err := p.Read(ctx); v != nil || err == nil || !strings.Contains(err.Error(), "inspection output limit") {
+			t.Errorf("raw line: %v", err)
+		}
+	}
+	emit("row\n")
+	if _, err := q.Inspect(ctx, Local{}, func([]byte) error { return block.ErrLimit }); err == nil || strings.Contains(err.Error(), "block") || !strings.Contains(err.Error(), "inspection limit") {
+		t.Errorf("decoder limit: %v", err)
+	}
+	emit(strings.Replace(string(raw), dead, "\t\tTX_CREATE len 88, txg 1, seq 1\n\t\t\t(encrypted)\n"+dead, 1))
+	if v, err := p.Read(ctx); v != nil || err == nil || !strings.Contains(err.Error(), "o (-dd)") || !strings.Contains(err.Error(), "TXG sync") || !strings.Contains(err.Error(), "snapshot") {
+		t.Errorf("unsafe header: %v", err)
+	}
+}

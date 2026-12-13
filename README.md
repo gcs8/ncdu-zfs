@@ -172,9 +172,9 @@ are not zeros. A clone livelist is head-wide, not a snapshot delta.
 prefix is shown separately when available.
 
 Reads are bounded to 65,536 ordinary objects, 12 MiB of table output and
-30 seconds. A count expires after five minutes. A ZIL record can introduce
-unescaped names, so the reader rejects populated ZIL sections rather than
-searching past them for a plausible table. See the [reader contract](DESIGN.md#dataset-census-boundary).
+30 seconds. Counts expire after five minutes. `o` (`-dd`) can read through
+an active ZIL. If `l` (`-ddd`) encounters a record that can print names or
+xattrs, retry after a TXG sync or inspect a snapshot. See the [reader contract](DESIGN.md#dataset-census-boundary).
 
 ### Pool evidence (E)
 

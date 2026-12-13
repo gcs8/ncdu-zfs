@@ -112,7 +112,7 @@ func TestInspectionIngress(t *testing.T) {
 	data := "         1    1  131072  16384  24576     512  32768  100.00  object directory\n\t\torg.illumos:checksum_salt = " + marker + "\r\n\t\tunrecognized_payload = " + marker + "\n\t\tfeatures_for_read = 51 \n"
 	for i := range len(data) {
 		var o Objects
-		sink := inspectionSink{directory: &o, visit: func(row []byte) error {
+		sink := inspectionSink{remaining: new(4 << 20), lineLimit: inspectionLine, directory: &o, visit: func(row []byte) error {
 			if strings.Contains(string(row), marker) {
 				t.Fatal("secret reached consumer")
 			}
@@ -129,7 +129,7 @@ func TestInspectionIngress(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	sink := inspectionSink{cancel: cancel}
+	sink := inspectionSink{remaining: new(4 << 20), lineLimit: inspectionLine, cancel: cancel}
 	if _, err := sink.Write(make([]byte, 65537)); err == nil || ctx.Err() == nil {
 		t.Fatal("accepted oversized row")
 	}
@@ -236,7 +236,7 @@ func TestAllocatorTemplates(t *testing.T) {
 func TestAllocatorBudgetsAndCancellation(t *testing.T) {
 	for _, tc := range []struct{ used, total int }{{4096, 0}, {0, 64 << 20}} {
 		ctx, cancel := context.WithCancel(t.Context())
-		sink := inspectionSink{allocator: true, used: tc.used, total: tc.total, cancel: cancel}
+		sink := inspectionSink{lineLimit: 4096, used: tc.used, remaining: new((64 << 20) - tc.total), cancel: cancel}
 		if _, err := sink.Write([]byte("x")); !errors.Is(err, errShape) || ctx.Err() == nil {
 			t.Fatal("accepted overrun")
 		}

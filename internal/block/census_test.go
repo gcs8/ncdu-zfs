@@ -120,3 +120,78 @@ func TestCensusStructuralGuard(t *testing.T) {
 		}
 	}
 }
+
+func TestCensusZIL(t *testing.T) {
+	const header = "    ZIL header: claim_txg 0, claim_blk_seq 0, claim_lr_seq 0 replay_seq 0, flags 0x0\n"
+	const write = "\t\tTX_WRITE            len    128, txg 591, seq 1\n"
+	const create = "\t\tCI-TX_CREATE len 88, txg 591, seq 2\n"
+	const stats = "\t\tTotal 2\n\t\tTX_CREATE 1\n\t\tTX_WRITE 1\n"
+	first, body, _ := strings.Cut(typed239, "\n")
+	_, table, _ := strings.Cut(body, "    Object")
+	check := func(build, log string, valid bool) {
+		t.Helper()
+		tail := body
+		if build == "" {
+			tail = "    Object" + table
+		}
+		v, err := decodeCensus(Target{Name: "lab pool/my fs", Objset: 123, Build: build}, first+"\n"+header+log+tail, build != "")
+		if (err == nil) != valid || (v != nil) != valid {
+			t.Errorf("%s want valid=%t: %v", build, valid, err)
+		}
+	}
+	check("", write+create+stats, true)
+	for _, bad := range []string{write, create + create + stats, write + create + strings.Replace(stats, "TX_WRITE 1", "TX_WRITE 0", 1),
+		write + create + strings.Replace(stats, "Total 2", "Total 3", 1), "\t\tTX_OTHER len 88, txg 1, seq 1\n\t\tTotal 1\n\t\tTX_OTHER 1\n"} {
+		check("", bad, false)
+	}
+	// print_log_stats(3) includes zero counts in enum order, ending at
+	// WRITE2 in 2.1.14 or CLONE_RANGE in 2.2.2 and 2.3.9.
+	const zero = "\t\tTX_CREATE 0\n\t\tTX_MKDIR 0\n\t\tTX_MKXATTR 0\n" +
+		"\t\tTX_SYMLINK 0\n\t\tTX_REMOVE 0\n\t\tTX_RMDIR 0\n\t\tTX_LINK 0\n\t\tTX_RENAME 0\n"
+	const old = "\t\tTotal 1\n" + zero + "\t\tTX_WRITE 1\n" +
+		"\t\tTX_TRUNCATE 0\n\t\tTX_SETATTR 0\n\t\tTX_ACL_V0 0\n\t\tTX_ACL_ACL 0\n" +
+		"\t\tTX_CREATE_ACL 0\n\t\tTX_CREATE_ATTR 0\n\t\tTX_CREATE_ACL_ATTR 0\n" +
+		"\t\tTX_MKDIR_ACL 0\n\t\tTX_MKDIR_ATTR 0\n\t\tTX_MKDIR_ACL_ATTR 0\n\t\tTX_WRITE2 0\n"
+	const modern = old + "\t\tTX_SETSAXATTR 0\n\t\tTX_RENAME_EXCHANGE 0\n" +
+		"\t\tTX_RENAME_WHITEOUT 0\n\t\tTX_CLONE_RANGE 0\n"
+	const detail = "\t\t\tfoid 1, offset a, length 1000\n"
+	check("zfs-2.1.14", write+detail+old, true)
+	check("zfs-2.2.2", write+detail+modern, true)
+	check("zfs-2.3.9", write+"\t\t\t(encrypted)\n"+modern, true)
+	for _, bad := range []string{write + modern, write + detail + old, write + detail + detail + modern,
+		write + detail + strings.Replace(modern, "TX_WRITE 1", "TX_WRITE 0", 1),
+		write + detail + strings.Replace(modern, "TX_ACL_V0 0", "TX_ACL_V0 1", 1)} {
+		check("zfs-2.2.2", bad, false)
+	}
+	const bp = "\t\t\t[1/1] DVA[0]=<0:1000:2000> [L0 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique single size=10000L/2000P birth=65L/65P fill=1 cksum=0000000000000001:0000000000000002:0000000000000003:0000000000000004\n"
+	for op, details := range map[string]string{
+		"TX_WRITE2": detail, "TX_TRUNCATE": "\t\t\tfoid 2, offset 0xa, length 0x1\n",
+		"TX_ACL_V0": "\t\t\tfoid 1, aclcnt 2\n", "TX_ACL_ACL": "\t\t\tfoid 1, aclcnt 2\n",
+		"TX_SETATTR":     "\t\t\tfoid 1, mask 0x202\n\t\t\tAT_MODE  644\n\t\t\tAT_MTIME 1.000000000 Thu Jan  1 00:00:01 1970\n",
+		"TX_MKXATTR":     "\t\t\tThu Jan  1 00:00:01 1970\n\t\t\tdoid 1, foid 2, slots 1, mode 755\n\t\t\tuid 0, gid 0, gen 1, rdev 0x0\n",
+		"TX_CLONE_RANGE": "\t\t\tfoid 1, offset 0, length 10000, blksize 10000\n" + bp,
+	} {
+		log := strings.Replace(write, "TX_WRITE", op, 1) + details + strings.NewReplacer("TX_WRITE 1", "TX_WRITE 0", op+" 0", op+" 1").Replace(modern)
+		check("zfs-2.2.2", log, true)
+		check("zfs-2.2.2", strings.Replace(log, strings.TrimSuffix(details, "\n"), strings.TrimSuffix(details, "\n")+" bogus", 1), false)
+		if op == "TX_CLONE_RANGE" {
+			check("zfs-2.3.9", strings.Replace(log, bp, "", 1), true)
+			check("zfs-2.2.2", strings.Replace(log, "1/1", "1/2", 1), false)
+			check("zfs-2.2.2", strings.Replace(log, "fletcher4", "unknown", 1), false)
+			check("zfs-2.2.2", strings.Replace(log, bp, strings.Replace(bp, "1/1", "1/2", 1)+"\t\t\t[2/2] HOLE [L0 unallocated] size=200L birth=0L\n", 1), true)
+		}
+	}
+	for _, op := range strings.Fields("CREATE CREATE_ACL CREATE_ATTR CREATE_ACL_ATTR MKDIR MKDIR_ACL MKDIR_ATTR MKDIR_ACL_ATTR SYMLINK REMOVE RMDIR LINK RENAME RENAME_EXCHANGE RENAME_WHITEOUT SETSAXATTR") {
+		d := CensusDecoder{Target: Target{Name: "lab pool/my fs", Objset: 123}, Expected: Header{Creation: 7, Objects: 1}, Lists: true}
+		for _, line := range []string{first, strings.TrimSuffix(header, "\n")} {
+			if err := d.Line([]byte(line)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// No detail (even an apparent encrypted marker) has arrived yet.
+		err := d.Line([]byte(strings.TrimSuffix(strings.Replace(create, "CREATE", op, 1), "\n")))
+		if err == nil || !strings.Contains(err.Error(), "active ZIL") {
+			t.Fatalf("%s header: %v", op, err)
+		}
+	}
+}

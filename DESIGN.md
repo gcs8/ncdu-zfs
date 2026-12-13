@@ -245,9 +245,9 @@ Linux 2.2.2 lab scale: 50,056 objects, 3,854,983 bytes at `-ddd` (77 bytes
 per object); 12 MiB leaves 192 bytes per object at the ceiling including
 overhead. The cap bounds input, not source I/O or RAM. Clone verification
 can run even at `-d`. Stream each row into known type buckets and discard
-it. Reject any nonempty ZIL record section before unescaped transaction
-names appear. Never recover by finding a later heading. At these verbosity
-levels ordinary object bonus names and symlink targets are not requested.
+it. At `-dd` validate ZIL headers and counts. At `-ddd` also require the full
+statistics table and fixed numeric, timestamp or clone BP details. Stop at
+the opcode header before any unescaped name or xattr. Never seek a later heading.
 
 Reconcile the positive row count, `dnsize / 512` slots, highest occupied
 slot and empty percentage. Treat metadata dnode 0 and negative bookkeeping
