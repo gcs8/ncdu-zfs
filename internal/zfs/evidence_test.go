@@ -304,6 +304,52 @@ func TestEvidenceRecacheAfterCrash(t *testing.T) {
 	}
 }
 
+func TestSudoCachePreflight(t *testing.T) {
+	dir := ddtLab(t)
+	t.Setenv("DENY", "")
+	// The login user cannot stat the cache. Only the fake sudo can see it.
+	for name, body := range map[string]string{
+		"test": `exit 1`,
+		"sudo": `if [ "$DENY" = "$3" ]; then echo 'sudo: private diagnostic' >&2; exit 1; fi
+[ "$1" = -n ] && [ "$2" = test ] && [ "$4" = "$LAB/cache" ] && test "$3" "$4"`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := t.Context()
+	c := Collector{Runner: runner.Local{Sudo: true}}
+	if p, err := c.PlanMetadata(ctx, "tank", false); err != nil || !strings.Contains(p.Unavailable, "missing, empty") || len(p.Argv) != 0 {
+		t.Fatalf("plain test: %+v, %v", p, err)
+	}
+	if p, err := c.PlanMetadata(ctx, "tank", true); err != nil || len(p.Argv) == 0 {
+		t.Errorf("sudo metadata: %+v, %v", p, err)
+	}
+	plan := EvidencePlan{Query: runner.Inspection{Pool: "tank", GUID: "1000", Flag: "-C", Sudo: true}}
+	if _, err := c.PlanEvidence(ctx, plan, 0); err != nil {
+		t.Errorf("sudo evidence: %v", err)
+	}
+	for _, flag := range []string{"-f", "-s"} {
+		t.Setenv("DENY", flag)
+		p, err := c.PlanMetadata(ctx, "tank", true)
+		if err != nil || len(p.Argv) != 0 || !strings.Contains(p.Unavailable, "sudo -n") ||
+			!strings.Contains(p.Unavailable, "/usr/bin/test") || strings.Contains(p.Unavailable, "private") {
+			t.Errorf("denied %s: %+v, %v", flag, p, err)
+		}
+		plan.Query.Flag = "-h"
+		if _, err := c.PlanEvidence(ctx, plan, 0); err == nil || err.Error() != p.Unavailable {
+			t.Errorf("history refusal: %v", err)
+		}
+	}
+	t.Setenv("DENY", "")
+	if err := os.Truncate(filepath.Join(dir, "cache"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := c.PlanMetadata(ctx, "tank", true); err != nil || !strings.Contains(p.Unavailable, "missing, empty") || len(p.Argv) != 0 {
+		t.Fatalf("empty cache: %+v, %v", p, err)
+	}
+}
+
 func ddtLab(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()

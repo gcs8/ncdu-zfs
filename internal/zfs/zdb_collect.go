@@ -32,7 +32,9 @@ func (c Collector) poolValue(ctx context.Context, pool, property string) (string
 // Resolve cache and pool identity without invoking zdb or trying discovery.
 type poolCache struct{ GUID, Path, Unavailable string }
 
-func (c Collector) poolCache(ctx context.Context, pool string) (poolCache, error) {
+const sudoCacheHint = "sudo -n could not run test for the cache check; allow test (/usr/bin/test on Linux, /bin/test on FreeBSD) and zdb with NOPASSWD in sudoers, or use a readable cache without --sudo"
+
+func (c Collector) poolCache(ctx context.Context, pool string, sudo bool) (poolCache, error) {
 	var p poolCache
 	if !runner.ValidDataset(pool) || strings.Contains(pool, "/") {
 		return p, fmt.Errorf("invalid pool %q", pool)
@@ -62,11 +64,21 @@ func (c Collector) poolCache(ctx context.Context, pool string) (poolCache, error
 		return p, fmt.Errorf("invalid zdb cachefile %q: %w", cache, err)
 	}
 	for _, flag := range []string{"-f", "-s"} {
-		res, err := c.Runner.Run(ctx, []string{"test", flag, cache})
+		argv := []string{"test", flag, cache}
+		if sudo {
+			argv = append([]string{"sudo", "-n"}, argv...)
+		}
+		res, err := c.Runner.Run(ctx, argv)
 		if err != nil {
 			return p, fmt.Errorf("check zdb cachefile %q: %w", cache, err)
 		}
 		if res.Exit != 0 {
+			// A false test exits 1 silently. sudo -n can also exit 1, but
+			// writes a diagnostic. Never include that text in the plan.
+			if sudo && len(res.Stderr) != 0 {
+				p.Unavailable = sudoCacheHint
+				return p, nil
+			}
 			p.Unavailable = fmt.Sprintf("cachefile %q missing, empty, inaccessible or not regular; zdb device discovery is disabled", cache)
 			return p, nil
 		}
@@ -76,7 +88,7 @@ func (c Collector) poolCache(ctx context.Context, pool string) (poolCache, error
 }
 
 func (c Collector) PlanMetadata(ctx context.Context, pool string, sudo bool) (MetadataPlan, error) {
-	bound, err := c.poolCache(ctx, pool)
+	bound, err := c.poolCache(ctx, pool, sudo)
 	p := MetadataPlan{GUID: bound.GUID, Unavailable: bound.Unavailable}
 	if err != nil || p.Unavailable != "" {
 		return p, err

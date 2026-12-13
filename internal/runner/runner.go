@@ -104,6 +104,9 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 	}
 	args := s.args()
 	command := remote(a)
+	// Only long-running zdb needs a watchdog or a cancellation PTY.
+	// sudo -n test is a short, non-interactive stat; use ordinary -T SSH
+	// so its diagnostics stay separate from stdout.
 	watch := a[0] == "zdb"
 	privileged := isZDB(a) && !watch
 	if watch || privileged {
@@ -122,6 +125,10 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch, dst)
 	if sink, ok := dst.(*inspectionSink); ok && privileged && err == nil && sink.pty.refused(r.Exit) {
 		return r, fmt.Errorf("%w: %w", ErrTransport, ErrNoPTY)
+	}
+	// An SSH failure (255) would otherwise quote raw stderr in the error.
+	if len(a) > 2 && a[0] == "sudo" && a[2] == "test" && r.Exit == 255 {
+		r.Stderr = []byte("cache check failed")
 	}
 	var stdinHint error
 	if watch {

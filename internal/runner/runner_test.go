@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +128,30 @@ func TestAllowlist(t *testing.T) {
 	}
 	if got := remote([]string{"zfs", "get", "a'; echo x"}); got != `exec env -i PATH="$PATH":/usr/sbin:/sbin:/usr/local/sbin LC_ALL=C 'zfs' 'get' 'a'\''; echo x'` {
 		t.Errorf("unsafe quoting: %q", got)
+	}
+}
+
+func TestSudoCacheAllowlist(t *testing.T) {
+	for _, flag := range []string{"-f", "-s"} {
+		a := []string{"sudo", "-n", "test", flag, "/data/zfs/zpool.cache"}
+		if check(a, true) != nil || Check(a) == nil {
+			t.Errorf("sudo scope: %q", a)
+		}
+		a[4] = "/etc/zfs/zpool.cache"
+		if err := check(a, true); err != nil {
+			t.Errorf("default cache: %v", err)
+		}
+	}
+	for _, cmd := range []string{
+		"sudo test -f /data/zfs/zpool.cache", "sudo -n test -d /data/zfs/zpool.cache",
+		"sudo -n test -f /etc/shadow", "sudo -n test -f /etc", "sudo -n test -s /etc", "sudo -n test -f /etc/zfs", "sudo -n test -s relative",
+		"sudo -n test -f /proc/zpool.cache", "sudo -n test -s /dev/zero",
+		"sudo -n test -f /data/../zpool.cache", "sudo -n test -s /cache extra",
+		"sudo -n test -f", "sudo -n cat /data/zfs/zpool.cache",
+	} {
+		if check(strings.Fields(cmd), true) == nil {
+			t.Errorf("allowed %s", cmd)
+		}
 	}
 }
 
@@ -463,5 +488,44 @@ func TestRemoteSearchPath(t *testing.T) {
 	}
 	if ran == 0 {
 		t.Fatal("no shell ran")
+	}
+}
+
+// The short privileged cache probe uses the ordinary multiplexed non-PTY
+// session, never the zdb PTY watchdog, and an SSH failure never quotes raw
+// remote stderr.
+func TestRemoteSudoTest(t *testing.T) {
+	dir := t.TempDir()
+	script := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := filepath.Join(dir, "ssh-args")
+	script("ssh", `printf '%s\n' "$@" > "`+args+`"; for arg do :; done; exec /bin/sh -c "$arg"`)
+	script("sudo", `test "$1" = -n || exit 9; shift; exec "$@"`)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	s, err := NewSSH("test", 0, 0, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(s.dir)
+	probe := []string{"sudo", "-n", "test", "-f", filepath.Join(dir, "missing.cache")}
+	r, err := s.Run(t.Context(), probe)
+	if err != nil || r.Exit != 1 {
+		t.Fatalf("sudo test probe: %+v %v", r, err)
+	}
+	raw, err := os.ReadFile(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Split(string(raw), "\n"); !slices.Contains(got, "-T") || slices.Contains(got, "-tt") {
+		t.Errorf("cache probe must not allocate a PTY: %q", got)
+	}
+	script("ssh", `echo "remote secret detail" >&2; exit 255`)
+	r, err = s.Run(t.Context(), probe)
+	if strings.Contains(string(r.Stderr), "secret") || err != nil && strings.Contains(err.Error(), "secret") {
+		t.Errorf("SSH failure leaked stderr: %+v %v", r, err)
 	}
 }

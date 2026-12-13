@@ -16,13 +16,16 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
-// Refuse everything except the unprivileged planning reads.
+// Refuse everything except planning reads and the exact cache probes.
 type planOnly struct {
 	t    *testing.T
 	guid string
 }
 
 func (p *planOnly) Run(_ context.Context, a []string) (runner.Result, error) {
+	if len(a) == 5 && a[0] == "sudo" && a[1] == "-n" {
+		a = a[2:]
+	}
 	if len(a) == 3 && a[0] == "test" && (a[1] == "-s" || a[1] == "-f") && a[2] == "/data/zfs/zpool.cache" {
 		return runner.Result{}, nil
 	}
