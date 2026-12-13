@@ -411,8 +411,18 @@ Press `M` on a pool or from a dataset. An existing capture for this pool GUID
 and host opens with its age. Otherwise the browser shows the exact `zdb`
 command and allocated size. A traversal is read-only but can generate heavy
 I/O for hours. **Press Enter twice to start**; Esc cancels. If the host
-requires root, start the browser with `--sudo` to allow `sudo -n` for zdb.
-This requires a PTY. Without `--sudo`, remote zdb uses a separate SSH
+requires root, start the browser with `--sudo`. Even a preview then runs
+`sudo -n test -f CACHE` and `sudo -n test -s CACHE` so it can check a
+root-only cache directory. This applies to all zdb views and the CLI.
+
+For least-privilege sudoers, grant `NOPASSWD` for both the exact zdb
+commands you need and the two `test` commands with your pool's cache path.
+On TrueNAS SCALE these are `/usr/sbin/zdb` and `/usr/bin/test` with
+`/data/zfs/zpool.cache`. On FreeBSD check for `/usr/local/sbin/zdb` or
+`/sbin/zdb` and `/bin/test`. For privileged checks under `/etc/`, only
+`/etc/zfs/` paths are allowed. A failed check blocks zdb.
+
+Only sudo zdb requires a PTY. Without `--sudo`, remote zdb uses a separate SSH
 connection and stops when its input closes. During a traversal, only Esc
 or Ctrl-C cancels it. If local sudo has not exited after five seconds, the
 browser reports its PID so you can check whether zdb is still running.

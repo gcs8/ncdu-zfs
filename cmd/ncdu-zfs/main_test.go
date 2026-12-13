@@ -173,6 +173,9 @@ type previewRunner struct {
 }
 
 func (r previewRunner) Run(_ context.Context, a []string) (runner.Result, error) {
+	if len(a) == 5 && a[0] == "sudo" && a[1] == "-n" {
+		a = a[2:]
+	}
 	if len(a) == 3 && a[0] == "test" && (a[1] == "-s" || a[1] == "-f") {
 		if a[2] == "/etc/zfs/zpool.cache" && r.defaultFile != "" {
 			return (runner.Local{}).Run(r.t.Context(), []string{"test", a[1], r.defaultFile})

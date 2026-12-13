@@ -59,8 +59,12 @@ Allowed:
   [dataset census](#dataset-census-boundary).
   Require leading `-U` with a
   clean absolute cache file path other than `/` and outside `/dev` and `/proc`.
-  Permit only `test -f PATH` and `test -s PATH` for cache preflight, without
-  sudo. No `-e` discovery, `-F`/`-X` recovery or `-R` raw reads. zdb is **opt-in**: the
+  Require `test -f PATH` and `test -s PATH` before planning zdb, with the
+  same privilege as zdb. Only `--sudo` permits `sudo -n test -f PATH` and
+  `sudo -n test -s PATH`. Under `/etc/`, privileged tests are confined to
+  `/etc/zfs/`. The probes use ordinary non-PTY SSH, never a zdb traversal
+  or a fallback to discovery. Keep pool property reads unprivileged.
+  No `-e` discovery, `-F`/`-X` recovery or `-R` raw reads. zdb is **opt-in**: the
   UI shows the exact command and an estimate warning and only runs it after an
   explicit key press; results are cached.
 - `uname -s` and the two fixed `find` templates below, only for explicit

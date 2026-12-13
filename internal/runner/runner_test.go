@@ -130,6 +130,30 @@ func TestAllowlist(t *testing.T) {
 	}
 }
 
+func TestSudoCacheAllowlist(t *testing.T) {
+	for _, flag := range []string{"-f", "-s"} {
+		a := []string{"sudo", "-n", "test", flag, "/data/zfs/zpool.cache"}
+		if check(a, true) != nil || Check(a) == nil {
+			t.Errorf("sudo scope: %q", a)
+		}
+		a[4] = "/etc/zfs/zpool.cache"
+		if err := check(a, true); err != nil {
+			t.Errorf("default cache: %v", err)
+		}
+	}
+	for _, cmd := range []string{
+		"sudo test -f /data/zfs/zpool.cache", "sudo -n test -d /data/zfs/zpool.cache",
+		"sudo -n test -f /etc/shadow", "sudo -n test -s relative",
+		"sudo -n test -f /proc/zpool.cache", "sudo -n test -s /dev/zero",
+		"sudo -n test -f /data/../zpool.cache", "sudo -n test -s /cache extra",
+		"sudo -n test -f", "sudo -n cat /data/zfs/zpool.cache",
+	} {
+		if check(strings.Fields(cmd), true) == nil {
+			t.Errorf("allowed %s", cmd)
+		}
+	}
+}
+
 func TestRecording(t *testing.T) {
 	dir := t.TempDir()
 	rec, err := NewRecord(dir, Local{}, false)

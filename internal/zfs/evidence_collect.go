@@ -39,8 +39,9 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 	if !q.Logs() && q.Flag == "-ii" {
 		return p, errLogHeader
 	}
-	cache, err := c.poolCache(ctx, q.Pool)
-	if logRead && (err != nil || cache.Unavailable != "") {
+	cache, err := c.poolCache(ctx, q.Pool, q.Sudo)
+	// Only the fixed sudo hint is safe to surface on intent/history panels.
+	if logRead && (err != nil || cache.Unavailable != "" && cache.Unavailable != sudoCacheHint) {
 		return p, errors.New("pool identity or cache unavailable; device discovery disabled")
 	}
 	if err != nil {

@@ -27,10 +27,15 @@ func check(a []string, sudo bool) error {
 		return errDenied
 	}
 	if a[0] == "sudo" {
-		if !sudo || a[1] != "-n" || len(a) < 4 || !(a[2] == "zdb" || a[2] == "zfs" && a[3] == "diff") {
+		if !sudo || a[1] != "-n" || len(a) < 4 || !(a[2] == "test" || a[2] == "zdb" || a[2] == "zfs" && a[3] == "diff") {
 			return errDenied
 		}
 		a = a[2:]
+		// cachePath accepts arbitrary clean absolute paths. Confine sudo
+		// probes under /etc to ZFS configuration, not system credentials.
+		if a[0] == "test" && len(a) == 3 && strings.HasPrefix(a[2], "/etc/") && !strings.HasPrefix(a[2], "/etc/zfs/") {
+			return errDenied
+		}
 	}
 	switch a[0] {
 	case "uname":

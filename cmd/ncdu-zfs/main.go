@@ -71,7 +71,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	f := flag.NewFlagSet("ncdu-zfs", flag.ContinueOnError)
 	showVersion := f.Bool("version", false, "print the release version or VCS revision and exit")
 	f.StringVar(&o.host, "ssh", "", "inspect [user@]host via SSH")
-	f.BoolVar(&o.sudo, "sudo", false, "allow sudo -n only for opt-in zdb or zfs diff")
+	f.BoolVar(&o.sudo, "sudo", false, "allow sudo -n for opt-in zdb, its cache checks and zfs diff")
 	f.StringVar(&o.record, "record", "", "record commands in a new directory (private data)")
 	f.StringVar(&o.replay, "replay", "", "read a recorded directory instead of executing commands")
 	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per ordinary query")
