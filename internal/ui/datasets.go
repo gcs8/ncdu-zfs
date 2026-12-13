@@ -170,9 +170,13 @@ func description(d *model.Dataset) string {
 	return ""
 }
 
+func sortLabel(order string) string {
+	return map[string]string{"s": "USED", "n": "NAME", "S": "SNAP", "C": "COMP"}[order]
+}
+
 func (m *browser) datasetsView() string {
 	d := m.inv.Datasets[m.dir]
-	order := map[string]string{"s": "USED", "n": "NAME", "S": "SNAP", "C": "COMP"}[m.order]
+	order := sortLabel(m.order)
 	arrow := "↓"
 	if m.ascending {
 		arrow = "↑"

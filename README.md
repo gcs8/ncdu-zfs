@@ -109,6 +109,22 @@ consent to run a command. IEC/SI affects browser sizes, not JSON or inputs.
 | `B` | Existing local pool capture only. Tab cycles bytes, counts and cumulative bytes for physical, logical and allocated sizes. The marker is the selected dataset's current small-block policy, not proof of placement. Replay never consults the host cache. |
 | `M` | Observed first, then Tab for **Size a special mirror**. The 2.1 residual stays labelled computed. The classic combined layout remains the default. |
 
+### Dataset treemap
+
+Turn on **Treemap** in F2 to replace the dataset list. It is off by default
+and needs neither Advanced views nor extra reads. Press Tab to switch back
+and forth without losing your place. Use the list for inspection keys.
+
+- ↑/↓ or `k`/`j` moves through tiles in sort order. Enter or → opens a
+  child. Backspace or ← returns to the parent. Enter on a bucket or an
+  `N smaller` group takes you to the corresponding list row.
+- `s`, `n` and `C` size tiles by USED, sorting by usage, name or compression.
+  `S` sizes and sorts by each dataset's own snapshot bytes. Repeat to reverse.
+- USED counts immediate children once, plus the parent's own data, snapshots
+  and refreservation. A residual accounts for bytes not explained by visible
+  rows. Zero and unknown sizes stay in the list. Areas are approximate:
+  tiles reserve room for labels, and small rows share a tile.
+
 ### Block inspector (`i`)
 
 With F2 **Advanced views** and **Show opt-in zdb** enabled, `i` opens

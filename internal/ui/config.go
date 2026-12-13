@@ -26,6 +26,7 @@ type preferences struct {
 	Units   string `json:"units"`
 	Theme   string `json:"theme"`
 	Live    bool   `json:"live"`
+	Treemap bool   `json:"treemap,omitempty"`
 	Refresh int    `json:"refresh_seconds"`
 	ShowZDB bool   `json:"show_zdb"`
 }
@@ -66,7 +67,7 @@ func decodeConfig(data []byte) (preferences, error) {
 
 	// Check exact field names and duplicates, including the columns object.
 	return p, configKeys(json.NewDecoder(bytes.NewReader(data)), []string{
-		"version", "advanced", "panels", "columns", "units", "theme", "live", "refresh_seconds", "show_zdb",
+		"version", "advanced", "panels", "columns", "units", "theme", "live", "refresh_seconds", "show_zdb", "treemap",
 	})
 }
 
@@ -93,7 +94,8 @@ func configKeys(d *json.Decoder, expected []string) error {
 			return errors.New("invalid config value")
 		}
 	}
-	if len(expected) != 0 {
+	// Version 1 files predating the treemap omit this opt-in field.
+	if len(expected) != 0 && !slices.Equal(expected, []string{"treemap"}) {
 		return errors.New("missing config field")
 	}
 	_, err := d.Token()
