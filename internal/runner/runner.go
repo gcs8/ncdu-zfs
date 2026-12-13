@@ -171,10 +171,11 @@ func remote(a []string) string {
 	// Clear even unknown ZDB_* overrides on the inspected host. Keep
 	// its search path (including /usr/local/sbin on FreeBSD), then append
 	// the system sbin directories: non-root logins (TrueNAS SCALE) often
-	// lack them. The login shell may be csh, which reads "$PATH:/" as a
-	// variable modifier, so brace the name. A working login always has a
-	// nonempty PATH (env itself is found through it).
-	b.WriteString(`exec env -i PATH="${PATH}:` + sbinPath + `" LC_ALL=C`)
+	// lack them. The login shell may be csh (reads "$PATH:/" as a variable
+	// modifier) or fish (rejects ${PATH}), so close the quote before the
+	// colon; the unquoted suffix has no space, glob, $, ! or ~. A working
+	// login always has a nonempty PATH (env itself is found through it).
+	b.WriteString(`exec env -i PATH="$PATH":` + sbinPath + ` LC_ALL=C`)
 	for _, arg := range a {
 		b.WriteByte(' ')
 		b.WriteString(Quote(arg))

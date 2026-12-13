@@ -125,7 +125,7 @@ func TestAllowlist(t *testing.T) {
 		check([]string{"sudo", "-n", "zfs", "get", "all"}, true) == nil {
 		t.Fatal("sudo scope")
 	}
-	if got := remote([]string{"zfs", "get", "a'; echo x"}); got != `exec env -i PATH="${PATH}:/usr/sbin:/sbin:/usr/local/sbin" LC_ALL=C 'zfs' 'get' 'a'\''; echo x'` {
+	if got := remote([]string{"zfs", "get", "a'; echo x"}); got != `exec env -i PATH="$PATH":/usr/sbin:/sbin:/usr/local/sbin LC_ALL=C 'zfs' 'get' 'a'\''; echo x'` {
 		t.Errorf("unsafe quoting: %q", got)
 	}
 }
@@ -406,7 +406,7 @@ func TestRemoteMeter(t *testing.T) {
 	for range 2 {
 		got, err := Poll(t.Context(), s, []string{"zpool", "iostat", "-Hpvly", "lab pool", "1", "1"})
 		text := string(got.Stdout)
-		if err != nil || !strings.Contains(text, "-S\n"+s.control()+"\n-o\nControlMaster=auto\n") || !strings.Contains(text, `exec env -i PATH="${PATH}:/usr/sbin:/sbin:/usr/local/sbin" LC_ALL=C 'zpool' 'iostat' '-Hpvly' 'lab pool' '1' '1'`) {
+		if err != nil || !strings.Contains(text, "-S\n"+s.control()+"\n-o\nControlMaster=auto\n") || !strings.Contains(text, `exec env -i PATH="$PATH":/usr/sbin:/sbin:/usr/local/sbin LC_ALL=C 'zpool' 'iostat' '-Hpvly' 'lab pool' '1' '1'`) {
 			t.Fatal(text, err)
 		}
 	}
@@ -429,25 +429,32 @@ func TestInspectionCannotBuffer(t *testing.T) {
 }
 
 // Non-root logins on TrueNAS SCALE have no sbin directories in PATH.
-// The remote wrapper keeps the login PATH first and appends the system
-// sbin directories, in whatever login shell runs it (sh, bash, zsh, csh).
-// csh and tcsh reject "$PATH:/..." as a bad modifier; the braced form was
-// verified under csh, tcsh, sh, zsh and bash on FreeBSD 13 (TrueNAS CORE).
+// The remote wrapper keeps the login PATH first (as one word, even with
+// spaces) and appends the system sbin directories, in whatever login shell
+// runs it. csh/tcsh reject "$PATH:/..." as a bad modifier and fish rejects
+// ${PATH}; the form below was verified under csh, tcsh, sh, zsh, bash and
+// mksh on FreeBSD 13 (TrueNAS CORE).
 func TestRemoteSearchPath(t *testing.T) {
-	if !strings.HasPrefix(remote([]string{"x"}), `exec env -i PATH="${PATH}:`) {
-		t.Fatal("unbraced PATH breaks csh logins")
+	if !strings.HasPrefix(remote([]string{"x"}), `exec env -i PATH="$PATH":`+sbinPath+" ") {
+		t.Fatal("PATH form must close the quote before the colon")
 	}
-	want := "/usr/bin:/bin:" + sbinPath
+	login := "/tmp/with space:/usr/bin:/bin"
+	want := login + ":" + sbinPath
 	script := remote([]string{"/bin/sh", "-c", `printf %s "$PATH"`})
 	ran := 0
-	for _, shell := range []string{"/bin/sh", "bash", "zsh", "csh", "tcsh"} {
+	for _, shell := range []string{"/bin/sh", "bash", "zsh", "ksh", "mksh", "csh", "tcsh"} {
 		path, err := exec.LookPath(shell)
 		if err != nil {
 			t.Logf("%s not installed", shell)
 			continue
 		}
-		cmd := exec.Command(path, "-c", script)
-		cmd.Env = []string{"PATH=/usr/bin:/bin"}
+		args := []string{"-c", script}
+		switch shell {
+		case "zsh", "csh", "tcsh":
+			args = append([]string{"-f"}, args...) // skip user rc files
+		}
+		cmd := exec.Command(path, args...)
+		cmd.Env = []string{"PATH=" + login, "HOME=" + t.TempDir()}
 		out, err := cmd.Output()
 		if err != nil || string(out) != want {
 			t.Errorf("%s: PATH %q, %v; want %q", shell, out, err, want)
