@@ -119,3 +119,6 @@ func (p Plan) Run(ctx context.Context, r runner.Runner) (*Tree, error) {
 	tree.Duration = tree.Completed.Sub(start)
 	return tree, ctx.Err()
 }
+
+// CheckMount pins path resolution to the scanned ZFS dataset.
+func (p Plan) CheckMount(ctx context.Context, r runner.Runner) error { return p.verify(ctx, r, false) }

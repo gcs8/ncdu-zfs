@@ -1,0 +1,3 @@
+               0 L1  DVA[0]=<1:0:5000> DVA[1]=<1:0:5000> [L1 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/5000P birth=54L/54P fill=400
+               0  L0 DVA[0]=<0:0:30000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=54L/54P fill=1
+           20000  L0 DVA[0]=<0:0:30000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=54L/54P fill=1

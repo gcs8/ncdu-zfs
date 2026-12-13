@@ -97,6 +97,9 @@ func (m *browser) view() string {
 	if m.height < 10 {
 		return clip("Enlarge terminal  ·  q quit", m.width)
 	}
+	if m.inspector != nil {
+		return m.inspectorView()
+	}
 	if m.setup != nil {
 		return m.setupView()
 	}
@@ -132,6 +135,9 @@ func (m *browser) view() string {
 
 // Hints are ordered by priority; help and exit always have reserved space.
 func (m *browser) keybar(hints ...string) string {
+	if m.inspector != nil {
+		return "Tab pages   ↑↓ scroll   Enter confirm   r replan   Esc close"
+	}
 	if m.setup != nil {
 		return "Enter apply    s save locally    Esc cancel"
 	}
@@ -210,7 +216,9 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 	tag := dim.Render("READ ONLY")
 	if m.active != nil {
 		status := "Collecting…"
-		if m.panel == "Files" {
+		if m.inspector != nil {
+			status = "Inspector · Esc cancels"
+		} else if m.panel == "Files" {
 			status = "Checking filesystem…"
 			if !m.files.start.IsZero() {
 				status = fmt.Sprintf("Scanning · %s · %d entries", time.Since(m.files.start).Truncate(time.Second), m.files.plan.Progress.Load())
@@ -307,7 +315,7 @@ func (m *browser) helpText() []string {
 		if l == helpLines[0] && m.prefs.Advanced {
 			lines = append(lines, "  F2 Setup    From pool or dataset list:")
 			if m.prefs.ShowZDB {
-				lines = append(lines, "  E  Pool evidence · config, uberblock, labels, feature counts")
+				lines = append(lines, "  i  Info / block inspector · datasets, snapshots and Files", "  E  Pool evidence · config, uberblock, labels, feature counts")
 			}
 			if m.prefs.Live {
 				lines = append(lines, "  L  Live meters · Tab or 1–9: select source", "     ← → device · ↑ ↓ scroll · Esc stop")

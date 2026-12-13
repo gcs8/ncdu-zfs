@@ -1,0 +1,39 @@
+Dataset Dev-Pool/ncdu-zfs-lab [ZPL], ID 122932, cr_txg 1723871, 10874880, 15 objects
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     28099    1  32768    512   8192     512    512  100.00  ZFS directory
+	dnode flags: USED_BYTES USERUSED_ACCOUNTED USEROBJUSED_ACCOUNTED
+	dnode maxblkid: 0
+Indirect blocks:
+               0 L0 DVA[0]=<0:0:1000> DVA[1]=<0:0:1000> [L0 ZFS directory] fletcher4 uncompressed encrypted LE contiguous unique double size=200L/200P birth=1738153L/1738153P fill=1
+		segment [0000000000000000, 0000000000000200) size   512
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     28100    2  32768  131072  24576     512  262144  100.00  ZFS plain file
+	dnode flags: USED_BYTES USERUSED_ACCOUNTED USEROBJUSED_ACCOUNTED
+	dnode maxblkid: 1
+Indirect blocks:
+               0 L1  DVA[0]=<0:0:1000> DVA[1]=<0:0:1000> [L1 ZFS plain file] fletcher4 lz4 indirect-MAC LE contiguous unique double size=8000L/1000P birth=1738153L/1738153P fill=2
+               0  L0 DVA[0]=<0:0:2000> [L0 ZFS plain file] fletcher4 lz4 encrypted LE contiguous unique single size=20000L/2000P birth=1738153L/1738153P fill=1
+           20000  L0 DVA[0]=<0:0:2000> [L0 ZFS plain file] fletcher4 lz4 encrypted LE contiguous unique single size=20000L/2000P birth=1738153L/1738153P fill=1
+		segment [0000000000000000, 0000000000040000) size 262144
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     28101    1  32768    512   4096     512    512  100.00  ZFS plain file
+	dnode flags: USED_BYTES USERUSED_ACCOUNTED USEROBJUSED_ACCOUNTED
+	dnode maxblkid: 0
+Indirect blocks:
+               0 L0 DVA[0]=<0:0:1000> [L0 ZFS plain file] fletcher4 uncompressed encrypted LE contiguous unique single size=200L/200P birth=1738153L/1738153P fill=1
+		segment [0000000000000000, 0000000000000200) size   512
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     28102    2  32768  131072  24576     512  16908288    1.55  ZFS plain file
+	dnode flags: USED_BYTES USERUSED_ACCOUNTED USEROBJUSED_ACCOUNTED
+	dnode maxblkid: 128
+Indirect blocks:
+               0 L1  DVA[0]=<0:0:1000> DVA[1]=<0:0:1000> [L1 ZFS plain file] fletcher4 lz4 indirect-MAC LE contiguous unique double size=8000L/1000P birth=1738153L/1738153P fill=2
+               0  L0 DVA[0]=<0:0:2000> [L0 ZFS plain file] fletcher4 lz4 encrypted LE contiguous unique single size=20000L/2000P birth=1738153L/1738153P fill=1
+         1000000  L0 DVA[0]=<0:0:2000> [L0 ZFS plain file] fletcher4 lz4 encrypted LE contiguous unique single size=20000L/2000P birth=1738153L/1738153P fill=1
+		segment [0000000000000000, 0000000000020000) size 131072
+		segment [0000000001000000, 0000000001020000) size 131072
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     28103    1  32768    512      0     512    512    0.00  ZFS plain file
+	dnode flags: USERUSED_ACCOUNTED USEROBJUSED_ACCOUNTED
+	dnode maxblkid: 0
+Indirect blocks:

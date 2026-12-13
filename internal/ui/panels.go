@@ -12,13 +12,15 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
+func localStamp(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05 MST") }
+
 func creation(seconds *int64, full bool) string {
 	if seconds == nil {
 		return "?"
 	}
 	t := time.Unix(*seconds, 0)
 	if full {
-		return t.Local().Format("2006-01-02 15:04:05 MST") + " / " + t.UTC().Format("2006-01-02 15:04:05 UTC")
+		return localStamp(t) + " / " + t.UTC().Format("2006-01-02 15:04:05 UTC")
 	}
 	return t.Local().Format("2006-01-02 15:04")
 }
@@ -95,7 +97,7 @@ func (m *browser) textView() string {
 	case "bands":
 		subtitle = "Pool-wide · ▶ dataset special_small_blocks " + m.size(m.selected().Props.Number("special_small_blocks"))
 		if m.meta.data != nil {
-			subtitle += " · " + m.meta.end.Local().Format("2006-01-02 15:04 MST")
+			subtitle += " · " + localStamp(m.meta.end)
 		}
 		header = pad("BUCKET ≥", 14)
 		for _, key := range []string{"PSIZE", "LSIZE", "ASIZE"} {
@@ -151,7 +153,11 @@ func (m *browser) propertyValue(p model.Properties, key string) string {
 	}
 	switch key {
 	case "creation":
-		return creation(model.Number(v), true)
+		seconds := model.Number(v)
+		if m.inspector != nil && seconds != nil {
+			return localStamp(time.Unix(*seconds, 0))
+		}
+		return creation(seconds, true)
 	case "compressratio", "refcompressratio":
 		return report.Ratio(model.Ratio(v))
 	case "quota", "refquota", "reservation", "refreservation":

@@ -102,7 +102,7 @@ func (m *browser) fileKey(k string) tea.Cmd {
 		}
 		f.armed = false
 		const budget = 64 << 20
-		m.trimFiles(f.plan.GUID, budget/130)
+		m.trimFiles(f.plan.GUID, budget/170)
 		f.plan.Progress = new(atomic.Int64)
 		f.start = time.Now()
 		p := f.plan

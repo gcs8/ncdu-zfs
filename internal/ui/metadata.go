@@ -285,7 +285,7 @@ func (m *browser) metadataView() string {
 			note = "Traversal in progress. Esc to cancel."
 		}
 	} else if p.plan == nil && p.data != nil {
-		summary = fmt.Sprintf("%s · capture age %s · %s", p.data.Source, time.Since(p.end).Round(time.Second), p.end.Local().Format("2006-01-02 15:04:05 MST"))
+		summary = fmt.Sprintf("%s · capture age %s · %s", p.data.Source, time.Since(p.end).Round(time.Second), localStamp(p.end))
 		if p.how {
 			header = "How these figures are calculated"
 		} else {

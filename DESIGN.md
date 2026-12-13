@@ -218,6 +218,80 @@ can print as a negative two’s-complement number: never add it to slab space.
 The [epoch contract](docs/ONDISK.md) distinguishes map-derived numbers from
 stored histograms. Shift annotates geometry but never overrides actual size.
 
+## Object inspection boundary
+
+The [M6f contract](docs/ONDISK.md#block-inspector) uses the M6a-2 gate,
+not an address reader or a pool-wide block census. `-U CACHE -P` is
+mandatory, with optional leading `sudo -n` only under `--sudo`.
+
+- Sizing: `zdb -U CACHE -P -C P` plus `zdb -U CACHE -P -dd D` (filesystem or
+  snapshot object table), or `zdb -U CACHE -P -dd D ID…` (scan-derived
+  objects or zvol payload 1). One separate confirmation for this plan.
+- Full: `zdb -U CACHE -P -dddddbbbbbb D ID…` only, after the successful
+  size pass. Require a second reviewed plan and another double Enter.
+  Five d’s and six b’s select the full BP grammar; no unbounded full mode,
+  `-O`, raw reads, ranges, typed IDs or implicit retry. Use `P/` rather than
+  a bare pool to select the root filesystem explicitly. A numeric direct
+  child could fall back to an objset ID; refuse ambiguous forms.
+- On both supported platforms a regular ZPL inode identifies the DMU
+  object. Check mount, device, type, inode, size and ctime (whole seconds)
+  against the completed scan and around reads. Reject `.zfs` as any
+  component, including a final component. First lstat the mount, then
+  lstat every scanned ancestor in depth order before probing descendants.
+  Each must still be a directory with the scanned inode and the mount's
+  device. The fixed numeric stat probe is not a general `Run` command.
+  These are **not atomic**: a checked ancestor may be exchanged before a
+  later pathname lookup, and no directory descriptor pins remote resolution.
+  Reject incomplete scans, unrecognized platforms, foreign mount entries,
+  invalid IDs and unsupported node types. Object IDs are positive and under
+  2^48. Never translate `/dev/zvol` inodes. Target a snapshot directly by
+  its own name, GUID and objset ID; never transplant a head inode into it.
+
+| OpenZFS | Linux | FreeBSD | Zvol | ZDB |
+| --- | --- | --- | --- | --- |
+| 2.1.14 | [i_ino](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/os/linux/zfs/zfs_znode.c#L608-L610) | [va_nodeid](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/os/freebsd/zfs/zfs_vnops_os.c#L2061-L2063) [va_fileid](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/include/os/freebsd/spl/sys/vnode.h#L132-L134) | [object 1](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/include/sys/zvol.h#L32-L33) | [objset dispatch](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L8553-L8563) |
+| 2.2.2 | [i_ino](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/os/linux/zfs/zfs_znode.c#L622-L624) | [va_nodeid](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/os/freebsd/zfs/zfs_vnops_os.c#L2001-L2003) [va_fileid](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/include/os/freebsd/spl/sys/vnode.h#L138-L140) | [object 1](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/include/sys/zvol.h#L32-L33) | [objset dispatch](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L9183-L9193) |
+| 2.3.9 | [i_ino](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/os/linux/zfs/zfs_znode_os.c#L598-L600) | [va_nodeid](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/os/freebsd/zfs/zfs_vnops_os.c#L1906-L1908) [va_fileid](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/include/os/freebsd/spl/sys/vnode.h#L115-L117) | [object 1](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/include/sys/zvol.h#L33-L34) | [objset dispatch](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L9687-L9697) |
+
+`-dd` gives the dnode span, block sizes and levels. Bound the L0 estimate
+by span / dblk and round up at each parent level with fan-out iblk / 128.
+The 4 GiB thin lab zvol had a 300 MiB span, 19,220 pointers and 4,652,220
+output bytes (242 bytes per pointer). Allow 384 bytes per estimated row
+plus 2 KiB per object. Refuse estimates over 250,000 pointers or 64 MiB;
+these ceilings also apply during streaming. No larger override. Limit
+lines to 64 KiB and each confirmed action to 30 seconds across batches.
+The separate config decoder has its existing 4 MiB limit. Up to 65,536
+eligible candidates, 1,024 selected, 64 IDs per command (well below 8 KiB),
+16 batches. Stratify by log2 size, mix all IDs before selection, and take
+rounds across strata. Keep the selected folder's own ZAP in the sample.
+
+Use only immediate MOS children joined by GUID to current `zpool status -g`
+class sections. Missing, indirect or removing mappings are unresolved.
+Verify topology, objset ID, GUIDs and snapshot boundary before and after.
+No lock spans the external commands. Validate dnode rows, matching levels,
+per-level ordering, root fill and segment coverage. Reject unexpected frames
+and discard failed results. Treat generation as unknown where unavailable,
+notably encrypted bonus data. Retain reported generations as provenance,
+not authority to inspect another object. A cache hit is historical; `r`
+requires a new plan and confirmation.
+
+Treat bonus text as untrusted even with `-P`: paths, link targets, xattr
+names and directory entries can contain line breaks. Only the single dnode
+flags row before maxblkid can establish `SPILL_BLKPTR`. A printed spill
+must be immediately followed by the one indirect header for that object.
+Never resynchronize on unexpected structural text. Mode, not `target`,
+selects skipped objects; their pointers contribute nothing. On 2.1 a flagged
+spill is not printed. On 2.1/2.2 a gang copy label can undercount by one;
+use the actual DVA count. Older inspector caches are not reused.
+
+A bounded line buffer feeds a typed decoder directly. Drop SA names and
+values, paths, symlink text, ZIL descriptions, DVA offsets, cryptographic
+material and checksums. No raw stdout, diagnostic excerpts, `--record` or
+replay for these reads. The 0600 aggregate cache uses a hashed identity
+including host/build, pool and target GUIDs, scope, commands, topology,
+snapshot boundary and scan epoch/observations. The typed result records the
+creation TXG and capture time. No BRT lookup or per-file savings claim.
+
 ## Execution backends
 
 - **Local**: `os/exec` with context cancellation, `LC_ALL=C`, captured
@@ -479,7 +553,7 @@ Views:
    by allocated or apparent size. Cache completed trees by dataset GUID
    and scan time in this host session, bounded by the same entry budget.
    Before a new walk, drop cached trees above an estimated 64 MiB total
-   (130 bytes per entry). `R` requests a new walk.
+   (170 bytes per entry, including inspector identity). `R` requests a new walk.
 
 Every computed figure can show its source command and formula (`?` on the
 row / "how" panel). Unknown values render as `?`, never `0`.
