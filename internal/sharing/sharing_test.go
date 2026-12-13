@@ -103,6 +103,21 @@ dedup = 1.00, compress = 1.00, copies = 1.00, dedup * compress / copies = 1.00
 			t.Error("accepted invalid log pair")
 		}
 	}
+	prefix, pair, _ := strings.Cut(fixture(t, "2.3.9-mixed.synthetic"), "DDT-sha512:")
+	key := "    checkpoint: " + strings.Repeat("0000000000000000:", 4) + "0000000000000000\n"
+	for i, bad := range []string{
+		strings.Replace(pair, "obj=0", "obj=53", 1),
+		strings.Replace(pair, "len=0", "len=1", 1),
+		strings.Replace(pair, "txg=0", "txg=1", 1),
+		strings.Replace(pair, "entries=0", "entries=1", 1),
+		strings.NewReplacer("0x00", "0x01 [FLUSHING]", "0x01 [FLUSHING]", "0x00").Replace(pair),
+		strings.NewReplacer("0x01 [FLUSHING]", "0x03 [FLUSHING CHECKPOINT]", "\n\n", "\n"+key+"\n").Replace(pair),
+		strings.Replace(pair, "DDT-log-sha512-0", "DDT-sha512-zap-unique: dspace=1; mspace=1; entries=1\nDDT-log-sha512-0", 1),
+	} {
+		if _, err := decode(3, "-D", prefix+"DDT-sha512:"+bad); err == nil {
+			t.Error("accepted malformed uncreated logs", i)
+		}
+	}
 }
 
 func TestCloneWire(t *testing.T) {

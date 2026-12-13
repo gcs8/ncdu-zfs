@@ -186,7 +186,8 @@ read. Reject unknown release families and unrecognized output. No buffered
   statistics, not entries. It is the explicit preflight, never automatic.
 - `-DD P`: aggregate histogram only. Require a successful, nonempty live
   `-D` from the same query and backend in the last five minutes. Recheck
-  expiry at dispatch and size limits on the response. Reject over 65,536
+  expiry at dispatch, not after the read. Recheck pool identity, cache,
+  version and size limits on the response. Reject over 65,536
   ZAP plus log entries, 32 MiB disk plus log length, or 32 MiB fill.
   Charge each legacy size conservatively as `(truncated + 1) * entries`
   **only for admission**, checking before multiplication. Never display
@@ -239,8 +240,14 @@ For 2.3.9 see `include/sys/ddt.h:46–48`, `include/sys/ddt_impl.h:122–123`,
 and `module/zfs/ddt_stats.c:183–281` for table size and log accounting.
 
 - **Log pairs (2.3.9).** `cmd/zdb/zdb.c:2016–2051` prints both slots.
-  Although `module/zfs/ddt.c:1411–1429,1693–1695` separates directory
-  creation from log loading, `module/zfs/ddt_log.c:135–139,194–200` creates
+  A quota refusal or pruned-block clone can leave a newly configured
+  table empty (`module/zfs/ddt.c:1163–1169,1298–1305,2502–2529`,
+  `brt.c:1253–1256`). Sync creates the directory even with no entries,
+  but skips log creation and the empty-table teardown (`ddt.c:2352–2362,
+  2253–2257,2095–2096,2200–2204`). Missing objects leave the initial
+  slots intact (`ddt_log.c:549–550,749–760`). Accept two zero objects only
+  with no classes, counters or checkpoint and only slot 1 FLUSHING.
+  `module/zfs/ddt_log.c:135–139,194–200` creates
   both objects at first append, not one per swap. Lines 749–760 set one
   FLUSHING role before use, 427–430 and 477–491 preserve or exchange it,
   and 669–677 verify it on load. Skipping a flush (`ddt.c:2077–2082`)

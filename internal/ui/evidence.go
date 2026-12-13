@@ -168,6 +168,9 @@ func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd 
 				plan, err = c.PlanHistogram(ctx, previous.plan, previous.data)
 			case previous.plan.Query.Flag == "-DD":
 				plan, err = c.PlanEvidence(ctx, previous.plan, 0)
+				if err == nil {
+					err = plan.Query.CheckHistogram()
+				}
 			default:
 				err = fmt.Errorf("run d for a fresh summary first")
 			}

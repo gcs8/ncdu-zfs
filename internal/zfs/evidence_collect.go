@@ -67,10 +67,8 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 		}
 		q.Leaf = p.Leaves[ordinal]
 	}
+	// This also runs after a read. Ticket expiry gates admission, not results.
 	_, err = q.Argv()
-	if err == nil && q.Flag == "-DD" {
-		err = q.CheckHistogram()
-	}
 	return p, err
 }
 
@@ -116,6 +114,9 @@ func (c Collector) PlanHistogram(ctx context.Context, p EvidencePlan, e *Evidenc
 	}
 	p.Query = e.histogram
 	if err := c.recheck(ctx, p); err != nil {
+		return EvidencePlan{}, err
+	}
+	if err := p.Query.CheckHistogram(); err != nil {
 		return EvidencePlan{}, err
 	}
 	return p, nil

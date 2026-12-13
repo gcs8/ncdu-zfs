@@ -43,6 +43,7 @@ type Report struct {
 type Table struct {
 	Checksum           string
 	Fast, Flat, Logged bool
+	LogsNotCreated     bool `json:",omitempty"` // both slots printed, neither object allocated
 	Classes            []Class
 	Logs               []Log
 }
@@ -174,7 +175,15 @@ func (d *Decoder) Line(raw []byte) error {
 		t := &r.Tables[len(r.Tables)-1]
 		if m := logRow.FindStringSubmatch(line); m != nil {
 			flags := d.number(m[3])
-			if !t.Logged || t.Checksum != m[1] || d.number(m[2]) != uint64(len(t.Logs)) || d.number(m[5]) == 0 || m[4] != []string{"", " [FLUSHING]", "", " [FLUSHING CHECKPOINT]"}[flags] {
+			if !t.Logged || t.Checksum != m[1] || d.number(m[2]) != uint64(len(t.Logs)) ||
+				m[4] != []string{"", " [FLUSHING]", "", " [FLUSHING CHECKPOINT]"}[flags] {
+				return ErrFormat
+			}
+			// Creation is atomic per table. Keep the pair state, not object IDs.
+			uncreated := d.number(m[5]) == 0
+			if len(t.Logs) == 0 {
+				t.LogsNotCreated = uncreated
+			} else if t.LogsNotCreated != uncreated {
 				return ErrFormat
 			}
 			d.needKey = flags == 3
@@ -317,6 +326,10 @@ func (r *Report) Valid(flag string, version int) bool {
 		}
 		prev = index
 		if t.Logged && (len(t.Logs) != 2 || t.Logs[0].Flushing == t.Logs[1].Flushing) || !t.Logged && len(t.Logs) != 0 {
+			return false
+		}
+		// Before the first append zdb prints both initial slots (ddt_log.c:749-760).
+		if t.LogsNotCreated && (!t.Logged || len(t.Classes) != 0 || t.Logs[0] != (Log{}) || t.Logs[1] != (Log{Flushing: true})) {
 			return false
 		}
 		// A 2.3 logged FDT can have zero live references while deletes

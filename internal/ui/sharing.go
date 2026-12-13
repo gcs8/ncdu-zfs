@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -58,7 +59,7 @@ func (m *browser) sharingRows() []string {
 	default:
 		if r.Empty {
 			rows = append(rows, "All DDTs are empty")
-			if len(r.Tables) > 0 {
+			if slices.ContainsFunc(r.Tables, func(t sharing.Table) bool { return !t.LogsNotCreated }) {
 				rows = append(rows, "Pending / unflushed metadata · not dedup savings")
 			}
 		} else {
@@ -77,6 +78,10 @@ func (m *browser) sharingRows() []string {
 				kind += " + log"
 			}
 			rows = append(rows, fmt.Sprintf("%s · %s", t.Checksum, kind))
+			if t.LogsNotCreated {
+				rows = append(rows, "  no entries (logs not created)")
+				continue
+			}
 			for _, c := range t.Classes {
 				unit, size := "B total", c.Total
 				if c.PerEntry != nil {

@@ -151,6 +151,50 @@ func TestPendingFootprint(t *testing.T) {
 	}
 }
 
+func TestUncreatedFDT(t *testing.T) {
+	// Synthetic zfs-2.3.9 summaries, including a populated sibling table.
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\ncat ../sharing/testdata/2.3.9-$5.synthetic.txt\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, pool := range []string{"uncreated", "mixed"} {
+		q := runner.Inspection{Pool: pool, GUID: "1000", Cache: "/lab/cache", Flag: "-D"}
+		plan, err := q.PlanSharing("zfs-2.3.9", "1.00", "32768")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, next, err := plan.ReadSharing(t.Context(), runner.Local{})
+		if err != nil {
+			t.Error(pool, err)
+			continue
+		}
+		m := &browser{width: 68}
+		m.evidence.flag = "-D"
+		m.evidence.data = &zfs.Evidence{Sharing: r}
+		rows := strings.Join(m.sharingRows(), "\n")
+		if !strings.Contains(rows, "no entries (logs not created)") || strings.Contains(rows, "unflushed") {
+			t.Fatal(rows)
+		}
+		if pool == "uncreated" {
+			if !r.Empty || r.Ratio != nil || next.CheckHistogram() == nil {
+				t.Fatal(rows)
+			}
+			continue
+		}
+		if len(r.Tables) != 2 || r.Tables[1].Checksum != "sha512" || len(r.Tables[1].Classes) != 0 ||
+			!strings.Contains(rows, "sha512") || next.CheckHistogram() != nil {
+			t.Fatal(rows)
+		}
+		first := r.Tables[0]
+		if first.Checksum != "sha256" || len(first.Classes) != 1 || first.Classes[0].Entries != 100 ||
+			*first.Classes[0].Total != (sharing.Sizes{Disk: 32768, Fill: 16384}) ||
+			first.Logs[0] != (sharing.Log{Length: 4096, TXG: 9, Entries: 10}) || r.Ratio.Dedup != "1.00" {
+			t.Fatal(rows)
+		}
+	}
+}
+
 func TestExpiredHistogramRefresh(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
