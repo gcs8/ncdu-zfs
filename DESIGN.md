@@ -235,8 +235,13 @@ mandatory, with optional leading `sudo -n` only under `--sudo`.
   child could fall back to an objset ID; refuse ambiguous forms.
 - On both supported platforms a regular ZPL inode identifies the DMU
   object. Check mount, device, type, inode, size and ctime (whole seconds)
-  against the completed scan and around reads. Only a fixed, no-follow
-  numeric stat format is used internally; no general stat argv in `Run`.
+  against the completed scan and around reads. Reject `.zfs` as any
+  component, including a final component. First lstat the mount, then
+  lstat every scanned ancestor in depth order before probing descendants.
+  Each must still be a directory with the scanned inode and the mount's
+  device. The fixed numeric stat probe is not a general `Run` command.
+  These are **not atomic**: a checked ancestor may be exchanged before a
+  later pathname lookup, and no directory descriptor pins remote resolution.
   Reject incomplete scans, unrecognized platforms, foreign mount entries,
   invalid IDs and unsupported node types. Object IDs are positive and under
   2^48. Never translate `/dev/zvol` inodes. Target a snapshot directly by
@@ -269,6 +274,15 @@ and discard failed results. Treat generation as unknown where unavailable,
 notably encrypted bonus data. Retain reported generations as provenance,
 not authority to inspect another object. A cache hit is historical; `r`
 requires a new plan and confirmation.
+
+Treat bonus text as untrusted even with `-P`: paths, link targets, xattr
+names and directory entries can contain line breaks. Only the single dnode
+flags row before maxblkid can establish `SPILL_BLKPTR`. A printed spill
+must be immediately followed by the one indirect header for that object.
+Never resynchronize on unexpected structural text. Mode, not `target`,
+selects skipped objects; their pointers contribute nothing. On 2.1 a flagged
+spill is not printed. On 2.1/2.2 a gang copy label can undercount by one;
+use the actual DVA count. Older inspector caches are not reused.
 
 A bounded line buffer feeds a typed decoder directly. Drop SA names and
 values, paths, symlink text, ZIL descriptions, DVA offsets, cryptographic

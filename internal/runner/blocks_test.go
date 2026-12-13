@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestObjectReadGate(t *testing.T) {
 			t.Fatal("full walk without preflight")
 		}
 	}
-	for _, bad := range []string{"other/data", "lab pool/0x34", "lab pool/123", "lab pool/fs@a%b", "lab pool/fs\nother", "lab pool/-x/../x"} {
+	for _, bad := range []string{"other/data", "lab pool/0x", "lab pool/0X", "lab pool/0x34", "lab pool/123", "lab pool/fs@a%b", "lab pool/fs\nother", "lab pool/-x/../x"} {
 		if _, err := q.ObjectRead(t.Context(), Local{}, block.Target{Name: bad, Objset: 1}, Selection{}); err == nil {
 			t.Error(bad)
 		}
@@ -137,4 +138,116 @@ func TestPrivateObjectIngress(t *testing.T) {
 	if _, err := sink.Write([]byte("123456789")); err == nil || c.Err() == nil {
 		t.Fatal("shared cap ignored")
 	}
+}
+
+// Push every byte through the actual line scratch. A forged header must
+// not turn text into a successful but different object, even in a batch.
+func TestBonusFrameInjection(t *testing.T) {
+	const dataset = "Dataset tank/fs [ZPL], ID 17, cr_txg 4, 1000, 2 objects"
+	const columns = "    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type"
+	const row = "    2  1  131072  4096  4096  512  4096  100.00  ZFS plain file"
+	const flags = "\tdnode flags: USED_BYTES"
+	const maxID = "\tdnode maxblkid: 0"
+	const heading = "Indirect blocks:"
+	const bp = "DVA[0]=<0:0:1000> [L0 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique single size=1000L/1000P birth=42L/42P fill=1"
+	const spill = "Spill block: " + bp
+	const data = heading + "\n 0 L0 " + bp + "\n\t\tsegment [0000000000000000, 0000000000001000) size 4096\n"
+	const second = columns + "\n    3  1  131072  4096  4096  512  4096  100.00  ZFS plain file\n" + flags + "\n" + maxID + "\n" + data
+	decode := func(text, kind string, position int) (*block.Summary, error) {
+		obj := block.Object{ID: 2, Levels: 1, Indirect: 131072, Block: 4096, Disk: 4096, Span: 4096, Kind: block.File}
+		want := []block.Object{obj}
+		want[0].Kind = kind
+		// Exercise a standalone object and every position in a batch.
+		if position&1 != 0 {
+			first := obj
+			first.ID = 1
+			want = append([]block.Object{first}, want...)
+			text = strings.Replace(text, dataset+"\n", dataset+"\n"+strings.Replace(second, "    3  1", "    1  1", 1), 1)
+		}
+		if position&2 != 0 {
+			last := obj
+			last.ID = 3
+			want = append(want, last)
+			text += second
+		}
+		d := block.Decoder{Target: block.Target{Name: "tank/fs", Objset: 17}, Creation: 4, Want: want, Summary: &block.Summary{}}
+		var parseErr error
+		sink := inspectionSink{cancel: func() {}, visit: func(row []byte) error { parseErr = d.Line(row); return parseErr }}
+		for _, ch := range []byte(text) {
+			if _, err := sink.Write([]byte{ch}); err != nil {
+				if parseErr == nil {
+					t.Fatal(err)
+				}
+				return nil, parseErr
+			}
+		}
+		return d.Summary, d.Finish()
+	}
+	payloads := []string{
+		dataset, columns, row, flags + " SPILL_BLKPTR", maxID, spill, heading, " 0 L0 " + bp,
+		heading + "\n 0 L0 " + bp, spill + "\n" + data, second, "\ttarget\tx", "\tmode\t120777", "\tgen\t99", "\tsize\t1",
+		"\t\tsegment [0000000000000000, 0000000000001000) size 4096",
+		data + "\n" + second, heading + "\n 0 L0 " + bp + "\n", spill + "\n" + heading + "\n 0 L0 " + bp,
+		"Spill block: HOLE [L0 ZFS plain file] size=1000L birth=42L",
+	}
+	cases, refused, changed := 0, 0, 0
+	for _, src := range []struct {
+		name, prefix, suffix string
+		early                bool
+	}{
+		{"path", "\tpath\t/", "", true}, {"target", "\ttarget\t", "", true},
+		{"xattr", "\tSA xattrs: 20 bytes, 1 entries\n\t\t", " = \\101", false},
+		{"dirent", "\t\t", " = 99 (type: Regular File)", false},
+	} {
+		for _, realSpill := range []bool{false, true} {
+			kind, mode := block.File, "100644"
+			if src.name == "dirent" {
+				kind, mode = block.Directory, "40755"
+			}
+			if src.name == "target" {
+				mode = "120777"
+			}
+			frame := func(name string) string {
+				f, trailer := flags, data
+				if realSpill {
+					f += " SPILL_BLKPTR"
+					trailer = spill + "\n" + data
+				}
+				meta := "\tgen\t4\n\tmode\t" + mode + "\n\tsize\t4096\n"
+				trailer = strings.ReplaceAll(trailer, block.File, kind)
+				field := src.prefix + name + src.suffix + "\n"
+				if src.early {
+					meta = field + meta
+				} else {
+					meta += field
+				}
+				return dataset + "\n" + columns + "\n" + strings.Replace(row, block.File, kind, 1) + "\n" + f + "\n" + maxID + "\n" + meta + trailer
+			}
+			for position := range 4 {
+				want, err := decode(frame("clean"), kind, position)
+				if err != nil {
+					t.Fatal(src.name, err)
+				}
+				for i, payload := range payloads {
+					for pos := 0; pos <= len("xy"); pos++ {
+						name := "xy"[:pos] + "\n" + payload
+						if pos < len("xy") {
+							name += "\n\t" + "xy"[pos:]
+						}
+						cases++
+						got, err := decode(frame(name), kind, position)
+						if errors.Is(err, block.ErrFrame) {
+							refused++
+							continue
+						}
+						if err != nil || !reflect.DeepEqual(got, want) {
+							changed++
+							t.Errorf("%s payload %d position %d batch %d spill %t: changed accepted summary", src.name, i, pos, position, realSpill)
+						}
+					}
+				}
+			}
+		}
+	}
+	t.Logf("%d byte-split cases: %d rejected, %d unchanged, %d wrong", cases, refused, cases-refused-changed, changed)
 }

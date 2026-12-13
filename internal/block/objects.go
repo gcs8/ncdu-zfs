@@ -101,6 +101,7 @@ func (t Table) Estimate() (uint64, error) {
 }
 
 type Target struct {
+	Build  string
 	Name   string
 	Objset uint64
 	Zvol   bool

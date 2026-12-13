@@ -222,7 +222,7 @@ func (m *browser) inspectorView() string {
 		if d.Selected < d.Eligible {
 			coverage = "SAMPLE"
 		}
-		header = fmt.Sprintf("%s %s · %s %d/%d · %d BPs", src, d.At.UTC().Format("060102 15:04Z"),
+		header = fmt.Sprintf("%s %s · %s %d/%d · %d BPs", src, localStamp(d.At),
 			coverage, d.Selected, d.Eligible, d.Summary.Pointers)
 		note = "Observed references · not exclusive ownership or reclaim"
 	}

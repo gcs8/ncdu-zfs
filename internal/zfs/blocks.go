@@ -85,7 +85,7 @@ func (c Collector) blockIdentity(ctx context.Context, s BlockScope) (block.Targe
 	if err != nil || id == 0 {
 		return block.Target{}, 0, errIdentity
 	}
-	t := block.Target{Name: s.Name, Objset: id, Zvol: s.Volume}
+	t := block.Target{Name: s.Name, Objset: id, Zvol: s.Volume, Build: s.Build}
 	rows, err := c.blockQuery(ctx, "zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,createtxg", name)
 	if err != nil {
 		return t, 0, err
@@ -217,7 +217,7 @@ func (c Collector) PlanBlocks(ctx context.Context, s BlockScope) (BlockPlan, err
 	p.Commands = append([][]string{a}, p.read.Commands()...)
 	key, _ := json.Marshal([]any{s.Host, s.Build, s.PoolGUID, s.GUID, p.target, p.Commands,
 		p.Boundary, p.topology, epoch, selectFiles.Files, p.Eligible})
-	p.key = fmt.Sprintf("blocks-v1-%x.json", sha256.Sum256(key))
+	p.key = fmt.Sprintf("blocks-v2-%x.json", sha256.Sum256(key))
 	return p, nil
 }
 

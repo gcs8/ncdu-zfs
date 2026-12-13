@@ -69,7 +69,7 @@ func TestBlockVariants(t *testing.T) {
 			if m == nil {
 				t.Fatal(name)
 			}
-			p, err := parseBP([]byte(m[3]), num([]byte(m[2]), 16), "")
+			p, err := (Target{}).parseBP([]byte(m[3]), num([]byte(m[2]), 16), "")
 			if err != nil {
 				t.Fatal(name, err)
 			}
@@ -91,7 +91,7 @@ func TestBlockVariants(t *testing.T) {
 		"HOLE [L0 ZFS plain file] size=1000L birth=66L",
 		"DVA[0]=<2:0:2000> salt=dead iv=dead:beef [L0 ZFS plain file] fletcher4 lz4 encrypted LE gang dedup single size=10000L/1000P birth=65L/63P fill=1 cksum=unused",
 	} {
-		p, err := parseBP([]byte(row), 0, File)
+		p, err := (Target{}).parseBP([]byte(row), 0, File)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -123,5 +123,23 @@ func TestBoundedSelection(t *testing.T) {
 	v.Rows[0].Span = 100 << 30
 	if _, err = v.Estimate(); err == nil {
 		t.Fatal("dense volume admitted")
+	}
+}
+
+func TestLegacyGangLevels(t *testing.T) {
+	for _, tc := range []struct {
+		level uint64
+		row   string
+	}{
+		{0, "DVA[0]=<0:1000:2000> [L0 ZFS plain file] fletcher4 lz4 unencrypted LE gang unique zero size=10000L/2000P birth=65L/65P fill=1 cksum=1:2:3:4"},
+		{1, "DVA[0]=<0:1000:2000> DVA[1]=<1:2000:2000> [L1 ZFS plain file] fletcher4 lz4 unencrypted LE gang unique single size=20000L/2000P birth=65L/65P fill=4 cksum=1:2:3:4"},
+	} {
+		for _, build := range []string{"zfs-2.1.14-1", "zfs-2.2.2", "zfs-2.3.9", ""} {
+			p, err := (Target{Build: build}).parseBP([]byte(tc.row), tc.level, File)
+			legacy := build == "zfs-2.1.14-1" || build == "zfs-2.2.2"
+			if (err == nil) != legacy || legacy && (!p.gang || p.copies != int(tc.level)+1) {
+				t.Error(build, tc.level, err)
+			}
+		}
 	}
 }

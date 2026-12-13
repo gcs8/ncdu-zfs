@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -76,7 +75,7 @@ func (m *browser) slabView() string {
 		src = "Cached"
 	}
 	title := fmt.Sprintf("%s %s · %s · %s", src, p.flag, slabPages[p.slabPage], known(p.pool.Name))
-	summary := fmt.Sprintf("vdev %d %s · %d slabs · %s", v.ID, v.Class, len(v.Slabs), p.data.At.UTC().Format(time.RFC3339))
+	summary := fmt.Sprintf("vdev %d %s · %d slabs · %s", v.ID, v.Class, len(v.Slabs), localStamp(p.data.At))
 	// Pre-2.3 dumps omit the shift. A separately observed -C tree can
 	// annotate the nominal geometry but must never override free + alloc.
 	if v.Shift != nil {
@@ -84,7 +83,13 @@ func (m *browser) slabView() string {
 	} else if config := m.configs[p.pool]; config != nil {
 		for _, node := range config.Nodes {
 			if node.Depth == 1 && node.ID == v.ID && node.MetaslabShift > 0 {
-				summary += fmt.Sprintf(" · -C %d @%s", node.MetaslabShift, config.At.UTC().Format("060102 15:04Z"))
+				ref := fmt.Sprintf("-C %d @%s", node.MetaslabShift, localStamp(config.At))
+				if len(summary)+len(ref)+7 <= m.width {
+					summary += " · " + ref
+				} else if p.slabPage == 0 {
+					// Keep the observation source and the distinct config timestamp.
+					title = src + " " + p.flag + " · " + ref
+				}
 				break
 			}
 		}
@@ -96,7 +101,7 @@ func (m *browser) slabView() string {
 			n += len(a.Vdevs[i].Slabs)
 			pending = pending || a.Vdevs[i].Pending()
 		}
-		summary = fmt.Sprintf("Pool · %d vdevs · %d slabs · %s", len(a.Vdevs), n, p.data.At.UTC().Format(time.RFC3339))
+		summary = fmt.Sprintf("Pool · %d vdevs · %d slabs · %s", len(a.Vdevs), n, localStamp(p.data.At))
 	}
 	if p.flag == "-mmm" && p.slabPage == 3 {
 		summary = "Pool-wide logs · slab TXGs for selected vdev only"

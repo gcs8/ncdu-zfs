@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/gcs8/ncdu-zfs/internal/block"
+	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -85,5 +86,35 @@ func TestInspectorReviewGate(t *testing.T) {
 	m.key("esc")
 	if ctx.Err() == nil || m.inspector == nil || len(p.plan.Commands) != 0 {
 		t.Fatal("cancel did not invalidate the job")
+	}
+}
+
+func TestM6LocalTime(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.width = 120
+	stamp := time.Unix(1710000123, 0).UTC()
+	want := stamp.Local().Format("2006-01-02 15:04:05 MST")
+	m.key("i")
+	m.inspector.tab = 1
+	m.inspector.data = &zfs.BlockReport{At: stamp, Summary: &block.Summary{}}
+	if !strings.Contains(m.View(), want) {
+		t.Error("inspector timestamp")
+	}
+	m.key("esc")
+	m.key("E")
+	pool := m.evidence.pool
+	cfg := &zfs.Evidence{At: stamp, Nodes: []zfs.DiskNode{{Depth: 1, MetaslabShift: 29}}}
+	m.configs = map[*model.Pool]*zfs.Evidence{pool: cfg}
+	m.evidence.flag = "-m"
+	m.evidence.data = &zfs.Evidence{At: stamp, Allocator: &zfs.Allocator{Vdevs: []zfs.SlabGroup{{Class: "normal"}}}}
+	if strings.Count(m.View(), want) != 2 {
+		t.Error("slab / config timestamps")
+	}
+	m.evidence.flag = "-u"
+	m.evidence.data = &zfs.Evidence{At: stamp, Uber: []zfs.Uber{{Timestamp: uint64(stamp.Unix())}}}
+	m.panelLines()
+	if strings.Count(m.View(), want) != 2 || !strings.Contains(topologyEvidence(cfg)[0], want) {
+		t.Error("evidence / uberblock / topology timestamps")
 	}
 }

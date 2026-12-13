@@ -2,13 +2,17 @@ package zfs
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/block"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
 func TestSanitizedBlockCache(t *testing.T) {
@@ -55,5 +59,79 @@ Indirect blocks:
 	}
 	if got, err := p.CachedBlocks(); err != nil || got == nil || got.Summary.Skipped != 1 {
 		t.Fatal(err)
+	}
+}
+
+type frameIdentity struct{}
+
+func (frameIdentity) Run(_ context.Context, a []string) (runner.Result, error) {
+	if a[3] == "-o" {
+		return runner.Result{Stdout: []byte("tank/fs\t9\t17\tfilesystem\n")}, nil
+	}
+	return runner.Result{}, nil
+}
+
+func printerFrame(t *testing.T, version, flags, mode, tail string) (*block.Summary, error) {
+	t.Helper()
+	scope := BlockScope{Name: "tank/fs", GUID: "9", Build: "zfs-" + version}
+	target, _, err := (Collector{Runner: frameIdentity{}}).blockIdentity(t.Context(), scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := `Dataset tank/fs [ZPL], ID 17, cr_txg 4, 4096, 1 objects
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+    2  1  131072  4096  4096  512  4096  100.00  ZFS plain file
+` + "\tdnode flags: USED_BYTES" + flags + "\n\tdnode maxblkid: 0\n\tgen\t12\n\tmode\t" + mode + "\n\tsize\t0\n" + tail
+	d := block.Decoder{Target: target, Creation: 4, Summary: &block.Summary{}, Want: []block.Object{{ID: 2, Levels: 1, Indirect: 131072, Block: 4096, Disk: 4096, Span: 4096, Kind: block.File}}}
+	for l := range strings.Lines(text) {
+		if err := d.Line([]byte(strings.TrimSuffix(l, "\n"))); err != nil {
+			return nil, err
+		}
+	}
+	return d.Summary, d.Finish()
+}
+
+func TestGangCopyLabels(t *testing.T) {
+	for _, version := range []string{"2.1.14-1", "2.2.2-0ubuntu9.5", "2.3.9+qs1"} {
+		for n, prefix := range []string{
+			"DVA[0]=<0:1000:2000>",
+			"DVA[0]=<0:1000:2000> DVA[1]=<1:2000:2000>",
+			"DVA[0]=<0:1000:2000> DVA[1]=<1:2000:2000> DVA[2]=<2:3000:1000>",
+		} {
+			for _, layout := range []string{"contiguous", "gang"} {
+				for i, label := range []string{"zero", "single", "double", "triple"} {
+					row := fmt.Sprintf("Indirect blocks:\n 0 L0 %s [L0 ZFS plain file] fletcher4 lz4 unencrypted LE %s unique %s "+
+						"size=1000L/1000P birth=65L/65P fill=1 cksum=1:2:3:4\n\t\tsegment [0000000000000000, 0000000000001000) size 4096\n", prefix, layout, label)
+					s, err := printerFrame(t, version, "", "100644", row)
+					want := i == n+1 || layout == "gang" && i == n && !strings.HasPrefix(version, "2.3.")
+					if (err == nil) != want || want && (s.Copies[n+1] != 1 || len(s.Top) != n+1) {
+						t.Errorf("%s %d-DVA %s %s: %v", version, n+1, layout, label, err)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestLegacySpillOnly(t *testing.T) {
+	for _, version := range []string{"2.1.14-1", "2.2.2", "2.3.9"} {
+		for _, flag := range []string{"", " SPILL_BLKPTR"} {
+			s, err := printerFrame(t, version, flag, "100644", "Indirect blocks:\n")
+			want := flag != "" && version == "2.1.14-1"
+			if (err == nil) != want || want && (s.Pointers != 0 || s.Objects != 1) {
+				t.Errorf("%s flags %q: %v", version, flag, err)
+			}
+		}
+	}
+}
+
+func TestSkippedObjectAccounting(t *testing.T) {
+	const spill = "Spill block: DVA[0]=<0:1000:1000> [L0 System attributes] fletcher4 lz4 unencrypted LE contiguous unique single size=1000L/1000P birth=42L/42P fill=1\n"
+	const hole = " 0 L0 HOLE [L0 ZFS plain file] size=1000L birth=42L\n"
+	for _, suffix := range []string{"", hole} {
+		s, err := printerFrame(t, "2.2.2", " SPILL_BLKPTR", "120777", spill+"Indirect blocks:\n"+suffix)
+		if err != nil || !reflect.DeepEqual(s, &block.Summary{Skipped: 1}) {
+			t.Errorf("skipped object contributed: %v", err)
+		}
 	}
 }

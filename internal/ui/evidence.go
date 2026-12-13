@@ -357,7 +357,7 @@ func (p poolPanel) rows() []string {
 		lines = append(lines, "Ring entries (not the active uberblock)")
 	}
 	for _, ub := range e.Uber {
-		stamp := time.Unix(int64(ub.Timestamp), 0).UTC().Format(time.RFC3339)
+		stamp := localStamp(time.Unix(int64(ub.Timestamp), 0))
 		if p.flag == "-lu" {
 			lines = append(lines, fmt.Sprintf("%3d  TXG %-12d  %s  copies %s", ub.Slot, ub.TXG, stamp, report.Text(ub.Copies)))
 			continue
@@ -377,7 +377,7 @@ func (p poolPanel) rows() []string {
 }
 
 func topologyEvidence(e *zfs.Evidence) []string {
-	rows := []string{fmt.Sprintf("MOS config · TXG %d · %s", e.ConfigTXG, e.At.UTC().Format(time.RFC3339)), "VDEV                 ASHIFT  CREATE TXG   GUID"}
+	rows := []string{fmt.Sprintf("MOS config · TXG %d · %s", e.ConfigTXG, localStamp(e.At)), "VDEV                 ASHIFT  CREATE TXG   GUID"}
 	for _, v := range e.Nodes {
 		label := fmt.Sprintf("%s%s-%d", strings.Repeat("  ", min(v.Depth, 8)), report.Text(v.Kind), v.ID)
 		shift := "—"
@@ -424,7 +424,7 @@ func (m *browser) evidenceView() string {
 		if p.cached {
 			kind = "Cached"
 		}
-		header = kind + "  " + p.flag + "  " + p.data.At.UTC().Format(time.RFC3339)
+		header = kind + "  " + p.flag + "  " + localStamp(p.data.At)
 		note = "r refresh plan · ↑↓ scroll"
 	} else if p.plan.Query.Flag != "" {
 		header = "Read plan"

@@ -6,6 +6,7 @@ import (
 	"math/bits"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // No BP identity, physical extent, SA text, cryptographic fields or names
@@ -43,14 +44,18 @@ type pointer struct {
 var (
 	offsetRow = regexp.MustCompile(`^ *([\da-f]+) +L([\da-f]+) +(.+)$`)
 	dva       = regexp.MustCompile(`^DVA\[([012])\]=<([0-9]+):([a-f0-9]+):([a-f0-9]+)> +`)
-	ordinary  = regexp.MustCompile(`^([a-zA-Z0-9_-]+) ([a-zA-Z0-9_-]+) (unencrypted|encrypted|authenticated|indirect-MAC) (LE|BE) (gang|contiguous) (dedup|unique) (single|double|triple) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L/([0-9]+)P fill=([0-9]+)$`)
+	ordinary  = regexp.MustCompile(`^([a-zA-Z0-9_-]+) ([a-zA-Z0-9_-]+) (unencrypted|encrypted|authenticated|indirect-MAC) (LE|BE) (gang|contiguous) (dedup|unique) (zero|single|double|triple) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L/([0-9]+)P fill=([0-9]+)$`)
 	embedded  = regexp.MustCompile(`^et=([02]) ([a-zA-Z0-9_-]+) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L$`)
 	hole      = regexp.MustCompile(`^size=([a-f0-9]+)L birth=([0-9]+)L$`)
 	inner     = regexp.MustCompile(`^\[L(\d+) ([a-zA-Z0-9 _-]+)\] `)
 )
 var codecs = []string{"uncompressed", "off", "lz4", "lzjb", "zle", "zstd", "gzip", "gzip-1", "gzip-2", "gzip-3", "gzip-4", "gzip-5", "gzip-6", "gzip-7", "gzip-8", "gzip-9", "empty", "on"}
 
-func parseBP(raw []byte, level uint64, kind string) (pointer, error) {
+// 2.1 does not print spill BPs. 2.1 and 2.2 can print a gang copy
+// label one below the number of DVAs; the addresses remain authoritative.
+func (t Target) legacySpill() bool { return strings.HasPrefix(t.Build, "zfs-2.1.") }
+
+func (t Target) parseBP(raw []byte, level uint64, kind string) (pointer, error) {
 	p := pointer{level: level}
 	raw, _, _ = bytes.Cut(raw, []byte(" cksum="))
 	for m := dva.FindSubmatch(raw); m != nil; m = dva.FindSubmatch(raw) {
@@ -118,11 +123,20 @@ func parseBP(raw []byte, level uint64, kind string) (pointer, error) {
 		p.fill = 1
 	default:
 		m = ordinary.FindSubmatch(raw)
-		if m == nil || string(m[7]) != [4]string{"", "single", "double", "triple"}[p.copies] {
+		if m == nil {
 			return p, ErrFrame
 		}
 		codec = m[2]
 		p.gang = string(m[5]) == "gang"
+		names := [4]string{"zero", "single", "double", "triple"}
+		if string(m[7]) != names[p.copies] {
+			legacy := t.legacySpill() || strings.HasPrefix(t.Build, "zfs-2.2.")
+			// The old printer decrements only if DVA[2] is small enough.
+			// Unused address slots are zero for one- and two-DVA pointers.
+			if !legacy || !p.gang || p.addresses[2].asize > p.addresses[1].asize/2 || string(m[7]) != names[p.copies-1] {
+				return p, ErrFrame
+			}
+		}
 		p.dedup = string(m[6]) == "dedup"
 		p.logical = num(m[8], 16)
 		p.physical = num(m[9], 16)
@@ -242,10 +256,17 @@ type Decoder struct {
 	obj                                                       Object
 	end                                                       [32]uint64
 	gen, mode, size, segEnd, segBytes, covered, roots, leaves uint64
-	hasGen, hasMode, hasSize, spill, skip                     bool
+	hasGen, hasMode, hasSize, spillFlag, skip                 bool
 }
 
 func (d *Decoder) Line(row []byte) error {
+	if d.state == "spill" {
+		if !bytes.Equal(row, []byte("Indirect blocks:")) {
+			return ErrFrame
+		}
+		d.state = "bp"
+		return nil
+	}
 	if len(row) == 0 {
 		return nil
 	}
@@ -277,16 +298,24 @@ func (d *Decoder) Line(row []byte) error {
 		}
 		*d = Decoder{Target: d.Target, Creation: d.Creation, Want: d.Want, Sizes: d.Sizes, Summary: d.Summary, index: d.index + 1, obj: o, state: "meta"}
 	case "meta":
-		if v, ok := bytes.CutPrefix(row, []byte("\tdnode maxblkid: ")); ok {
-			if num(v, 10) != d.obj.Span/d.obj.Block-1 {
-				return ErrFrame
+		// Only this preamble precedes the unescaped bonus viewers. A name
+		// cannot establish or replace a spill flag once we have passed it.
+		if flags, ok := bytes.CutPrefix(row, []byte("\tdnode flags:")); ok {
+			for _, f := range bytes.Fields(flags) {
+				if string(f) == "SPILL_BLKPTR" {
+					d.spillFlag = true
+				}
 			}
-			d.state = "bonus"
-			return nil
-		}
-		if !bytes.HasPrefix(row, []byte("\tdnode flags:")) && !bytes.Contains(row, []byte(" bonus ")) {
+			d.state = "maxblkid"
+		} else if !bytes.Contains(row, []byte(" bonus ")) {
 			return ErrFrame
 		}
+	case "maxblkid":
+		v, ok := bytes.CutPrefix(row, []byte("\tdnode maxblkid: "))
+		if !ok || num(v, 10) != d.obj.Span/d.obj.Block-1 {
+			return ErrFrame
+		}
+		d.state = "bonus"
 	case "bonus":
 		return d.bonus(row)
 	case "bp", "segments":
@@ -311,12 +340,15 @@ func (d *Decoder) Line(row []byte) error {
 		if l >= d.obj.Levels || off >= d.obj.Span || off < d.end[l] || off%d.obj.Block != 0 {
 			return ErrFrame
 		}
-		p, err := parseBP(m[3], l, d.obj.Kind)
+		p, err := d.Target.parseBP(m[3], l, d.obj.Kind)
 		if err != nil {
 			return err
 		}
 		d.end[l] = off + d.obj.Block
 		if p.hole {
+			if d.skip {
+				return nil
+			}
 			return d.Summary.add(p, false, false)
 		}
 		if l == d.obj.Levels-1 {
@@ -339,24 +371,34 @@ func (d *Decoder) Line(row []byte) error {
 }
 
 func (d *Decoder) bonus(row []byte) error {
+	// There must be exactly one heading per preflighted object. A
+	// premature heading leaves the real one in the BP grammar, where it
+	// fails. A fake intervening object consumes a required ID and cannot
+	// absorb the real object header. No resynchronization after an error.
 	if bytes.Equal(row, []byte("Indirect blocks:")) {
+		if d.spillFlag && !d.Target.legacySpill() {
+			return ErrFrame
+		}
 		d.state = "bp"
 		return nil
 	}
 	if v, ok := bytes.CutPrefix(row, []byte("Spill block: ")); ok {
-		if d.spill {
+		if !d.spillFlag || d.Target.legacySpill() {
 			return ErrFrame
 		}
-		d.spill = true
-		p, err := parseBP(v, 0, "")
+		d.state = "spill"
+		p, err := d.Target.parseBP(v, 0, "")
 		if err != nil {
 			return err
+		}
+		if d.skip {
+			return nil
 		}
 		return d.Summary.add(p, false, true)
 	}
 	// Never retain path, target, directory entries, SA xattrs or any other
 	// bonus text. Non-indented continuations are ambiguous, not data.
-	if row[0] != '\t' {
+	if row[0] != '\t' || bytes.HasPrefix(row, []byte("\tdnode ")) {
 		return ErrFrame
 	}
 	if bytes.HasPrefix(row, []byte("\t\t")) || bytes.HasPrefix(row, []byte("\tSA xattrs:")) {
@@ -385,7 +427,7 @@ func (d *Decoder) bonus(row []byte) error {
 		if d.mode > 0177777 {
 			return ErrFrame
 		}
-		d.skip = d.skip || d.mode&0170000 != 0100000 && d.mode&0170000 != 0040000
+		d.skip = d.mode&0170000 != 0100000 && d.mode&0170000 != 0040000
 	case "size":
 		if d.hasSize {
 			return ErrFrame
@@ -395,15 +437,13 @@ func (d *Decoder) bonus(row []byte) error {
 		if d.size>>63 != 0 {
 			return ErrFrame
 		}
-	case "target":
-		d.skip = true
 	}
 	return nil
 }
 
 func (d *Decoder) finishObject() error {
 	if d.state != "bp" && d.state != "segments" || d.covered != d.segBytes || d.roots != d.leaves ||
-		d.obj.Disk > 0 && d.leaves == 0 && !d.spill {
+		d.obj.Disk > 0 && d.leaves == 0 && !d.spillFlag {
 		return ErrFrame
 	}
 	if d.hasMode && (!d.hasGen || !d.hasSize) {

@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -22,9 +23,10 @@ type FileID struct {
 type Selection struct {
 	OS, Mount string
 	Files     []FileID
+	Ancestors map[string]uint64 `json:"-"`
 }
 
-var numericChild = regexp.MustCompile(`^(?:0[xX])?[0-9][a-fA-F0-9]*$|^0[xX][a-fA-F0-9]+$`)
+var numericChild = regexp.MustCompile(`^(?:0[xX][a-fA-F0-9]*|[0-9][a-fA-F0-9]*)$`)
 var errFile = errors.New("file or mount changed; rescan before inspecting")
 
 // No general stat command is admitted to Run or Replay. No path is printed
@@ -36,20 +38,50 @@ func (s Selection) verify(ctx context.Context, r Runner) error {
 	if _, err := Find(s.OS, s.Mount); err != nil || len(s.Files) > block.MaxObjects {
 		return errDenied
 	}
+	// lstat follows intermediate symlinks. Validate the mount and then
+	// each depth in separate calls before passing any descendant to stat.
+	// This limits traversal, but cannot atomically pin a remote pathname.
+	dev := s.Files[0].Device
+	seen := make(map[string]bool)
+	levels := make(map[int][]FileID)
+	for _, f := range s.Files {
+		if !strings.HasPrefix(f.Path, s.Mount+"/") || path.Clean(f.Path) != f.Path ||
+			strings.Contains(f.Path+"/", "/.zfs/") || strings.ContainsAny(f.Path, "\x00\n\r") ||
+			f.Changed == 0 || f.Inode == 0 || f.Inode>>48 != 0 || f.Device != dev {
+			return errFile
+		}
+		for dir := path.Dir(f.Path); !seen[dir]; dir = path.Dir(dir) {
+			ino := s.Ancestors[dir]
+			if ino == 0 || ino>>48 != 0 || len(seen) >= 65536 {
+				return errFile
+			}
+			seen[dir] = true
+			depth := strings.Count(dir[len(s.Mount):], "/")
+			levels[depth] = append(levels[depth], FileID{Path: dir, Dir: true, Device: dev, Inode: ino})
+			if dir == s.Mount {
+				break
+			}
+		}
+	}
+	for i := 0; i < len(levels); i++ {
+		if err := s.stat(ctx, r, levels[i], true); err != nil {
+			return err
+		}
+	}
+	return s.stat(ctx, r, s.Files, false)
+}
+
+func (s Selection) stat(ctx context.Context, r Runner, rows []FileID, ancestors bool) error {
 	base := []string{"stat", "-c", "%d %i %f %s %Z", "--"}
 	radix := 16
 	if s.OS == "FreeBSD" {
 		base = []string{"/usr/bin/stat", "-f", "%d %i %Op %z %c", "--"}
 		radix = 8
 	}
-	for files := range slices.Chunk(s.Files, block.Batch) {
+	for files := range slices.Chunk(rows, block.Batch) {
 		a := slices.Clone(base)
 		size := 0
 		for _, f := range files {
-			if !strings.HasPrefix(f.Path, s.Mount+"/") || path.Clean(f.Path) != f.Path || strings.Contains(f.Path, "/.zfs/") ||
-				strings.ContainsAny(f.Path, "\x00\n\r") || f.Changed == 0 || f.Inode == 0 || f.Inode>>48 != 0 || f.Device != s.Files[0].Device {
-				return errFile
-			}
 			size += len(f.Path) + 1
 			if size > 64<<10 {
 				return errFile
@@ -86,10 +118,11 @@ func (s Selection) verify(ctx context.Context, r Runner) error {
 			if err != nil || f.Dir && kind != 0040000 || !f.Dir && kind != 0100000 {
 				return errFile
 			}
-			for j, v := range []uint64{f.Device, f.Inode, mode, f.Size, f.Changed} {
-				if j != 2 && fields[j] != strconv.FormatUint(v, 10) {
-					return errFile
-				}
+			if fields[0] != strconv.FormatUint(f.Device, 10) || fields[1] != strconv.FormatUint(f.Inode, 10) {
+				return errFile
+			}
+			if !ancestors && (fields[3] != strconv.FormatUint(f.Size, 10) || fields[4] != strconv.FormatUint(f.Changed, 10)) {
+				return errFile
 			}
 		}
 	}
@@ -126,6 +159,7 @@ func (q Inspection) ObjectRead(ctx context.Context, r Runner, t block.Target, s 
 		return empty, errDenied
 	}
 	s.Files = slices.Clone(s.Files)
+	s.Ancestors = maps.Clone(s.Ancestors)
 	if len(s.Files) > 0 {
 		if err := s.mountMatches(ctx, r, t); err != nil {
 			return empty, err
