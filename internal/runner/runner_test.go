@@ -438,7 +438,7 @@ func TestRemoteSearchPath(t *testing.T) {
 	if !strings.HasPrefix(remote([]string{"x"}), `exec env -i PATH="$PATH":`+sbinPath+" ") {
 		t.Fatal("PATH form must close the quote before the colon")
 	}
-	login := "/tmp/with space:/usr/bin:/bin"
+	login := filepath.Join(t.TempDir(), "with space") + ":/usr/bin:/bin" // private, never world-writable
 	want := login + ":" + sbinPath
 	script := remote([]string{"/bin/sh", "-c", `printf %s "$PATH"`})
 	ran := 0
