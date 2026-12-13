@@ -29,6 +29,7 @@ type poolPanel struct {
 }
 
 var evidenceKeys = map[string]string{
+	"z": "-i", "Z": "-ii", "H": "-h",
 	"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd",
 	"1": "-m", "2": "-mm", "d": "-D", "D": "-DD", "t": "-T", "T": "-TT",
 }
@@ -78,6 +79,10 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 		return nil
 	}
 	if flag := evidenceKeys[k]; flag != "" {
+		if flag == "-ii" && (p.flag != "-i" || p.data == nil || p.cached) {
+			m.notice = "Read a live header first (z, then r if cached)"
+			return nil
+		}
 		if flag == "-DD" && (p.flag != "-D" || p.data == nil) {
 			m.notice = "Run d for a fresh DDT summary first"
 			return nil
@@ -143,6 +148,11 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 
 func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd {
 	previous := m.evidence
+	ds := m.selected()
+	if flag == "-i" && ds == nil {
+		m.notice = "Select a dataset first"
+		return nil
+	}
 	panel := poolPanel{pool: previous.pool, flag: flag, ordinal: ordinal, refresh: !cache}
 	if flag != "-DD" || previous.data == nil {
 		m.evidence = panel
@@ -162,6 +172,18 @@ func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd 
 		var plan zfs.EvidencePlan
 		var err error
 		switch {
+		case flag == "-i":
+			request.Dataset, request.DatasetGUID, request.Volume = ds.Name, ds.Props["guid"].Value, ds.Type == "volume"
+			plan, err = c.PlanEvidence(ctx, request, 0)
+		case flag == "-ii":
+			if previous.plan.Query.Flag == "-ii" {
+				plan, err = c.PlanEvidence(ctx, previous.plan, 0)
+			} else {
+				plan, err = c.PlanIntentCounts(ctx, previous.plan, previous.data)
+			}
+			if err != nil {
+				out.evidence = &previous
+			}
 		case flag == "-DD":
 			switch {
 			case previous.flag == "-D":
@@ -257,7 +279,7 @@ func (m *browser) evidenceLines() []string {
 		return rows
 	}
 	if p.flag == "" {
-		rows := []string{"Kernel inventory · no device read", poolState(p.pool, m.size), "1 slabs   2 stored histogram   Select a vdev before 3", ""}
+		rows := []string{"Kernel inventory · no device read", poolState(p.pool, m.size), "1 slabs   2 stored histogram   Select a vdev before 3", logKeys}
 		rows = append(rows, m.sharingInventory()...)
 		if p.pool.Props["cachefile"].Value == "none" {
 			rows = append(rows, "cachefile=none: zdb unavailable; device discovery disabled.")
@@ -267,6 +289,9 @@ func (m *browser) evidenceLines() []string {
 	if p.data != nil {
 		if p.data.Allocator != nil {
 			return m.slabLines()
+		}
+		if p.data.Logs != nil {
+			return m.logRows()
 		}
 		if p.data.Sharing != nil {
 			return m.sharingRows()
@@ -286,6 +311,12 @@ func (m *browser) evidenceLines() []string {
 		host = "local"
 	}
 	rows := []string{"Host: " + report.Text(host), "Pool GUID " + q.GUID + "  ·  ALLOC " + m.size(p.pool.Allocated)}
+	if q.Logs() {
+		rows = append(rows, "Build: "+report.Text(p.plan.Build))
+		if p.plan.Dataset != "" {
+			rows = append(rows, "Dataset GUID "+p.plan.DatasetGUID)
+		}
+	}
 	if len(p.plan.Leaves) > 0 {
 		rows = append(rows, fmt.Sprintf("Data leaf %d/%d · GUID %s · [ ] select", p.ordinal+1, len(p.plan.Leaves), q.Leaf.GUID))
 	}
@@ -296,6 +327,16 @@ func (m *browser) evidenceLines() []string {
 		rows = append(rows, "zdb may use GiB of source RAM. Output limits do not cap RAM.")
 	}
 	switch q.Flag {
+	case "-i", "-ii", "-h":
+		rows = append(rows, "Source I/O and RAM may be high. Esc cancels.", "30 s · 4 MiB · 4 KiB lines · 16,384 records")
+		if q.Flag == "-h" {
+			rows = append(rows, "Sensitive pool history: discard commands and ioctl payloads.", "Save only time, TXG and event category.")
+		} else {
+			rows = append(rows, "Sensitive dataset log: no names or record details saved.")
+			if q.Flag == "-i" {
+				rows = append(rows, "Header only. Z requests counts with separate consent.")
+			}
+		}
 	case "-D", "-DD", "-T", "-TT":
 		rows = append(rows, "Pool open may be expensive · 30 s, 64 KiB · Esc cancels.", "Kernel dedupratio "+known(p.plan.DedupRatio)+" · DDT bytes "+known(p.plan.TableSize))
 		if q.Flag == "-D" || q.Flag == "-DD" {
@@ -453,6 +494,8 @@ func (m *browser) evidenceView() string {
 	summary := "c config  u uber  l labels  b ring  f flags  s status  1/2 slabs"
 	if p.plan.Query.Sharing() {
 		summary = sharingKeys
+	} else if p.plan.Query.Logs() {
+		summary = logKeys
 	}
 	note := "No implicit zdb reads · choose a source to preview"
 	detail := "↑↓ scroll   Esc close"

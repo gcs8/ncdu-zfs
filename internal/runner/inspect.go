@@ -37,6 +37,7 @@ type Inspection struct {
 	Objects                 Objects
 	deep                    *rebuild
 	share                   *sharingPlan
+	logs                    *logPlan
 }
 
 func decimalID(s string) bool {
@@ -47,7 +48,8 @@ func decimalID(s string) bool {
 // Argv is the complete streaming-only allowlist. No free-form options,
 // numeric ranges, user-entered device paths or recording backend.
 func (q Inspection) Argv() ([]string, error) {
-	if q.share != nil && !q.share.matches(q) || !validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) || q.deep != nil && q.Flag != "-mmm" {
+	if q.logs != nil && !q.logs.matches(q) || q.share != nil && !q.share.matches(q) ||
+		!validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) || q.deep != nil && q.Flag != "-mmm" {
 		return nil, errDenied
 	}
 	a := []string{"zdb", "-U", q.Cache, "-P", q.Flag}
@@ -55,6 +57,17 @@ func (q Inspection) Argv() ([]string, error) {
 		a = append([]string{"sudo", "-n"}, a...)
 	}
 	switch q.Flag {
+	case "-i", "-ii", "-h":
+		if q.logs == nil {
+			return nil, errDenied
+		}
+		name := q.logs.target.Name
+		if q.Flag == "-h" {
+			name = q.Pool
+		} else if name == q.Pool {
+			name += "/"
+		}
+		a = append(a, name)
 	case "-D", "-DD", "-T", "-TT":
 		if q.share == nil {
 			return nil, errDenied
@@ -93,7 +106,7 @@ var errShape = errors.New("unrecognized or incomplete inspection output")
 
 func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) error) (Objects, error) {
 	var none Objects
-	if q.share != nil {
+	if q.share != nil || q.logs != nil {
 		return none, errDenied
 	}
 	a, err := q.Argv()

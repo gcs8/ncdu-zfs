@@ -18,7 +18,7 @@ recordings (`--record`). No configuration is written on an SSH peer. `i`
 opens an [info overlay](docs/ONDISK.md#block-inspector), never a traversal.
 Advanced mode and live meters do not grant zdb consent. The explicit-cache
 safety contract below depends on [PR #23](https://github.com/gcs8/ncdu-zfs/pull/23).
-Future MOS ZAP, history, intent-log and detailed object modes must refuse
+MOS ZAP, history, intent-log and detailed object modes refuse
 raw `--record` before launch. Their stdout can contain checksum salts, ioctl
 payloads, xattr values and symlink targets.
 
@@ -91,6 +91,7 @@ No device enumeration on a cold panel. Only these complete suffixes exist:
   [the separate cached-config branch needs repeated C](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L8538-L8547)).
 - `-u P`, not `-ku`, rewind or checkpoint access.
 - `-l L` and `-lu L` on one data member only.
+- [Intent and history](#intent-and-history-boundary): `-i D`, then `-ii D`; separately `-h P`.
 - [Sharing](#sharing-boundary): `-D P`, `-DD P`; also `-T P`, `-TT P` on 2.2/2.3.
 - `-m P`, `-mm P` or [separately confirmed `-mmm P VDEVID`](#single-vdev-reconstruction).
   No pool-wide `-mmm`, uppercase group switch, extra operands, `-L`,
@@ -156,13 +157,51 @@ non-allocating top-level `hole` or `indirect` slots.
 | MOS feature IDs, reviewed GUIDs, read/write refcounts and enable TXGs | Only typed numbers and known feature identifiers. Retain the source object IDs as provenance, never as authority to execute. |
 | `org.illumos:checksum_salt`, ZAP salts, cryptographic material, BP/DVA text, unknown directory values and diagnostics | Discard at ingress. No raw stdout, stderr, merged PTY tail, record, log or cache entry. A bounded line scratch buffer is cleared after consumption. |
 
-Except for the sharing, allocator and dataset census limits below, use a 30-second maximum inspection,
+Except for the log, sharing, allocator and dataset census limits below, use a 30-second maximum inspection,
 4 MiB stdout and 64 KiB line limit.
 Keep M4’s dedicated SSH watchdog or sudo PTY cancellation path. Each new
 inspection refuses recording and replay before launch. Typed snapshots use
 M4’s local owner-only directory, 0600 exclusive temporary file and atomic
 rename. Failed or incomplete reads never replace good evidence. The version
 comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
+
+### Intent and history boundary
+
+`E` offers three streaming-only actions, never meters. Each requires its
+own fully visible plan and two Enter presses. Recheck the host/backend,
+ZFS build, pool GUID and cache path at plan time and around the read.
+For a dataset also check the name, GUID, objset ID and type. Use 30 s,
+4 MiB of output, 4 KiB per line before trimming and at most 16,384 records
+per command. These limits do not bound source I/O or memory. Refuse
+record/replay and cacheless access. Only sanitized observations can
+replace the previous private snapshot. No `-iii`, `-hh`, aliases or `-v`.
+
+* `z`: `-i D` on a filesystem or volume (`P/` for the root, never bare
+  `P`). Match the dataset header even if the log BP is a hole. Keep the
+  creation TXG, claim TXG, block and record claim sequences, replay
+  sequence and flags when printed. A hole says nothing about past writes.
+* `Z`: `-ii D` requires a live `-i` on the same source within five minutes.
+  Reject changed headers. The record printer already emits type, length,
+  TXG and sequence at this level. Check increasing sequences and reconcile
+  counts against the ordered nonzero histogram, then keep only the totals
+  by type. 2.1 stops at `TX_WRITE2`; 2.2 and 2.3 add four types through
+  `TX_CLONE_RANGE`. A checkpoint can suppress parsing. zdb ignores the
+  return from `zil_parse`: printed counts need not cover the whole chain.
+* `H`: `-h P` projects the host wall clock (zone unknown), optional TXG
+  and a fixed event category. 2.1 prints dated commands and legacy internal
+  events only. 2.2 and 2.3 can omit time and add named events and ioctl
+  records. Consume indented input/output nvlists only inside the matching
+  ioctl. Never keep command strings, names, values, errno or nvlist data.
+  Unknown events map to `other`; ambiguous framing fails the read. Strings
+  are unescaped: a newline can mimic another event. zdb may skip records,
+  and `-h` gives neither wrap state nor the lost-record counter. Treat this
+  as a view of printed lines, not a complete or authenticated audit trail.
+
+| OpenZFS | ZIL printers | Increasing sequence | History printer |
+| --- | --- | --- | --- |
+| 2.1.14 | [zdb_il.c](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb_il.c#L286-L432) | [zil.c](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/module/zfs/zil.c#L431) | [zdb.c](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L2090-L2166) |
+| 2.2.2 | [zdb_il.c](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb_il.c#L334-L485) | [zil.c](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/module/zfs/zil.c#L535) | [zdb.c](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L2217-L2333) |
+| 2.3.9 | [zdb_il.c](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb_il.c#L386-L542) | [zil.c](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/module/zfs/zil.c#L561) | [zdb.c](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L2361-L2477) |
 
 ### Sharing boundary
 

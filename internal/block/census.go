@@ -47,7 +47,7 @@ func (t Target) Count(row []byte) (Header, error) {
 // contain newline-bearing names. Refuse the enclosing record before its
 // first detail line; never search past it for an apparent list or table.
 var (
-	zilHeader   = regexp.MustCompile(`^    ZIL header: claim_txg [0-9]+, claim_blk_seq [0-9]+, claim_lr_seq [0-9]+ replay_seq [0-9]+, flags 0x[0-9a-f]+$`)
+	zilHeader   = regexp.MustCompile(`^    ZIL header: claim_txg ([0-9]+), claim_blk_seq ([0-9]+), claim_lr_seq ([0-9]+) replay_seq ([0-9]+), flags 0x([0-9a-f]+)$`)
 	listLine    = regexp.MustCompile(`^    (Deadlist|Livelist): ([0-9]+) \(([0-9]+)/([0-9]+) comp\), ([0-9]+) entries$`)
 	legacyLine  = regexp.MustCompile(`^    old-format deadlist: object [0-9]+, ([0-9]+) blkptrs, (?:[0-9]+ freed, )?([0-9]+)$`)
 	slotPercent = regexp.MustCompile(`^\tPercent empty: +([0-9]+\.[0-9]{6})$`)
@@ -315,7 +315,7 @@ const zilTime = `(?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|
 func zilLine(s string) *regexp.Regexp { return regexp.MustCompile(`^\t\t\t` + s + `$`) }
 
 var (
-	zilRecord  = regexp.MustCompile(`^\t\t(?:CI-)?(TX_[A-Z0-9_]+) +len +\d{1,20}, txg \d{1,20}, seq \d{1,20}$`)
+	zilRecord  = regexp.MustCompile(`^\t\t(?:CI-)?(TX_[A-Z0-9_]+) +len +(\d{1,20}), txg (\d{1,20}), seq (\d{1,20})$`)
 	zilStat    = regexp.MustCompile(`^\t\t(\w+) +(\d{1,20})$`)
 	zilWrite   = `foid \d{1,20}, offset [\da-f]{1,16}, length [\da-f]{1,16}`
 	zilACL     = zilLine(`foid \d{1,20}, aclcnt \d{1,20}`)
@@ -356,49 +356,63 @@ type censusZIL struct {
 // A header alone is normal. Otherwise require every count, including
 // zeroes at -ddd, before allowing the first non-ZIL row through.
 func (d *CensusDecoder) logRow(row []byte) error {
-	z := d.zil
-	if len(z.pending) > 0 {
-		return z.detail(row, d.Target)
+	done, err := d.zil.consume(row, d.Target, d.Lists)
+	if err != nil || !done {
+		return err
 	}
+	d.stage = "lists"
+	return d.Line(row)
+}
+
+func logOps(build string) []string {
 	ops := zilOps[:]
-	if strings.HasPrefix(d.Target.Build, "zfs-2.1.") {
+	if strings.HasPrefix(build, "zfs-2.1.") {
 		ops = ops[:21] // through TX_WRITE2
 	}
+	return ops
+}
+
+// A non-ZIL row ends the section only after reconciling the printed
+// histogram. The caller must still validate that row in its own grammar.
+func (z *censusZIL) consume(row []byte, target Target, lists bool) (bool, error) {
+	if len(z.pending) > 0 {
+		return false, z.detail(row, target)
+	}
+	ops := logOps(target.Build)
 	if m := zilRecord.FindSubmatch(row); m != nil && z.stat == 0 {
 		op := string(m[1])
 		// Unknown to this version is unknown output, not an active ZIL
 		// that -dd would accept. Check before choosing the message.
 		i := slices.Index(ops, op)
 		if i < 1 {
-			return ErrFrame
+			return false, ErrFrame
 		}
 		// Even an apparent encrypted marker could be a filename.
-		if d.Lists {
+		if lists {
 			z.pending, z.first = zilDetails[op], true
 			if z.pending == nil {
-				return ErrActiveZIL
+				return false, ErrActiveZIL
 			}
 		}
 		z.counts[0]++
 		z.counts[i]++
-		return nil
+		return false, nil
 	}
 
-	for !d.Lists && z.stat < len(ops) && z.counts[z.stat] == 0 {
+	for !lists && z.stat < len(ops) && z.counts[z.stat] == 0 {
 		z.stat++
 	}
 	if m := zilStat.FindSubmatch(row); m != nil {
 		if z.counts[0] == 0 || z.stat >= len(ops) || string(m[1]) != ops[z.stat] || num(m[2], 10) != z.counts[z.stat] {
-			return ErrFrame
+			return false, ErrFrame
 		}
 		z.stat++
-		return nil
+		return false, nil
 	}
 	if z.counts[0] != 0 && z.stat != len(ops) {
-		return ErrFrame
+		return false, ErrFrame
 	}
-	d.stage = "lists"
-	return d.Line(row)
+	return true, nil
 }
 
 func (z *censusZIL) detail(row []byte, t Target) error {

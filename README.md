@@ -206,6 +206,8 @@ checkpoint allocation. Opening it never starts zdb. Choose a source:
 | `l` | `-l` label groups for one verified data device. Choose another member with `[` or `]`. |
 | `b` | `-lu` includes the selected device's uberblock ring. These are candidates, not the selected pool uberblock. |
 | `f` | `-dddd` on MOS object 1 resolves the read, write and optional enable-TXG ZAP IDs. Review and confirm the resolved command separately. Zero references and missing counts are distinct; neither is a byte value. |
+| `z` / `Z` | Selected dataset intent-log header, then counts from a separate read. |
+| `H` | Pool history by host time, TXG when printed and category only. |
 | `d` / `D` | `-D` dedup table classes and sizes, then `-DD` reference histogram. |
 | `t` / `T` | `-T` block cloning totals or `-TT` per vdev, on 2.2 and 2.3. |
 | `1` | `-m` slab geometry, flushed space maps, log maps and removal summaries. |
@@ -222,6 +224,20 @@ new zdb actions. No key loading, discovery, fallback to a backup cache, or
 checkpoint open. `cachefile=none` leaves the kernel views available.
 
 See the [execution and disclosure contract](DESIGN.md#pool-evidence-boundary).
+
+### Intent log and pool history (E → z, Z or H)
+
+`z` shows the selected filesystem or volume's claim and replay fields.
+If the header is cached, press `r` for a new plan. Within five minutes of
+reading a live header, press `Z` to plan a separate read of surviving record
+counts. A missing chain does not mean there were no synchronous writes.
+
+`H` shows the last printed pool events first. The clock is local to the
+source, with no time zone in the output. History can wrap or omit records;
+counts of lost events are unknown. A category is not proof that an operation
+succeeded. No command text, property values or ioctl payloads are saved.
+Unrecognized framing (including some multiline values) stops the read.
+See [limits and supported builds](DESIGN.md#intent-and-history-boundary).
 
 ### Sharing (E → d, D, t or T)
 

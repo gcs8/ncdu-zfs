@@ -376,6 +376,92 @@ func TestHistogramTicketExpiry(t *testing.T) {
 	})
 }
 
+func TestLogConsentAndIdentity(t *testing.T) {
+	dir := ddtLab(t)
+	t.Setenv("LOG_TEST_BUILD", "")
+	t.Setenv("LOG_TEST_REPLACE", "")
+	ctx := t.Context()
+	c := Collector{Runner: runner.Local{}}
+	for name, body := range map[string]string{
+		"zfs": `case "$1" in
+ version) echo "${LOG_TEST_BUILD:-zfs-2.2.2}";;
+ list) id=7; if test -e "$LAB/replaced";then id=8;fi;printf 'tank/log ds\t%s\t12\tfilesystem\n' "$id";; esac`,
+		"zdb": `echo "$4" >>"$LAB/ran"
+ case "$4" in
+ -h) printf 'History:\n2025-01-01.01:01:01 zfs set private=x tank/log\n';;
+ -i|-ii) printf 'Dataset tank/log ds [ZPL], ID 12, cr_txg 18, 1000, 5 objects\n';;
+ *) exit 2;; esac
+ if test -n "$LOG_TEST_REPLACE";then touch "$LAB/replaced";fi`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, flag := range []string{"-h", "-i"} {
+		p := EvidencePlan{Build: "zfs-2.2.2", Query: runner.Inspection{Pool: "tank", GUID: "1000", Flag: flag}}
+		if flag == "-i" {
+			p.Dataset, p.DatasetGUID = "tank/log ds", "7"
+		}
+		for _, backend := range []runner.Runner{&runner.Record{}, &runner.Replay{}} {
+			if _, err := (Collector{Runner: backend}).PlanEvidence(ctx, p, 0); !errors.Is(err, runner.ErrEvidenceMode) {
+				t.Fatal(err)
+			}
+		}
+		p, err := c.PlanEvidence(ctx, p, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("LOG_TEST_BUILD", "zfs-2.3.9")
+		if _, _, err = c.RunEvidence(ctx, p); err == nil {
+			t.Fatal("changed build")
+		}
+		t.Setenv("LOG_TEST_BUILD", "")
+		e, _, err := c.RunEvidence(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = p.Save(e); err != nil {
+			t.Fatal(err)
+		}
+		cached, err := p.Cached()
+		if err != nil || cached == nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "ncdu-zfs", "1000", p.file())
+		raw, err := os.ReadFile(path)
+		if err != nil || bytes.Contains(raw, []byte("private")) || bytes.Contains(raw, []byte("tank")) {
+			t.Fatal("unsafe cache", err)
+		}
+		if flag == "-h" {
+			if err = os.WriteFile(path, bytes.Replace(raw, []byte("set property"), []byte("private"), 1), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err = p.Cached(); err == nil {
+				t.Fatal("free text from cache")
+			}
+			continue
+		}
+		if _, err = c.PlanIntentCounts(ctx, p, cached); err == nil {
+			t.Fatal("cached header ticket")
+		}
+		next, err := c.PlanIntentCounts(ctx, p, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := next.Query.Argv()
+		if err != nil || strings.Join(a, "|") != "zdb|-U|"+dir+"/cache|-P|-ii|tank/log ds" {
+			t.Fatal(a, err)
+		}
+		t.Setenv("LOG_TEST_REPLACE", "yes")
+		if got, _, err := c.RunEvidence(ctx, next); err == nil || got != nil {
+			t.Fatal("dataset replaced during read")
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "ran")); err != nil || string(b) != "-h\n-i\n-ii\n" {
+		t.Fatal("unexpected launches", err)
+	}
+}
+
 func TestDDTConsentAndCache(t *testing.T) {
 	dir := ddtLab(t)
 	ctx := t.Context()
