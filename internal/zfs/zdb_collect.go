@@ -32,7 +32,7 @@ func (c Collector) poolValue(ctx context.Context, pool, property string) (string
 // Resolve cache and pool identity without invoking zdb or trying discovery.
 type poolCache struct{ GUID, Path, Unavailable string }
 
-const sudoCacheHint = "sudo -n could not run test for the cache check; allow /usr/bin/test and zdb with NOPASSWD in sudoers, or use a readable cache without --sudo"
+const sudoCacheHint = "sudo -n could not run test for the cache check; allow test (/usr/bin/test on Linux, /bin/test on FreeBSD) and zdb with NOPASSWD in sudoers, or use a readable cache without --sudo"
 
 func (c Collector) poolCache(ctx context.Context, pool string, sudo bool) (poolCache, error) {
 	var p poolCache

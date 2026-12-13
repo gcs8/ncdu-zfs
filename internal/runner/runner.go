@@ -127,7 +127,7 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 		return r, fmt.Errorf("%w: %w", ErrTransport, ErrNoPTY)
 	}
 	// An SSH failure (255) would otherwise quote raw stderr in the error.
-	if a[0] == "sudo" && a[2] == "test" && r.Exit == 255 {
+	if len(a) > 2 && a[0] == "sudo" && a[2] == "test" && r.Exit == 255 {
 		r.Stderr = []byte("cache check failed")
 	}
 	var stdinHint error

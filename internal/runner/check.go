@@ -33,7 +33,7 @@ func check(a []string, sudo bool) error {
 		a = a[2:]
 		// cachePath accepts arbitrary clean absolute paths. Confine sudo
 		// probes under /etc to ZFS configuration, not system credentials.
-		if a[0] == "test" && len(a) == 3 && strings.HasPrefix(a[2], "/etc/") && !strings.HasPrefix(a[2], "/etc/zfs/") {
+		if a[0] == "test" && len(a) == 3 && (a[2] == "/etc" || strings.HasPrefix(a[2], "/etc/") && !strings.HasPrefix(a[2], "/etc/zfs/")) {
 			return errDenied
 		}
 	}
