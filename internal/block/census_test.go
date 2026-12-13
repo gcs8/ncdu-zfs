@@ -1,6 +1,7 @@
 package block
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -117,6 +118,20 @@ func TestCensusStructuralGuard(t *testing.T) {
 			if got, err := decodeCensus(target, injected, true); err == nil || got != nil || strings.Contains(err.Error(), "private") {
 				t.Fatal("injection admitted")
 			}
+		}
+	}
+}
+
+// An opcode outside the version's table is unknown output, not an active
+// ZIL that -dd would accept: don't send the user there.
+func TestCensusUnknownOpcode(t *testing.T) {
+	const header = "    ZIL header: claim_txg 0, claim_blk_seq 0, claim_lr_seq 0 replay_seq 0, flags 0x0\n"
+	first, body, _ := strings.Cut(typed239, "\n")
+	for build, op := range map[string]string{"zfs-2.2.2": "TX_UNKNOWN", "zfs-2.1.14": "TX_SETSAXATTR"} {
+		log := "\t\t" + op + " len 64, txg 1, seq 1\n"
+		_, err := decodeCensus(Target{Name: "lab pool/my fs", Objset: 123, Build: build}, first+"\n"+header+log+body, true)
+		if !errors.Is(err, ErrFrame) || errors.Is(err, ErrActiveZIL) {
+			t.Errorf("%s %s: got %v, want ErrFrame", build, op, err)
 		}
 	}
 }

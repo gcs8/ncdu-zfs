@@ -366,16 +366,18 @@ func (d *CensusDecoder) logRow(row []byte) error {
 	}
 	if m := zilRecord.FindSubmatch(row); m != nil && z.stat == 0 {
 		op := string(m[1])
+		// Unknown to this version is unknown output, not an active ZIL
+		// that -dd would accept. Check before choosing the message.
+		i := slices.Index(ops, op)
+		if i < 1 {
+			return ErrFrame
+		}
 		// Even an apparent encrypted marker could be a filename.
 		if d.Lists {
 			z.pending, z.first = zilDetails[op], true
 			if z.pending == nil {
 				return ErrActiveZIL
 			}
-		}
-		i := slices.Index(ops, op)
-		if i < 1 {
-			return ErrFrame
 		}
 		z.counts[0]++
 		z.counts[i]++
