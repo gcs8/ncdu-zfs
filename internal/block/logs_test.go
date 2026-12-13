@@ -56,6 +56,33 @@ func TestIntentFraming(t *testing.T) {
 	}
 }
 
+func TestHistoryRequiresTimestamp(t *testing.T) {
+	const stamp = "2025-02-01.23:01:11 "
+	const legacy = "[internal pool import txg:8] private"
+	for _, v := range []string{"zfs-2.2.2", "zfs-2.3.9"} {
+		e, err := decodeLog("-h", v, "History:\n "+stamp+legacy)
+		if err != nil || len(e.Events) != 1 || e.Events[0].Category != "import" || *e.Events[0].TXG != 8 {
+			t.Fatal("dated legacy event", v, err)
+		}
+		for i, row := range []string{
+			stamp + "zfs set com.example:note=line1\n line2 tank",
+			stamp + "ioctl set_prop\n    input:\n        note: line1\n zfs destroy tank/private",
+			"  1234567890123456789[internal x",
+			" " + stamp + "zfs create tank/private",
+			"  " + legacy,
+			" [txg:42] snapshot private",
+			" ioctl create",
+		} {
+			if e, err := decodeLog("-h", v, "History:\n"+row+"\n"); e != nil || err != ErrFrame {
+				t.Errorf("%s case %d: expected generic framing error and no events", v, i)
+			}
+		}
+		if (&Logs{Events: []Event{{Category: "destroy"}}}).Valid("-h", v) {
+			t.Error("accepted undated cached event", v)
+		}
+	}
+}
+
 func TestHistoryProjection(t *testing.T) {
 	const stamp = "2025-02-01.23:01:11 "
 	const start = "History:\n" + stamp

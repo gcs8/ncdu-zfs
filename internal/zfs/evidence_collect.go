@@ -110,7 +110,7 @@ func (c Collector) bindLog(ctx context.Context, p *EvidencePlan) error {
 	if t, guid := q.LogTarget(); t != target || guid != p.DatasetGUID {
 		return errIdentity
 	}
-	return q.CheckLog(c.Runner)
+	return q.CheckLogBinding(c.Runner)
 }
 
 func (c Collector) PlanIntentCounts(ctx context.Context, p EvidencePlan, e *Evidence) (EvidencePlan, error) {
@@ -119,6 +119,9 @@ func (c Collector) PlanIntentCounts(ctx context.Context, p EvidencePlan, e *Evid
 	}
 	p.Query = e.logDetail
 	if err := c.recheck(ctx, p); err != nil {
+		return EvidencePlan{}, err
+	}
+	if err := p.Query.CheckIntentCounts(); err != nil {
 		return EvidencePlan{}, err
 	}
 	return p, nil

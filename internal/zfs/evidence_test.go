@@ -324,14 +324,14 @@ func ddtLab(t *testing.T) string {
 	return dir
 }
 
-// The fixture marks the end of -DD. Advance virtual time when the next
+// The fixture marks the end of -DD or -ii. Advance virtual time when the next
 // command (post-read identity check) requests its deadline, not at admission.
-type histogramClock struct {
+type ticketClock struct {
 	context.Context
 	done string
 }
 
-func (c histogramClock) Deadline() (time.Time, bool) {
+func (c ticketClock) Deadline() (time.Time, bool) {
 	if os.Remove(c.done) == nil {
 		time.Sleep(6 * time.Second)
 	}
@@ -363,7 +363,7 @@ func TestHistogramTicketExpiry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		report, _, err := c.RunEvidence(histogramClock{ctx, filepath.Join(dir, "done")}, plan)
+		report, _, err := c.RunEvidence(ticketClock{ctx, filepath.Join(dir, "done")}, plan)
 		if err != nil || len(report.Sharing.Histogram) != 4 || report.At.Sub(e.At) != 5*time.Minute+time.Second {
 			t.Fatal("lost admitted histogram", time.Since(e.At), err)
 		}
@@ -376,12 +376,11 @@ func TestHistogramTicketExpiry(t *testing.T) {
 	})
 }
 
-func TestLogConsentAndIdentity(t *testing.T) {
+func logLab(t *testing.T) string {
+	t.Helper()
 	dir := ddtLab(t)
 	t.Setenv("LOG_TEST_BUILD", "")
 	t.Setenv("LOG_TEST_REPLACE", "")
-	ctx := t.Context()
-	c := Collector{Runner: runner.Local{}}
 	for name, body := range map[string]string{
 		"zfs": `case "$1" in
  version) echo "${LOG_TEST_BUILD:-zfs-2.2.2}";;
@@ -391,12 +390,55 @@ func TestLogConsentAndIdentity(t *testing.T) {
  -h) printf 'History:\n2025-01-01.01:01:01 zfs set private=x tank/log\n';;
  -i|-ii) printf 'Dataset tank/log ds [ZPL], ID 12, cr_txg 18, 1000, 5 objects\n';;
  *) exit 2;; esac
+ if test "$4" = -ii; then : > "$LAB/done"; fi
  if test -n "$LOG_TEST_REPLACE";then touch "$LAB/replaced";fi`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return dir
+}
+
+func TestIntentTicketExpiry(t *testing.T) {
+	dir := logLab(t)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		c := Collector{Runner: runner.Local{}}
+		p, err := c.PlanEvidence(ctx, EvidencePlan{Build: "zfs-2.2.2", Dataset: "tank/log ds", DatasetGUID: "7",
+			Query: runner.Inspection{Pool: "tank", GUID: "1000", Flag: "-i"}}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, _, err := c.RunEvidence(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(4*time.Minute + 55*time.Second)
+		plan, err := c.PlanIntentCounts(ctx, p, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, _, err := c.RunEvidence(ticketClock{ctx, filepath.Join(dir, "done")}, plan)
+		if err != nil || report.Logs.Intent.Creation != 18 || report.At.Sub(e.At) != 5*time.Minute+time.Second {
+			t.Fatal("lost admitted intent read", time.Since(e.At), err)
+		}
+		if _, err := c.PlanIntentCounts(ctx, p, e); err == nil || !strings.Contains(err.Error(), "expired") {
+			t.Fatal("expired plan", err)
+		}
+		if _, _, err := c.RunEvidence(ctx, plan); err == nil || !strings.Contains(err.Error(), "expired") {
+			t.Fatal("expired dispatch", err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "ran")); err != nil || string(b) != "-i\n-ii\n" {
+			t.Fatal("unexpected launches", err)
+		}
+	})
+}
+
+func TestLogConsentAndIdentity(t *testing.T) {
+	dir := logLab(t)
+	ctx := t.Context()
+	c := Collector{Runner: runner.Local{}}
 	for _, flag := range []string{"-h", "-i"} {
 		p := EvidencePlan{Build: "zfs-2.2.2", Query: runner.Inspection{Pool: "tank", GUID: "1000", Flag: flag}}
 		if flag == "-i" {

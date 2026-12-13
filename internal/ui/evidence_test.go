@@ -196,14 +196,24 @@ func TestUncreatedFDT(t *testing.T) {
 }
 
 func TestExpiredHistogramRefresh(t *testing.T) {
+	testExpiredRefresh(t, "d", "D", "136M", "rerun d")
+}
+
+func TestExpiredIntentRefresh(t *testing.T) {
+	testExpiredRefresh(t, "z", "Z", "No per-type counts", "refresh z")
+}
+
+func testExpiredRefresh(t *testing.T, first, second, observation, notice string) {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
 	t.Setenv("LAB", dir)
 	t.Setenv("XDG_CACHE_HOME", dir)
 	for name, body := range map[string]string{
 		"zpool": `case "$5" in guid) echo 1000;; cachefile) echo "$LAB/cache";; *) exit 1;; esac`,
-		"zfs":   `echo zfs-2.2.2`, "cache": "fixture",
+		"zfs":   `case "$1" in version) echo zfs-2.2.2;; list) printf 'lab pool\t7\t12\tfilesystem\n';; esac`, "cache": "fixture",
 		"zdb": `case "$4" in
+ -i|-ii) printf 'Dataset lab pool [ZPL], ID 12, cr_txg 18, 1000, 5 objects\n';;
  -D) grep -E '^(DDT-|dedup =)' ../sharing/testdata/2.2.2-DD.txt;;
  -DD) cat ../sharing/testdata/2.2.2-DD.txt;; *) exit 1;; esac`,
 	} {
@@ -214,34 +224,38 @@ func TestExpiredHistogramRefresh(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := newBrowser(t.Context(), zfs.Collector{Runner: runner.Local{}}, "")
 		m.inv = &model.Inventory{Version: "zfs-2.2.2", Pools: []*model.Pool{{Name: "lab pool", GUID: "1000", Props: model.Properties{"dedupratio": {Value: "2.12"}}}}}
+		m.inv.Pools[0].Root = &model.Dataset{Name: "lab pool", Type: "filesystem", Props: model.Properties{"guid": {Value: "7"}}}
 		m.prefs.Advanced, m.prefs.ShowZDB = true, true
 		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 		press := func(k string) {
 			if cmd := m.key(k); cmd != nil {
+				if k == "r" && !strings.Contains(m.View(), observation) {
+					t.Error("lost previous result during refresh")
+				}
 				for _, job := range cmd().(tea.BatchMsg) {
 					m.Update(job())
 				}
 			}
 		}
-		for _, k := range []string{"E", "d", "enter", "enter"} {
+		for _, k := range []string{"E", first, "enter", "enter"} {
 			press(k)
 		}
 		time.Sleep(time.Minute) // virtual time
-		for _, k := range []string{"D", "enter", "enter"} {
+		for _, k := range []string{second, "enter", "enter"} {
 			press(k)
 		}
 		before := m.evidence.data
-		if before == nil || !strings.Contains(m.View(), "136M") {
+		if before == nil || !strings.Contains(m.View(), observation) {
 			t.Fatal(m.View())
 		}
-		time.Sleep(4*time.Minute + time.Second) // only the summary has expired
+		time.Sleep(4*time.Minute + time.Second) // only the first read has expired
 		press("r")
-		if m.evidence.data != before || !strings.Contains(m.View(), "136M") || !strings.Contains(m.View(), "rerun d") {
+		if m.evidence.data != before || !strings.Contains(m.View(), observation) || !strings.Contains(m.View(), notice) {
 			t.Fatal(m.View())
 		}
 		press("enter")
 		if m.evidence.armed {
-			t.Fatal("armed expired histogram")
+			t.Fatal("armed expired read")
 		}
 	})
 }

@@ -154,7 +154,7 @@ func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd 
 		return nil
 	}
 	panel := poolPanel{pool: previous.pool, flag: flag, ordinal: ordinal, refresh: !cache}
-	if flag != "-DD" || previous.data == nil {
+	if (flag != "-DD" && flag != "-ii") || previous.data == nil {
 		m.evidence = panel
 		m.detail = cursor{}
 		m.lines = nil
@@ -178,6 +178,9 @@ func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd 
 		case flag == "-ii":
 			if previous.plan.Query.Flag == "-ii" {
 				plan, err = c.PlanEvidence(ctx, previous.plan, 0)
+				if err == nil {
+					err = plan.Query.CheckIntentCounts()
+				}
 			} else {
 				plan, err = c.PlanIntentCounts(ctx, previous.plan, previous.data)
 			}

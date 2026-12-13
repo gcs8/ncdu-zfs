@@ -77,12 +77,21 @@ func (q Inspection) PlanLog(ctx context.Context, r Runner, host, build, guid str
 	return q, err
 }
 
-func (q Inspection) CheckLog(r Runner) error {
+// CheckLogBinding also runs after a read. Expiry gates admission only.
+func (q Inspection) CheckLogBinding(r Runner) error {
 	p := q.logs
-	if p == nil || !p.matches(q) || p.backend != r {
+	if p == nil || !p.matches(q) || p.backend != r || q.Flag == "-ii" && p.first == nil {
 		return errDenied
 	}
-	if q.Flag == "-ii" && (p.first == nil || time.Since(p.at) > 5*time.Minute) {
+	return nil
+}
+
+// CheckIntentCounts uses the live -i ticket, never the age of cached counts.
+func (q Inspection) CheckIntentCounts() error {
+	if q.Flag != "-ii" || q.logs == nil || q.logs.first == nil {
+		return errDenied
+	}
+	if age := time.Since(q.logs.at); age < 0 || age > 5*time.Minute {
 		return errors.New("intent header expired; refresh z first")
 	}
 	return nil
@@ -94,8 +103,13 @@ func (q Inspection) ReadLog(ctx context.Context, r Runner) (*block.Logs, Inspect
 	if err != nil {
 		return nil, none, err
 	}
-	if err = q.CheckLog(r); err != nil {
+	if err = q.CheckLogBinding(r); err != nil {
 		return nil, none, err
+	}
+	if q.Flag == "-ii" {
+		if err := q.CheckIntentCounts(); err != nil {
+			return nil, none, err
+		}
 	}
 	p := q.logs
 	d := block.LogDecoder{Flag: q.Flag, Target: p.target, Build: p.build}

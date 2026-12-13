@@ -29,7 +29,7 @@ type Intent struct {
 }
 type ZILHeader struct{ ClaimTXG, ClaimBlock, ClaimRecord, Replay, Flags uint64 }
 type Event struct {
-	Time     string // host wall clock, not UTC; empty if zdb omitted it
+	Time     string // host wall clock, not UTC
 	TXG      *uint64
 	Category string
 }
@@ -158,8 +158,7 @@ func (l *Logs) Valid(flag, build string) bool {
 			return false
 		}
 		for _, e := range l.Events {
-			if e.Time == "" && strings.HasPrefix(build, "zfs-2.1.") ||
-				e.Time != "" && !wallClock(e.Time) || !slices.Contains(categories, e.Category) {
+			if !wallClock(e.Time) || !slices.Contains(categories, e.Category) {
 				return false
 			}
 		}
@@ -228,29 +227,27 @@ func (d *LogDecoder) event(row []byte) error {
 	}
 	d.ioctl = 0
 	old := strings.HasPrefix(d.Build, "zfs-2.1.")
-	var e Event
-	// 2.2/2.3 prefix only the legacy printer with one additional space.
-	padded := !old && row[0] == ' ' && (bytes.HasPrefix(row, []byte("  [internal ")) || len(row) > 21 && bytes.HasPrefix(row[21:], []byte("[internal ")))
+	// Only the modern legacy-event printer adds a space before the date.
+	padded := !old && row[0] == ' '
 	if padded {
 		row = row[1:]
 	}
-	if !old && row[0] == ' ' {
-		row = row[1:]
-	} else {
-		if len(row) < 21 || row[19] != ' ' || !wallClock(string(row[:19])) {
-			return ErrFrame
-		}
-		e.Time = string(row[:19])
-		row = row[20:]
+	// spa_history timestamps records. Without a date, a command is
+	// indistinguishable from a continuation of an unescaped value.
+	if len(row) < 21 || row[19] != ' ' || !wallClock(string(row[:19])) {
+		return ErrFrame
 	}
-	if len(row) == 0 || row[0] == ' ' && e.Time == "" {
+	e := Event{Time: string(row[:19])}
+	row = row[20:]
+	legacy := bytes.HasPrefix(row, []byte("[internal "))
+	if !old && padded != legacy {
 		return ErrFrame
 	}
 	var tx []byte
 	switch {
-	case bytes.HasPrefix(row, []byte("[internal ")):
+	case legacy:
 		m := legacyEvent.FindSubmatch(row)
-		if m == nil || !old && !padded {
+		if m == nil {
 			return ErrFrame
 		}
 		tx = m[2]

@@ -189,9 +189,12 @@ replace the previous private snapshot. No `-iii`, `-hh`, aliases or `-v`.
   return from `zil_parse`: printed counts need not cover the whole chain.
 * `H`: `-h P` projects the host wall clock (zone unknown), optional TXG
   and a fixed event category. 2.1 prints dated commands and legacy internal
-  events only. 2.2 and 2.3 can omit time and add named events and ioctl
-  records. Consume indented input/output nvlists only inside the matching
-  ioctl. Never keep command strings, names, values, errno or nvlist data.
+  events only. 2.2 and 2.3 add named events and ioctl records. Their
+  printers allow missing times, but the writers timestamp records.
+  Require a date on every event, including cached events, to reject
+  unframed continuations. Consume indented input/output nvlists only
+  inside the matching ioctl. Never keep command strings, names, values,
+  errno or nvlist data.
   Unknown events map to `other`; ambiguous framing fails the read. Strings
   are unescaped: a newline can mimic another event. zdb may skip records,
   and `-h` gives neither wrap state nor the lost-record counter. Treat this
