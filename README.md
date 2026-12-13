@@ -190,6 +190,8 @@ checkpoint allocation. Opening it never starts zdb. Choose a source:
 | `l` | `-l` label groups for one verified data device. Choose another member with `[` or `]`. |
 | `b` | `-lu` includes the selected device's uberblock ring. These are candidates, not the selected pool uberblock. |
 | `f` | `-dddd` on MOS object 1 resolves the read, write and optional enable-TXG ZAP IDs. Review and confirm the resolved command separately. Zero references and missing counts are distinct; neither is a byte value. |
+| `d` / `D` | `-D` dedup table classes and sizes, then `-DD` reference histogram. |
+| `t` / `T` | `-T` block cloning totals or `-TT` per vdev, on 2.2 and 2.3. |
 | `1` | `-m` slab geometry, flushed space maps, log maps and removal summaries. |
 | `2` | `-mm` also reads stored free-region histograms and fragmentation. |
 | `3` | From a fresh `1` or `2` result, plan `-mmm` for the selected top-level vdev only. |
@@ -204,6 +206,31 @@ new zdb actions. No key loading, discovery, fallback to a backup cache, or
 checkpoint open. `cachefile=none` leaves the kernel views available.
 
 See the [execution and disclosure contract](DESIGN.md#pool-evidence-boundary).
+
+### Sharing (E → d, D, t or T)
+
+The opening screen uses inventory only. Dedup and block cloning are pool
+figures. The two compression rows compare the selected dataset's referenced
+and inclusive measurements. `?` means unknown, not zero savings. OpenZFS
+2.1 has no block-cloning statistics.
+
+Press `d` for the dedup table summary. Review the command and press Enter
+twice. `disk` is physical space and `fill` is a block-fill measure, **not
+RAM use**. On 2.1 and 2.2 these are truncated bytes per entry. On 2.3
+they are total bytes. A fast-dedup log may overlap the ZAP table.
+
+From a fresh summary press `D` for the aggregate histogram. A cached summary
+needs `r` and a new confirmation first. Bucket 4 covers 4 through 7 references.
+Read allocated and referenced blocks, logical size, physical size and disk
+size side by side. These quantities are rounded by ZFS, even with `-P`.
+On 2.2 and 2.3 press `t` for the block reference table (BRT) or `T` for
+per-vdev reference counts, used and saved bytes. No address lists.
+
+Each read opens the pool and can use GiB of RAM on the source. The histogram
+requires a live summary no older than five minutes, at most 65,536 entries,
+and at most 32 MiB each for disk including log length and for fill. On 2.3
+all sharing reads require a reported table size at or below 32 MiB. See
+[limits and producer versions](DESIGN.md#sharing-boundary).
 
 ### Metaslabs (E → 1 or 2, then optionally 3)
 

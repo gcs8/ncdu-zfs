@@ -145,7 +145,7 @@ func (d *rebuild) read() (VdevCost, error) {
 }
 
 func (q Inspection) MatchesSource(host, build string) bool {
-	return q.deep == nil || q.deep.host == host && q.deep.build == build
+	return (q.share == nil || q.share.build == build) && (q.deep == nil || q.deep.host == host && q.deep.build == build)
 }
 
 func (q Inspection) CacheFile(host, build string) string {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/sharing"
 )
 
 // Only typed, allowlisted fields survive a line. GUIDs are never parsed as
@@ -23,7 +24,9 @@ type Evidence struct {
 	Objects   []string
 	Features  [3]map[string]uint64
 	ConfigTXG uint64
-	Allocator *Allocator `json:",omitempty"`
+	Allocator *Allocator      `json:",omitempty"`
+	Sharing   *sharing.Report `json:",omitempty"`
+	histogram runner.Inspection
 }
 type DiskNode struct {
 	Kind, GUID                         string

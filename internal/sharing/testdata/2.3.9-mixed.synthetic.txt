@@ -1,0 +1,9 @@
+DDT-sha256: version=1 [FDT]; flags=0x03 [FLAT LOG]; rootobj=42
+DDT-sha256-zap-unique: dspace=32768; mspace=16384; entries=100
+DDT-log-sha256-0: flags=0x00; obj=51; len=4096; txg=9; entries=10
+DDT-log-sha256-1: flags=0x01 [FLUSHING]; obj=52; len=0; txg=0; entries=0
+DDT-sha512: version=1 [FDT]; flags=0x03 [FLAT LOG]; rootobj=60
+DDT-log-sha512-0: flags=0x00; obj=0; len=0; txg=0; entries=0
+DDT-log-sha512-1: flags=0x01 [FLUSHING]; obj=0; len=0; txg=0; entries=0
+
+dedup = 1.00, compress = 1.00, copies = 1.00, dedup * compress / copies = 1.00

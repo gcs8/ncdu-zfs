@@ -36,6 +36,7 @@ type Inspection struct {
 	Leaf                    Leaf
 	Objects                 Objects
 	deep                    *rebuild
+	share                   *sharingPlan
 }
 
 func decimalID(s string) bool {
@@ -46,7 +47,7 @@ func decimalID(s string) bool {
 // Argv is the complete streaming-only allowlist. No free-form options,
 // numeric ranges, user-entered device paths or recording backend.
 func (q Inspection) Argv() ([]string, error) {
-	if !validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) || q.deep != nil && q.Flag != "-mmm" {
+	if q.share != nil && !q.share.matches(q) || !validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) || q.deep != nil && q.Flag != "-mmm" {
 		return nil, errDenied
 	}
 	a := []string{"zdb", "-U", q.Cache, "-P", q.Flag}
@@ -54,6 +55,11 @@ func (q Inspection) Argv() ([]string, error) {
 		a = append([]string{"sudo", "-n"}, a...)
 	}
 	switch q.Flag {
+	case "-D", "-DD", "-T", "-TT":
+		if q.share == nil {
+			return nil, errDenied
+		}
+		a = append(a, q.Pool)
 	case "-C", "-u", "-m", "-mm":
 		a = append(a, q.Pool)
 	case "-mmm":
@@ -87,6 +93,9 @@ var errShape = errors.New("unrecognized or incomplete inspection output")
 
 func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) error) (Objects, error) {
 	var none Objects
+	if q.share != nil {
+		return none, errDenied
+	}
 	a, err := q.Argv()
 	if err != nil {
 		return none, err

@@ -2,12 +2,14 @@ package zfs
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/runner"
@@ -299,5 +301,115 @@ func TestEvidenceRecacheAfterCrash(t *testing.T) {
 	}
 	if b, err := os.ReadFile(stale); err != nil || string(b) != "partial" {
 		t.Fatal("touched foreign temporary file")
+	}
+}
+
+func ddtLab(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	for name, body := range map[string]string{
+		"zpool": `case "$5" in guid) echo 1000;; cachefile) echo "$LAB/cache";; *) exit 1;; esac`,
+		"zfs":   `echo zfs-2.2.2`, "cache": "fixture",
+		"zdb": `case "$4" in
+ -D) printf 'DDT-sha256-zap-unique: 2 entries, size 512 on disk, 256 in core\ndedup = 1.00, compress = 1.00, copies = 1.00, dedup * compress / copies = 1.00\n';;
+ -DD) cat ../sharing/testdata/2.2.2-DD.txt && : > "$LAB/done";; *) exit 1;; esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// The fixture marks the end of -DD. Advance virtual time when the next
+// command (post-read identity check) requests its deadline, not at admission.
+type histogramClock struct {
+	context.Context
+	done string
+}
+
+func (c histogramClock) Deadline() (time.Time, bool) {
+	if os.Remove(c.done) == nil {
+		time.Sleep(6 * time.Second)
+	}
+	return c.Context.Deadline()
+}
+
+func liveDDT(t *testing.T) (Collector, EvidencePlan, *Evidence) {
+	t.Helper()
+	c := Collector{Runner: runner.Local{}}
+	ctx := t.Context()
+	p, err := c.PlanEvidence(ctx, EvidencePlan{Build: "zfs-2.2.2", DedupRatio: "1.00", Query: runner.Inspection{Pool: "lab pool", GUID: "1000", Flag: "-D"}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _, err := c.RunEvidence(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, p, e
+}
+
+func TestHistogramTicketExpiry(t *testing.T) {
+	dir := ddtLab(t)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		c, p, e := liveDDT(t)
+		time.Sleep(4*time.Minute + 55*time.Second)
+		plan, err := c.PlanHistogram(ctx, p, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, _, err := c.RunEvidence(histogramClock{ctx, filepath.Join(dir, "done")}, plan)
+		if err != nil || len(report.Sharing.Histogram) != 4 || report.At.Sub(e.At) != 5*time.Minute+time.Second {
+			t.Fatal("lost admitted histogram", time.Since(e.At), err)
+		}
+		if _, err := c.PlanHistogram(ctx, p, e); err == nil || !strings.Contains(err.Error(), "expired") {
+			t.Fatal("expired plan", err)
+		}
+		if _, _, err := c.RunEvidence(ctx, plan); err == nil || !strings.Contains(err.Error(), "expired") {
+			t.Fatal("expired dispatch", err)
+		}
+	})
+}
+
+func TestDDTConsentAndCache(t *testing.T) {
+	dir := ddtLab(t)
+	ctx := t.Context()
+	c, p, e := liveDDT(t)
+	var err error
+	if err = p.Save(e); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := p.Cached()
+	if err != nil || cached == nil {
+		t.Fatal(err)
+	}
+	if _, err = c.PlanHistogram(ctx, p, cached); err == nil {
+		t.Fatal("cached summary authorized histogram")
+	}
+	plan, err := c.PlanHistogram(ctx, p, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := plan.Query.Argv()
+	if err != nil || strings.Join(a, "|") != "zdb|-U|"+dir+"/cache|-P|-DD|lab pool" {
+		t.Fatal(a, err)
+	}
+	report, _, err := c.RunEvidence(ctx, plan)
+	if err != nil || len(report.Sharing.Histogram) != 4 {
+		t.Fatal(err)
+	}
+	at := e.At
+	e.At = at.Add(time.Minute)
+	if _, err = c.PlanHistogram(ctx, p, e); err == nil {
+		t.Error("future preflight")
+	}
+	e.At = at.Add(-6 * time.Minute)
+	if _, err = c.PlanHistogram(ctx, p, e); err == nil {
+		t.Fatal("stale preflight")
 	}
 }

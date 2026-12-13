@@ -1,12 +1,18 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/sharing"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -79,6 +85,165 @@ func TestEvidenceConsent(t *testing.T) {
 			t.Fatal(m.View())
 		}
 	}
+}
+
+func TestSharingLayout(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.key("E")
+	m.inv.Version = "zfs-2.1.14"
+	if !strings.Contains(strings.Join(m.sharingInventory(), " "), "unsupported") {
+		t.Fatal("CORE indicated clone support")
+	}
+	m.inv.Version = "zfs-2.2.2"
+	m.evidence.pool.Props = model.Properties{"bcloneused": {Value: "0"}}
+	if !strings.Contains(strings.Join(m.sharingInventory(), " "), "used 0 B  saved ?") {
+		t.Fatal("missing clone stats presented as zero")
+	}
+	m.selected().Name = "tank/" + strings.Repeat("long name ", 6) + "data"
+	for _, w := range []int{68, 80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
+		m.panelLines()
+		if view := m.View(); !strings.Contains(view, "dedup ?") || !strings.Contains(view, "cloned ?") {
+			t.Errorf("%d: clipped dataset attribution: %s", w, view)
+		}
+	}
+	b, err := os.ReadFile("../sharing/testdata/2.2.2-DD.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := sharing.Decoder{Flag: "-DD", Version: 2}
+	for _, line := range strings.Split(string(b), "\n") {
+		if err := d.Line([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := d.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.evidence.flag = "-DD"
+	m.evidence.data = &zfs.Evidence{Sharing: r}
+	for _, width := range []int{68, 80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		m.panelLines()
+		view := m.View()
+		if lipgloss.Width(view) > width || lipgloss.Height(view) > 24 || !strings.Contains(view, "136M  136M  136M") || !strings.Contains(view, "B/entry") {
+			t.Fatal(view)
+		}
+	}
+}
+
+func TestPendingFootprint(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.key("E")
+	m.evidence.flag = "-D"
+	m.evidence.data = &zfs.Evidence{Sharing: &sharing.Report{Empty: true, Tables: []sharing.Table{{
+		Checksum: "sha256", Fast: true, Logged: true,
+		Classes: []sharing.Class{{Name: "unique", Entries: 1, Total: &sharing.Sizes{Disk: 32768}}},
+		Logs:    []sharing.Log{{Length: 4096, Entries: 1}, {Flushing: true}},
+	}}}}
+	m.panelLines()
+	view := m.View()
+	if !strings.Contains(view, "unflushed") || !strings.Contains(view, "32768") || !strings.Contains(view, "4096") || strings.Contains(view, "DDT · dedup") {
+		t.Fatal(view)
+	}
+}
+
+func TestUncreatedFDT(t *testing.T) {
+	// Synthetic zfs-2.3.9 summaries, including a populated sibling table.
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\ncat ../sharing/testdata/2.3.9-$5.synthetic.txt\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, pool := range []string{"uncreated", "mixed"} {
+		q := runner.Inspection{Pool: pool, GUID: "1000", Cache: "/lab/cache", Flag: "-D"}
+		plan, err := q.PlanSharing("zfs-2.3.9", "1.00", "32768")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, next, err := plan.ReadSharing(t.Context(), runner.Local{})
+		if err != nil {
+			t.Error(pool, err)
+			continue
+		}
+		m := &browser{width: 68}
+		m.evidence.flag = "-D"
+		m.evidence.data = &zfs.Evidence{Sharing: r}
+		rows := strings.Join(m.sharingRows(), "\n")
+		if !strings.Contains(rows, "no entries (logs not created)") || strings.Contains(rows, "unflushed") {
+			t.Fatal(rows)
+		}
+		if pool == "uncreated" {
+			if !r.Empty || r.Ratio != nil || next.CheckHistogram() == nil {
+				t.Fatal(rows)
+			}
+			continue
+		}
+		if len(r.Tables) != 2 || r.Tables[1].Checksum != "sha512" || len(r.Tables[1].Classes) != 0 ||
+			!strings.Contains(rows, "sha512") || next.CheckHistogram() != nil {
+			t.Fatal(rows)
+		}
+		first := r.Tables[0]
+		if first.Checksum != "sha256" || len(first.Classes) != 1 || first.Classes[0].Entries != 100 ||
+			*first.Classes[0].Total != (sharing.Sizes{Disk: 32768, Fill: 16384}) ||
+			first.Logs[0] != (sharing.Log{Length: 4096, TXG: 9, Entries: 10}) || r.Ratio.Dedup != "1.00" {
+			t.Fatal(rows)
+		}
+	}
+}
+
+func TestExpiredHistogramRefresh(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	for name, body := range map[string]string{
+		"zpool": `case "$5" in guid) echo 1000;; cachefile) echo "$LAB/cache";; *) exit 1;; esac`,
+		"zfs":   `echo zfs-2.2.2`, "cache": "fixture",
+		"zdb": `case "$4" in
+ -D) grep -E '^(DDT-|dedup =)' ../sharing/testdata/2.2.2-DD.txt;;
+ -DD) cat ../sharing/testdata/2.2.2-DD.txt;; *) exit 1;; esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		m := newBrowser(t.Context(), zfs.Collector{Runner: runner.Local{}}, "")
+		m.inv = &model.Inventory{Version: "zfs-2.2.2", Pools: []*model.Pool{{Name: "lab pool", GUID: "1000", Props: model.Properties{"dedupratio": {Value: "2.12"}}}}}
+		m.prefs.Advanced, m.prefs.ShowZDB = true, true
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		press := func(k string) {
+			if cmd := m.key(k); cmd != nil {
+				for _, job := range cmd().(tea.BatchMsg) {
+					m.Update(job())
+				}
+			}
+		}
+		for _, k := range []string{"E", "d", "enter", "enter"} {
+			press(k)
+		}
+		time.Sleep(time.Minute) // virtual time
+		for _, k := range []string{"D", "enter", "enter"} {
+			press(k)
+		}
+		before := m.evidence.data
+		if before == nil || !strings.Contains(m.View(), "136M") {
+			t.Fatal(m.View())
+		}
+		time.Sleep(4*time.Minute + time.Second) // only the summary has expired
+		press("r")
+		if m.evidence.data != before || !strings.Contains(m.View(), "136M") || !strings.Contains(m.View(), "rerun d") {
+			t.Fatal(m.View())
+		}
+		press("enter")
+		if m.evidence.armed {
+			t.Fatal("armed expired histogram")
+		}
+	})
 }
 
 type interruptEvidence struct{ *browser }

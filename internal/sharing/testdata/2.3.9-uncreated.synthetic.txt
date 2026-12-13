@@ -1,0 +1,4 @@
+DDT-sha256: version=1 [FDT]; flags=0x03 [FLAT LOG]; rootobj=42
+DDT-log-sha256-0: flags=0x00; obj=0; len=0; txg=0; entries=0
+DDT-log-sha256-1: flags=0x01 [FLUSHING]; obj=0; len=0; txg=0; entries=0
+All DDTs are empty

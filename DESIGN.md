@@ -54,7 +54,7 @@ Allowed:
   `-Hpvy`, `-Hpvly`, `-Hpvqy`, `-Hpvry` or `-Hpvwy`. These skip the first
   report and exit after one interval. Keep the original `iostat -v P`
   one-shot. No script flags, arbitrary counts or interval loops.
-- `zdb` uses fixed templates: buffered `-P -Lbbbs POOL` or `-D POOL`,
+- `zdb` uses fixed templates: buffered `-P -Lbbbs POOL`,
   plus [streaming evidence](#pool-evidence-boundary) and the
   [dataset census](#dataset-census-boundary).
   Require leading `-U` with a
@@ -91,6 +91,7 @@ No device enumeration on a cold panel. Only these complete suffixes exist:
   [the separate cached-config branch needs repeated C](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L8538-L8547)).
 - `-u P`, not `-ku`, rewind or checkpoint access.
 - `-l L` and `-lu L` on one data member only.
+- [Sharing](#sharing-boundary): `-D P`, `-DD P`; also `-T P`, `-TT P` on 2.2/2.3.
 - `-m P`, `-mm P` or [separately confirmed `-mmm P VDEVID`](#single-vdev-reconstruction).
   No pool-wide `-mmm`, uppercase group switch, extra operands, `-L`,
   `-mmmm`, or `--allocated-map`.
@@ -155,13 +156,110 @@ non-allocating top-level `hole` or `indirect` slots.
 | MOS feature IDs, reviewed GUIDs, read/write refcounts and enable TXGs | Only typed numbers and known feature identifiers. Retain the source object IDs as provenance, never as authority to execute. |
 | `org.illumos:checksum_salt`, ZAP salts, cryptographic material, BP/DVA text, unknown directory values and diagnostics | Discard at ingress. No raw stdout, stderr, merged PTY tail, record, log or cache entry. A bounded line scratch buffer is cleared after consumption. |
 
-Except for the allocator and dataset census limits below, use a 30-second maximum inspection,
+Except for the sharing, allocator and dataset census limits below, use a 30-second maximum inspection,
 4 MiB stdout and 64 KiB line limit.
 Keep M4’s dedicated SSH watchdog or sudo PTY cancellation path. Each new
 inspection refuses recording and replay before launch. Typed snapshots use
 M4’s local owner-only directory, 0600 exclusive temporary file and atomic
 rename. Failed or incomplete reads never replace good evidence. The version
 comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
+
+### Sharing boundary
+
+`E` displays `dedupratio`, `bcloneused`, `bclonesaved` and `bcloneratio`
+from the existing `zpool get -Hp ... all` inventory. There are no additional
+property queries for sharing. The selected dataset's referenced and inclusive
+compression rows come from `zfs get ... all`. Do not apportion pool savings.
+
+Only `zdb -U CACHE -P` with one of the following complete suffixes crosses
+the streaming inspection boundary. Each needs its own preview and double
+confirmation. The normal sudo, timeout, cancellation, GUID and cache checks
+apply. Compare the inventory build with `zfs version` before and after the
+read. Reject unknown release families and unrecognized output. No buffered
+`-D`, Record, Replay, alternate paths or additional operands.
+
+- `-D P` on 2.1, 2.2 or 2.3: class and ratio summary. Require a valid
+  inventory dedupratio. Even 1.00x does **not** bound table size. On 2.3
+  require `dedup_table_size` and refuse any sharing read above 32 MiB:
+  opening the pool can load fast-dedup logs even for a BRT query. On
+  older versions there is no such cheap measurement. `-D` reads object
+  statistics, not entries. It is the explicit preflight, never automatic.
+- `-DD P`: aggregate histogram only. Require a successful, nonempty live
+  `-D` from the same query and backend in the last five minutes. Recheck
+  expiry at dispatch, not after the read. Recheck pool identity, cache,
+  version and size limits on the response. Reject over 65,536
+  ZAP plus log entries, 32 MiB disk plus log length, or 32 MiB fill.
+  Charge each legacy size conservatively as `(truncated + 1) * entries`
+  **only for admission**, checking before multiplication. Never display
+  this as a measured total. The 2.3 printer supplies total bytes instead.
+  Fill means fill count times data block size, not measured RAM. Log
+  records can supersede ZAP values. Do not sum them to infer unique data.
+- `-T P` and `-TT P` on 2.2 and 2.3 only. Require contiguous vdev ordinals,
+  at most 256, and reconcile reported used and saved with the pool summary
+  at `-TT`. Explicit empty vdev slots have no measured counters. There is
+  no footer or advertised slot count to detect a missing trailing empty slot.
+
+No `-DDD` (optional age walk), four or more D's (entries), `-S`, or three
+or more T's (addresses on 2.2). At `-D` even a summary can contain a log
+checkpoint key. Validate that line only in bounded scratch, then discard it.
+Never retain raw checksums, addresses, object IDs or arbitrary text. Require
+ordered checksum and class records, paired logs, the fixed histogram header,
+ascending power-of-two bucket floors, Total and the final ratio for nonempty
+aggregates.
+`libzutil` prints **rounded binary units even with -P**. Preserve those tokens
+without rescaling. Zero-block buckets are not printed. Missing classes are
+not observations of zero. Cache only typed results (128 KiB maximum), keyed
+by host, build, GUID and exact argv. Cached data cannot authorize a read.
+
+**Measurements and product limits.** The Linux 2.2.2 lab at 65,536 entries
+produced 220 B at `-D` and 848 B at `-DD` in 1.49 s and 1.48 s (26,936 and
+27,776 KiB peak RSS). The conservative disk and fill charges were 15,511,552
+and 10,604,544 B. The two 32 MiB ceilings leave more than 2x headroom at
+that tested count. One additional entry blocked `-DD`. CORE 2.1.14 with
+256 entries produced 771 B at `-DD` in 1.59 s (42,480 KiB RSS). The
+2.2.2 `-TT` fixture had one vdev and 64 references. A 64 KiB stdout cap
+allows 256 bytes per vdev on average including the header, or all 64 DDT
+buckets with class and log headers. Limit each line to 256 bytes during
+reads and each invocation to 30 seconds. These limits constrain the reader,
+not pool-open I/O or source memory. Active pools can change during a read.
+
+**Producer references.** Paths below are relative to the matching upstream
+`zfs-` tag, not the appliance patch level. The 2.1.14 and 2.2.2 fixtures
+are lab captures with trailing whitespace stripped. The populated 2.3.9
+FDT example is synthetic, derived from the printer, not appliance evidence.
+
+| Version | `cmd/zdb/zdb.c` | Histogram (`lib/libzutil`) | Object names and classes (`module/zfs`) | Inventory (`lib/libzfs/libzfs_pool.c`) |
+| --- | --- | --- | --- | --- |
+| 2.1.14 | ratios 1929–1947, per-entry 1951–1985, empty/aggregate 2004–2038; no T at 8345–8347 | `zutil_pool.c:35–97`, `zutil_nicenum.c:61–185` | `ddt.c:53–57,253–258`, `ddt_zap.c:159`, `zio_checksum.c:177–198` | 389–397 |
+| 2.2.2 | ratios 1989–2008, per-entry 2011–2045, empty/aggregate 2064–2095, BRT 2098–2144, exact numbers 998–1013 | `zutil_pool.c:35–97`, `zutil_nicenum.c:61–185` | `ddt.c:54–58,254–259`, `ddt_zap.c:159`, `zio_checksum.c:177–201`, `brt.c:1063–1093` | 343–350,386–396 |
+| 2.3.9 | ratios 1994–2013, paired logs/checkpoint 2016–2065, totals 2078–2111, headers 2130–2165, empty/aggregate and age walk 2168–2200, BRT 2221–2261, exact numbers 931–946 | `zutil_pool.c:37–99`, `zutil_nicenum.c:62–186` | `ddt.c:293–310,625–630,1499–1564`, `ddt_zap.c:249`, `zio_checksum.c:184–208`, `brt.c:900–938` | 379–388,424–434 |
+
+Name templates: `include/sys/dmu.h` lines 376, 377, 399–402 respectively.
+For 2.3.9 see `include/sys/ddt.h:46–48`, `include/sys/ddt_impl.h:122–123`,
+`module/zfs/ddt_log.c:646–678` for log roles, `module/zfs/spa.c:444–454`
+and `module/zfs/ddt_stats.c:183–281` for table size and log accounting.
+
+- **Log pairs (2.3.9).** `cmd/zdb/zdb.c:2016–2051` prints both slots.
+  A quota refusal or pruned-block clone can leave a newly configured
+  table empty (`module/zfs/ddt.c:1163–1169,1298–1305,2502–2529`,
+  `brt.c:1253–1256`). Sync creates the directory even with no entries,
+  but skips log creation and the empty-table teardown (`ddt.c:2352–2362,
+  2253–2257,2095–2096,2200–2204`). Missing objects leave the initial
+  slots intact (`ddt_log.c:549–550,749–760`). Accept two zero objects only
+  with no classes, counters or checkpoint and only slot 1 FLUSHING.
+  `module/zfs/ddt_log.c:135–139,194–200` creates
+  both objects at first append, not one per swap. Lines 749–760 set one
+  FLUSHING role before use, 427–430 and 477–491 preserve or exchange it,
+  and 669–677 verify it on load. Skipping a flush (`ddt.c:2077–2082`)
+  cannot explain a missing peer or two active logs. Reject both shapes.
+- **Empty aggregate with pending deletes (2.3.9).** `ddt.c:1332–1347,
+  1950–1955,2251–2292` removes the old histogram contribution before
+  the ZAP key disappears. `ddt_log.c:736–738` rebuilds log statistics,
+  but `ddt_stats.c:113–125,254–281` skips zero-reference keys.
+  `cmd/zdb/zdb.c:2093–2104,2160–2181` can therefore print ZAP and log
+  counts before `All DDTs are empty`. Each remaining ZAP key needs a
+  covering log entry in that table. Show the unflushed footprint, not
+  savings. An empty aggregate never authorizes a histogram.
 
 ### Single-vdev reconstruction
 

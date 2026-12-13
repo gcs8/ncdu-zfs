@@ -28,7 +28,10 @@ type poolPanel struct {
 	status                          []string
 }
 
-var evidenceKeys = map[string]string{"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd", "1": "-m", "2": "-mm"}
+var evidenceKeys = map[string]string{
+	"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd",
+	"1": "-m", "2": "-mm", "d": "-D", "D": "-DD", "t": "-T", "T": "-TT",
+}
 
 func (m *browser) evidenceKey(k string) tea.Cmd {
 	p := &m.evidence
@@ -75,6 +78,10 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 		return nil
 	}
 	if flag := evidenceKeys[k]; flag != "" {
+		if flag == "-DD" && (p.flag != "-D" || p.data == nil) {
+			m.notice = "Run d for a fresh DDT summary first"
+			return nil
+		}
 		return m.prepareEvidence(flag, 0, true)
 	}
 	switch k {
@@ -122,6 +129,7 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 		if p.armed {
 			return m.runEvidence()
 		}
+		m.notice = ""
 		p.armed = true
 	default:
 		if p.data != nil && p.data.Allocator != nil && p.slabPage == 0 {
@@ -136,17 +144,39 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd {
 	previous := m.evidence
 	panel := poolPanel{pool: previous.pool, flag: flag, ordinal: ordinal, refresh: !cache}
-	m.evidence = panel
-	m.detail = cursor{}
-	m.lines = nil
+	if flag != "-DD" || previous.data == nil {
+		m.evidence = panel
+		m.detail = cursor{}
+		m.lines = nil
+	}
+	m.notice = ""
 	opts, c, build := m.metadata, m.collector, m.inv.Version
 	return m.background(func(ctx context.Context) result {
 		out := result{job: ctx, evidence: &panel}
 		p := panel.pool
-		request := zfs.EvidencePlan{Host: opts.Host, Build: build, Query: runner.Inspection{Pool: p.Name, GUID: p.GUID, Sudo: opts.Sudo, Flag: flag}}
+		request := zfs.EvidencePlan{
+			Host: opts.Host, Build: build,
+			DedupRatio: p.Props["dedupratio"].Value, TableSize: p.Props["dedup_table_size"].Value,
+			Query: runner.Inspection{Pool: p.Name, GUID: p.GUID, Sudo: opts.Sudo, Flag: flag},
+		}
 		var plan zfs.EvidencePlan
 		var err error
 		switch {
+		case flag == "-DD":
+			switch {
+			case previous.flag == "-D":
+				plan, err = c.PlanHistogram(ctx, previous.plan, previous.data)
+			case previous.plan.Query.Flag == "-DD":
+				plan, err = c.PlanEvidence(ctx, previous.plan, 0)
+				if err == nil {
+					err = plan.Query.CheckHistogram()
+				}
+			default:
+				err = fmt.Errorf("run d for a fresh summary first")
+			}
+			if err != nil && previous.data != nil {
+				out.evidence = &previous
+			}
 		case flag == "-mmm" && previous.flag == "-mmm":
 			if previous.plan.Query.Flag != "-mmm" {
 				out.err = fmt.Errorf("return to summary 1 or 2 and select a vdev")
@@ -165,6 +195,9 @@ func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd 
 			plan, err = c.PlanEvidence(ctx, request, ordinal)
 		}
 		if err != nil {
+			if (flag == "-D" || flag == "-T" || flag == "-TT") && (previous.flag == "" || previous.data != nil) {
+				out.evidence = &previous
+			}
 			out.err = err
 			return out
 		}
@@ -225,6 +258,7 @@ func (m *browser) evidenceLines() []string {
 	}
 	if p.flag == "" {
 		rows := []string{"Kernel inventory · no device read", poolState(p.pool, m.size), "1 slabs   2 stored histogram   Select a vdev before 3", ""}
+		rows = append(rows, m.sharingInventory()...)
 		if p.pool.Props["cachefile"].Value == "none" {
 			rows = append(rows, "cachefile=none: zdb unavailable; device discovery disabled.")
 		}
@@ -233,6 +267,9 @@ func (m *browser) evidenceLines() []string {
 	if p.data != nil {
 		if p.data.Allocator != nil {
 			return m.slabLines()
+		}
+		if p.data.Sharing != nil {
+			return m.sharingRows()
 		}
 		return p.rows()
 	}
@@ -255,10 +292,15 @@ func (m *browser) evidenceLines() []string {
 	rows = append(rows, "", "Exact command:")
 	rows = append(rows, report.Command(a...))
 	rows = append(rows, "", "Read-only raw devices · active pool state can change.")
-	if q.Allocator() {
+	if q.Allocator() || q.Sharing() {
 		rows = append(rows, "zdb may use GiB of source RAM. Output limits do not cap RAM.")
 	}
 	switch q.Flag {
+	case "-D", "-DD", "-T", "-TT":
+		rows = append(rows, "Pool open may be expensive · 30 s, 64 KiB · Esc cancels.", "Kernel dedupratio "+known(p.plan.DedupRatio)+" · DDT bytes "+known(p.plan.TableSize))
+		if q.Flag == "-D" || q.Flag == "-DD" {
+			rows = append(rows, "Histogram limits: 65,536 entries, 32 MiB disk/log and fill.")
+		}
 	case "-m", "-mm":
 		rows = append(rows, "Pool-wide slab, log and removal reads · 30 s, 64 MiB limit.")
 	case "-mmm":
@@ -409,6 +451,9 @@ func (m *browser) evidenceView() string {
 		return m.slabView()
 	}
 	summary := "c config  u uber  l labels  b ring  f flags  s status  1/2 slabs"
+	if p.plan.Query.Sharing() {
+		summary = sharingKeys
+	}
 	note := "No implicit zdb reads · choose a source to preview"
 	detail := "↑↓ scroll   Esc close"
 	if p.status != nil {
