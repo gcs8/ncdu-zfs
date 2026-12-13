@@ -61,14 +61,14 @@ func (c Collector) blockQuery(ctx context.Context, argv ...string) (string, erro
 	return strings.TrimSuffix(string(res.Stdout), "\n"), nil
 }
 
-func (c Collector) blockIdentity(ctx context.Context, s BlockScope) (block.Target, uint64, error) {
+func (c Collector) objset(ctx context.Context, s BlockScope) (block.Target, error) {
 	name, _, snap := strings.Cut(s.Name, "@")
 	if !runner.ValidDataset(name) || s.GUID == "" {
-		return block.Target{}, 0, errIdentity
+		return block.Target{}, errIdentity
 	}
 	data, err := c.blockQuery(ctx, "zfs", "list", "-Hp", "-o", "name,guid,objsetid,type", s.Name)
 	if err != nil {
-		return block.Target{}, 0, err
+		return block.Target{}, err
 	}
 	v := strings.Split(data, "\t")
 	kind := "filesystem"
@@ -79,13 +79,21 @@ func (c Collector) blockIdentity(ctx context.Context, s BlockScope) (block.Targe
 		kind = "snapshot"
 	}
 	if len(v) != 4 || v[0] != s.Name || v[1] != s.GUID || v[3] != kind {
-		return block.Target{}, 0, errIdentity
+		return block.Target{}, errIdentity
 	}
 	id, err := strconv.ParseUint(v[2], 10, 64)
 	if err != nil || id == 0 {
-		return block.Target{}, 0, errIdentity
+		return block.Target{}, errIdentity
 	}
-	t := block.Target{Name: s.Name, Objset: id, Zvol: s.Volume, Build: s.Build}
+	return block.Target{Name: s.Name, Objset: id, Zvol: s.Volume, Build: s.Build}, nil
+}
+
+func (c Collector) blockIdentity(ctx context.Context, s BlockScope) (block.Target, uint64, error) {
+	t, err := c.objset(ctx, s)
+	if err != nil {
+		return t, 0, err
+	}
+	name, _, snap := strings.Cut(s.Name, "@")
 	rows, err := c.blockQuery(ctx, "zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,createtxg", name)
 	if err != nil {
 		return t, 0, err

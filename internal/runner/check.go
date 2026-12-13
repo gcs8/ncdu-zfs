@@ -114,7 +114,7 @@ func check(a []string, sudo bool) error {
 		}
 		// Sensitive inspection templates require the separate streaming gate.
 		if len(a) == 6 && a[3] == "-P" && a[4] == "-Lbbbs" && validPool(a[5]) ||
-			len(a) == 5 && (a[3] == "-D" || a[3] == "-dd") {
+			len(a) == 5 && a[3] == "-D" {
 			return nil
 		}
 	case "cat":

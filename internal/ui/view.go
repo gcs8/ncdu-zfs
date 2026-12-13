@@ -135,6 +135,9 @@ func (m *browser) view() string {
 
 // Hints are ordered by priority; help and exit always have reserved space.
 func (m *browser) keybar(hints ...string) string {
+	if m.inspector != nil && m.inspector.tab == censusTab {
+		return "o objects   l lists   r new count   ↑↓ scroll   Esc close"
+	}
 	if m.inspector != nil {
 		return "Tab pages   ↑↓ scroll   Enter confirm   r replan   Esc close"
 	}

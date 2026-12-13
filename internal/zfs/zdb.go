@@ -51,7 +51,7 @@ type ZDB struct {
 
 var objectCount = regexp.MustCompile(`(?m)^Dataset [^\n]*, ([0-9]+) objects\b`)
 
-// ParseObjectCount accepts both -d and -dd (which appends a rootbp).
+// ParseObjectCount accepts dataset headers with or without a root BP.
 func ParseObjectCount(data []byte) (int64, error) {
 	if match := objectCount.FindSubmatch(data); match != nil {
 		return strconv.ParseInt(string(match[1]), 10, 64)

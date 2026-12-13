@@ -13,12 +13,12 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/report"
-
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
 // An overlay owns its own cursor, never the file stack or snapshot marks.
 type inspector struct {
+	census              censusPanel
 	d                   *model.Dataset
 	scope               zfs.BlockScope
 	label, allocation   string
@@ -75,7 +75,14 @@ func (m *browser) inspectorKey(k string) tea.Cmd {
 		m.notice = ""
 		if m.active != nil {
 			m.stop()
-			p.reset()
+			if p.tab == censusTab {
+				p.census = censusPanel{}
+				p.armed = false
+				p.scroll = cursor{}
+				p.reviewed = 0
+			} else {
+				p.reset()
+			}
 			m.notice = "Canceled · no new result"
 		} else {
 			m.inspector = nil
@@ -88,22 +95,35 @@ func (m *browser) inspectorKey(k string) tea.Cmd {
 	if k != "enter" {
 		p.armed = false
 	}
+	if p.tab == censusTab && (k == "r" || k == "o" || k == "l" || k == "enter") {
+		return m.censusKey(k)
+	}
 	switch k {
 	case "r":
 		p.reset()
 		return m.blockJob(true)
-	case "tab", "right", "shift+tab", "left", "1", "2", "3", "4", "5":
+	case "tab", "right", "shift+tab", "left", "1", "2", "3", "4", "5", "6":
 		step := 1
 		if k == "shift+tab" || k == "left" {
 			step = -1
 		}
-		p.tab = (p.tab + step + len(inspectorTabs)) % len(inspectorTabs)
+		n := len(p.tabs())
+		if k == "6" && n == censusTab {
+			return nil
+		}
+		p.tab = (p.tab + step + n) % n
 		if len(k) == 1 {
 			p.tab = int(k[0] - '1')
 		}
 		p.scroll = cursor{}
 		p.reviewed = 0
 		m.notice = ""
+		if p.tab == censusTab {
+			if len(p.census.plan.Command()) == 0 {
+				return m.censusJob("plan")
+			}
+			return nil
+		}
 		if p.tab > 0 && p.data == nil {
 			p.tab = 1
 			if len(p.plan.Commands) == 0 {
@@ -187,7 +207,7 @@ func (m *browser) inspectorView() string {
 	start := min(p.scroll.at, len(rows))
 	end := min(len(rows), start+m.page())
 	var tabs []string
-	for i, k := range inspectorTabs {
+	for i, k := range p.tabs() {
 		if i == p.tab {
 			k = "[" + k + "]"
 		}
@@ -195,9 +215,14 @@ func (m *browser) inspectorView() string {
 	}
 	title := "Inspect / " + p.label
 	header := "Current properties · Tab to preview block reads"
+	if p.scope.Node == nil {
+		header = "Current properties · 2 blocks · 6 object counts and lists"
+	}
 	note := "Read only · no implicit zdb"
 	detail := fmt.Sprintf("Lines %d–%d / %d", min(start+1, end), end, len(rows))
-	if p.tab > 0 && p.data == nil {
+	if p.tab == censusTab {
+		header, note = m.censusHeading(len(rows), end)
+	} else if p.tab > 0 && p.data == nil {
 		header = "Sizing · object rows + MOS topology"
 		if p.deep {
 			header = "Block pointers · selected object batches"
@@ -232,6 +257,9 @@ func (m *browser) inspectorView() string {
 func (m *browser) inspectorLines() []string {
 	p := m.inspector
 	s := p.scope
+	if p.tab == censusTab {
+		return m.censusLines()
+	}
 	if p.tab == 0 {
 		rows := []string{report.Text(s.Name) + " · " + p.allocation, "GUID " + report.Text(s.GUID)}
 		if n := s.Node; n != nil {

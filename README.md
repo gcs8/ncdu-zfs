@@ -144,6 +144,38 @@ pool traversal. More than 1,024 eligible objects triggers a deterministic
 size-stratified sample. Totals describe that sample only. Above the hard
 limits, use a smaller subtree or file. See [scope and limits](DESIGN.md#object-inspection-boundary).
 
+### Dataset evidence (`i` → `6`)
+
+With Advanced views and Show opt-in zdb enabled, select a filesystem,
+zvol or snapshot and open **Objects**. Files and folders keep their existing
+five tabs. No background zdb requests. The page opens the newest matching
+local result, or prepares a count plan. `r` prepares a fresh count.
+
+1. Review `-d`, then press Enter twice. This reports the selected objset's
+   creation TXG, referenced bytes and object count. Even this read can
+   verify a clone's entire livelist and abort on a mismatch.
+2. Press `o` for the `-dd` object table or `l` for the `-ddd` table with
+   list summaries. Each plan needs its own two Enter presses. Esc cancels.
+   Scroll with the arrow or page keys. Changing focus or resizing disarms.
+3. Read the ranking as **reported dsize by object type**. Plain files and
+   zvol data are included, not classified as metadata. Object 0 and
+   negative accounting IDs are separate. Slots and objects need not match:
+   large dnodes occupy multiple slots.
+
+For a snapshot, the interval starts at its predecessor and ends at the
+selected snapshot. For a head, it starts at its latest snapshot or clone
+origin. Inspect another snapshot to see its own interval. A modern deadlist
+can have zero bytes and several TXG keys. Missing remap or live summaries
+are not zeros. A clone livelist is head-wide, not a snapshot delta.
+**Do not sum these lists or treat them as reclaim.** The Snapshots view's
+`r` dry runs remain the reclaim measurement. A previously measured oldest
+prefix is shown separately when available.
+
+Reads are bounded to 65,536 ordinary objects, 12 MiB of table output and
+30 seconds. A count expires after five minutes. A ZIL record can introduce
+unescaped names, so the reader rejects populated ZIL sections rather than
+searching past them for a plausible table. See the [reader contract](DESIGN.md#dataset-census-boundary).
+
 ### Pool evidence (E)
 
 Enable **Advanced views** and **Show opt-in zdb** in F2. `E` on a pool,
