@@ -19,7 +19,7 @@ import (
 // Do not publish a count until stat succeeds. A missing file invalidates
 // the positional correspondence for the whole batch. Retry those names
 // individually, keeping the original diagnostics and nonzero status.
-const statBatch = `fmt='%d %i %l %Op %z %b'; ` +
+const statBatch = `fmt='%d %i %l %Op %z %b %c'; ` +
 	`if rows=$(/usr/bin/stat -f "$fmt" -- "$@"); then ` +
 	`printf '%s\n%s\n' "$#" "$rows" && printf '%s\0' "$@"; ` +
 	`else for file do if row=$(/usr/bin/stat -f "$fmt" -- "$file" 2>/dev/null); then ` +
@@ -40,7 +40,7 @@ func Find(system, root string) ([]string, error) {
 	a := []string{"find", root, "-xdev", "-path", literalPath.Replace(root) + "/.zfs", "-prune", "-o"}
 	switch system {
 	case "Linux":
-		return append(a, "-printf", `%D %i %n %y %s %b %p\0`), nil
+		return append(a, "-printf", `%D %i %n %y %s %b %C@ %p\0`), nil
 	case "FreeBSD":
 		return append(a, "-exec", "/bin/sh", "-c", statBatch, "stat", "{}", "+"), nil
 	}

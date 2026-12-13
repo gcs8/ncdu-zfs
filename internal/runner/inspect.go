@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/gcs8/ncdu-zfs/internal/block"
 )
 
 // Objects is a capability issued only by a successful, typed MOS-directory
@@ -89,6 +91,13 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 	if err != nil {
 		return none, err
 	}
+	return q.inspect(ctx, r, a, line, nil)
+}
+
+// Only the validated inspection gate and sealed object plans call this.
+func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func([]byte) error, remaining *int) (Objects, error) {
+	var none Objects
+	var err error
 	var local *Local
 	var ssh *SSH
 	switch backend := r.(type) {
@@ -131,7 +140,7 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 			return none, errMembers
 		}
 	}
-	sink := &inspectionSink{visit: line, allocator: q.Allocator()}
+	sink := &inspectionSink{visit: line, allocator: q.Allocator(), remaining: remaining}
 	var directory Objects
 	if q.Flag == "-dddd" && q.Objects.backend == nil {
 		directory = Objects{pool: q.Pool, guid: q.GUID, cache: q.Cache, backend: r}
@@ -153,6 +162,9 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 		return none, errors.New("inspection output limit exceeded; incomplete, not cached")
 	}
 	if sink.bad {
+		if sink.limit {
+			return none, errors.New("block inspection limit exceeded; no result saved")
+		}
 		return none, errShape
 	}
 	if err != nil {
@@ -179,6 +191,8 @@ type inspectionSink struct {
 	bad, overrun bool
 	allocator    bool
 	sawDirectory bool
+	remaining    *int
+	limit        bool
 }
 
 func (q Inspection) Allocator() bool { return q.Flag == "-m" || q.Flag == "-mm" || q.Flag == "-mmm" }
@@ -189,6 +203,17 @@ func (s *inspectionSink) Write(p []byte) (int, error) {
 		limit, line = 64<<20, 4096
 	}
 	n := len(p)
+	if s.remaining != nil {
+		limit = 64 << 20
+		*s.remaining -= n
+		if *s.remaining < 0 {
+			s.bad, s.overrun = true, true
+			clear(s.buf[:s.used])
+			s.used = 0
+			s.cancel()
+			return 0, errShape
+		}
+	}
 	s.total += n
 	for len(p) > 0 {
 		part, rest, complete := bytes.Cut(p, []byte{'\n'})
@@ -206,6 +231,7 @@ func (s *inspectionSink) Write(p []byte) (int, error) {
 		clear(s.buf[:s.used])
 		s.used = 0
 		if err != nil {
+			s.limit = errors.Is(err, block.ErrLimit)
 			s.bad = true
 			break
 		}

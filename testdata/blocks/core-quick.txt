@@ -1,0 +1,7 @@
+Dataset Dev-Pool/ncdu-zfs-lab [ZPL], ID 122932, cr_txg 1723871, 10874880, 15 objects
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     28099    1  32768    512   8192     512    512  100.00  ZFS directory
+     28100    2  32768  131072  24576     512  262144  100.00  ZFS plain file
+     28101    1  32768    512   4096     512    512  100.00  ZFS plain file
+     28102    2  32768  131072  24576     512  16908288    1.55  ZFS plain file
+     28103    1  32768    512      0     512    512    0.00  ZFS plain file

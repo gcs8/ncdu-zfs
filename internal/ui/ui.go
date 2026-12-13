@@ -61,6 +61,7 @@ type browser struct {
 	output   io.Writer
 
 	summarySince time.Time
+	inspector    *inspector
 }
 
 type result struct {
@@ -69,6 +70,7 @@ type result struct {
 	baseline  time.Duration
 	meta      *metadataPanel
 	evidence  *poolPanel
+	inspector *inspector
 	files     *filePanel
 	curve     *analyze.Curve
 	freed     *int64
@@ -210,6 +212,13 @@ func (m *browser) finish(r result) {
 		return
 	}
 	m.stop()
+	if r.inspector != nil {
+		m.inspector = r.inspector
+		if r.err != nil {
+			m.notice = r.err.Error()
+		}
+		return
+	}
 	if r.files != nil {
 		m.files = *r.files
 		if errors.Is(r.err, runner.ErrFindStdin) {
@@ -303,9 +312,9 @@ func (m *browser) finish(r result) {
 }
 
 func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	wasFocusPanel := m.panel == "Live" || m.panel == "Evidence"
+	wasFocusPanel := m.inspector != nil || m.panel == "Live" || m.panel == "Evidence"
 	_, cmd := m.update(msg)
-	focusPanel := m.panel == "Live" || m.panel == "Evidence"
+	focusPanel := m.inspector != nil || m.panel == "Live" || m.panel == "Evidence"
 	if !wasFocusPanel && !focusPanel {
 		return m, cmd
 	}
@@ -322,6 +331,14 @@ func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(cmd, focus, m.syncLive())
 }
 func (m *browser) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if p := m.inspector; p != nil {
+		switch msg.(type) {
+		case tea.WindowSizeMsg, tea.SuspendMsg, tea.BlurMsg:
+			p.armed = false
+			p.reviewed = 0
+			p.scroll = cursor{}
+		}
+	}
 	switch v := msg.(type) {
 	case meterTick:
 		return m, m.nextPoll(v.s)
@@ -407,6 +424,13 @@ func (m *browser) setPanel(panel string) {
 var panels = map[string]string{"i": "Properties", "o": "Ancestry", "t": "Snapshots", "A": "ARC", "M": "Metadata"}
 
 func (m *browser) key(k string) tea.Cmd {
+	if m.inspector != nil {
+		return m.inspectorKey(k)
+	}
+	if k == "i" && m.prefs.Advanced && m.prefs.ShowZDB && !m.help && m.modal == "" && m.setup == nil && m.active == nil && m.inv != nil && (m.panel == "" || m.panel == "Files" || m.panel == "Snapshots") {
+		m.openInspector()
+		return nil
+	}
 	if m.setup != nil && k != "ctrl+c" {
 		if (m.width < 68 || m.height < 10) && k != "esc" && k != "q" {
 			return nil

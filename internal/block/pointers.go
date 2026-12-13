@@ -1,0 +1,460 @@
+package block
+
+import (
+	"bytes"
+	"cmp"
+	"math/bits"
+	"regexp"
+	"slices"
+)
+
+// No BP identity, physical extent, SA text, cryptographic fields or names
+// survive line decoding. All sums are bounded by the pointer and size caps.
+type Totals struct{ Count, Logical, Physical, Allocated uint64 }
+type Level struct {
+	Totals
+	Codecs map[string]uint64
+	Ratios [8]uint64
+}
+type Placement struct{ Data, Metadata Totals }
+type Summary struct {
+	Generation                                            map[uint64]uint64 `json:",omitempty"`
+	Levels                                                [32]Level
+	Spill, Directories                                    Totals
+	Sizes                                                 [26]uint64
+	Top                                                   map[uint64]Placement
+	Copies                                                [4]uint64
+	Ditto, Gang, Embedded, Holes, Redacted, Dedup, Unique uint64
+	Pointers, Objects, Generations, Skipped               uint64
+	Birth                                                 [64]Totals
+	Boundary                                              uint64
+	Relative                                              [3]Totals
+	FileBytes, GapBytes                                   uint64
+}
+type address struct{ top, asize uint64 }
+type pointer struct {
+	level, logical, physical, birth, fill uint64
+	codec                                 string
+	copies                                int
+	addresses                             [3]address
+	embedded, hole, redacted, gang, dedup bool
+}
+
+var (
+	offsetRow = regexp.MustCompile(`^ *([\da-f]+) +L([\da-f]+) +(.+)$`)
+	dva       = regexp.MustCompile(`^DVA\[([012])\]=<([0-9]+):([a-f0-9]+):([a-f0-9]+)> +`)
+	ordinary  = regexp.MustCompile(`^([a-zA-Z0-9_-]+) ([a-zA-Z0-9_-]+) (unencrypted|encrypted|authenticated|indirect-MAC) (LE|BE) (gang|contiguous) (dedup|unique) (single|double|triple) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L/([0-9]+)P fill=([0-9]+)$`)
+	embedded  = regexp.MustCompile(`^et=([02]) ([a-zA-Z0-9_-]+) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L$`)
+	hole      = regexp.MustCompile(`^size=([a-f0-9]+)L birth=([0-9]+)L$`)
+	inner     = regexp.MustCompile(`^\[L(\d+) ([a-zA-Z0-9 _-]+)\] `)
+)
+var codecs = []string{"uncompressed", "off", "lz4", "lzjb", "zle", "zstd", "gzip", "gzip-1", "gzip-2", "gzip-3", "gzip-4", "gzip-5", "gzip-6", "gzip-7", "gzip-8", "gzip-9", "empty", "on"}
+
+func parseBP(raw []byte, level uint64, kind string) (pointer, error) {
+	p := pointer{level: level}
+	raw, _, _ = bytes.Cut(raw, []byte(" cksum="))
+	for m := dva.FindSubmatch(raw); m != nil; m = dva.FindSubmatch(raw) {
+		if p.copies == 3 || num(m[1], 10) != uint64(p.copies) {
+			return p, ErrFrame
+		}
+		v, a := num(m[2], 10), num(m[4], 16)
+		if v >= 4096 || a == 0 || a > 1<<32 || num(m[3], 16) == ^uint64(0) {
+			return p, ErrFrame
+		}
+		p.addresses[p.copies] = address{v, a}
+		p.copies++
+		raw = raw[len(m[0]):]
+	}
+	if p.copies == 0 {
+		switch {
+		case bytes.HasPrefix(raw, []byte("HOLE ")):
+			p.hole = true
+			raw = raw[5:]
+		case bytes.HasPrefix(raw, []byte("REDACTED ")):
+			p.redacted = true
+			raw = raw[9:]
+		case bytes.HasPrefix(raw, []byte("EMBEDDED ")):
+			p.embedded = true
+			raw = raw[9:]
+		default:
+			return p, ErrFrame
+		}
+	} else if bytes.HasPrefix(raw, []byte("salt=")) {
+		// Encrypted BPs carry salt and IV in place of a third DVA.
+		_, rest, ok := bytes.Cut(raw, []byte(" iv="))
+		if !ok || p.copies > 2 {
+			return p, ErrFrame
+		}
+		_, raw, ok = bytes.Cut(rest, []byte(" "))
+		if !ok {
+			return p, ErrFrame
+		}
+	}
+	m := inner.FindSubmatch(raw)
+	if m == nil || num(m[1], 10) != level || kind != "" && !bytes.Equal(m[2], []byte(kind)) {
+		return p, ErrFrame
+	}
+	raw = raw[len(m[0]):]
+	var codec []byte
+	switch {
+	case p.hole || p.redacted:
+		m = hole.FindSubmatch(raw)
+		if m == nil {
+			return p, ErrFrame
+		}
+		p.logical = num(m[1], 16)
+		p.birth = num(m[2], 10)
+	case p.embedded:
+		m = embedded.FindSubmatch(raw)
+		if m == nil || level != 0 {
+			return p, ErrFrame
+		}
+		p.redacted = m[1][0] == '2'
+		p.embedded = !p.redacted
+		codec = m[2]
+		p.logical = num(m[3], 16)
+		p.physical = num(m[4], 16)
+		p.birth = num(m[5], 10)
+		p.fill = 1
+	default:
+		m = ordinary.FindSubmatch(raw)
+		if m == nil || string(m[7]) != [4]string{"", "single", "double", "triple"}[p.copies] {
+			return p, ErrFrame
+		}
+		codec = m[2]
+		p.gang = string(m[5]) == "gang"
+		p.dedup = string(m[6]) == "dedup"
+		p.logical = num(m[8], 16)
+		p.physical = num(m[9], 16)
+		p.birth = num(m[10], 10)
+		p.fill = num(m[12], 10)
+		if num(m[11], 10)>>63 != 0 || p.fill>>48 != 0 {
+			return p, ErrFrame
+		}
+	}
+	if p.birth == 0 || p.birth>>63 != 0 || p.logical > 1<<24 || p.physical > 1<<24 {
+		return p, ErrFrame
+	}
+	if !p.hole && !p.redacted {
+		i := slices.Index(codecs, string(codec))
+		if i < 0 || p.logical == 0 || p.physical == 0 {
+			return p, ErrFrame
+		}
+		p.codec = codecs[i]
+	}
+	return p, nil
+}
+
+func (t *Totals) add(p pointer) {
+	t.Count++
+	t.Logical += p.logical
+	t.Physical += p.physical
+	for _, a := range p.addresses[:p.copies] {
+		t.Allocated += a.asize
+	}
+}
+
+func (s *Summary) add(p pointer, dir, spill bool) error {
+	s.Pointers++
+	if s.Pointers > MaxPointers {
+		return ErrLimit
+	}
+	if p.redacted {
+		s.Redacted++
+		return nil
+	}
+	if p.hole {
+		s.Holes++
+		return nil
+	}
+	if p.embedded {
+		s.Embedded++
+	} else {
+		s.Copies[p.copies]++
+		if p.dedup {
+			s.Dedup++
+		} else {
+			s.Unique++
+		}
+		if p.gang {
+			s.Gang++
+		}
+	}
+	if spill {
+		s.Spill.add(p)
+	} else if dir {
+		s.Directories.add(p)
+	} else {
+		l := &s.Levels[p.level]
+		l.add(p)
+		if l.Codecs == nil {
+			l.Codecs = map[string]uint64{}
+		}
+		l.Codecs[p.codec]++
+		// <1x, [1,2), [2,4), ..., >=64x.
+		l.Ratios[min(7, bits.Len64(p.logical/p.physical))]++
+		if p.level == 0 {
+			s.Sizes[bits.Len64(p.logical-1)]++
+			s.Birth[bits.Len64(p.birth)-1].add(p)
+			if s.Boundary != 0 {
+				s.Relative[1+cmp.Compare(p.birth, s.Boundary)].add(p)
+			}
+		}
+	}
+	if s.Top == nil {
+		s.Top = make(map[uint64]Placement)
+	}
+	ditto := false
+	for i, a := range p.addresses[:p.copies] {
+		for _, prior := range p.addresses[:i] {
+			if prior.top == a.top {
+				ditto = true
+			}
+		}
+		dst := s.Top[a.top]
+		t := &dst.Data
+		if dir || spill || p.level != 0 {
+			t = &dst.Metadata
+		}
+		t.Count++
+		t.Allocated += a.asize
+		s.Top[a.top] = dst
+	}
+	if ditto {
+		s.Ditto++
+	}
+	return nil
+}
+
+var segment = regexp.MustCompile(`^\t\tsegment \[([0-9a-f]+), ([0-9a-f]+)\) size +([0-9]+)$`)
+
+// Frames, not a free-standing BP regex. An injected second heading, a
+// private continuation resembling a record or an interrupted descent fails
+// the whole batch. Only object IDs already in the preflight are accepted.
+type Decoder struct {
+	Sizes                                                     []uint64
+	Target                                                    Target
+	Creation                                                  uint64
+	Want                                                      []Object
+	Summary                                                   *Summary
+	index                                                     int
+	state                                                     string
+	obj                                                       Object
+	end                                                       [32]uint64
+	gen, mode, size, segEnd, segBytes, covered, roots, leaves uint64
+	hasGen, hasMode, hasSize, spill, skip                     bool
+}
+
+func (d *Decoder) Line(row []byte) error {
+	if len(row) == 0 {
+		return nil
+	}
+	if d.state == "" {
+		txg, _, err := d.Target.header(row)
+		if err != nil || txg != d.Creation {
+			return ErrFrame
+		}
+		d.state = "header"
+		return nil
+	}
+	if columns.Match(row) {
+		if d.state != "header" {
+			if err := d.finishObject(); err != nil {
+				return err
+			}
+		}
+		if d.index >= len(d.Want) {
+			return ErrFrame
+		}
+		d.state = "object"
+		return nil
+	}
+	switch d.state {
+	case "object":
+		o, err := decodeRow(row)
+		if err != nil || o != d.Want[d.index] {
+			return ErrFrame
+		}
+		*d = Decoder{Target: d.Target, Creation: d.Creation, Want: d.Want, Sizes: d.Sizes, Summary: d.Summary, index: d.index + 1, obj: o, state: "meta"}
+	case "meta":
+		if v, ok := bytes.CutPrefix(row, []byte("\tdnode maxblkid: ")); ok {
+			if num(v, 10) != d.obj.Span/d.obj.Block-1 {
+				return ErrFrame
+			}
+			d.state = "bonus"
+			return nil
+		}
+		if !bytes.HasPrefix(row, []byte("\tdnode flags:")) && !bytes.Contains(row, []byte(" bonus ")) {
+			return ErrFrame
+		}
+	case "bonus":
+		return d.bonus(row)
+	case "bp", "segments":
+		if m := segment.FindSubmatch(row); m != nil {
+			a, b, n := num(m[1], 16), num(m[2], 16), num(m[3], 10)
+			if b <= a || a < d.segEnd || b > d.obj.Span || b-a != n {
+				return ErrFrame
+			}
+			d.segBytes += n
+			d.segEnd = b
+			d.state = "segments"
+			return nil
+		}
+		if d.state != "bp" {
+			return ErrFrame
+		}
+		m := offsetRow.FindSubmatch(row)
+		if m == nil {
+			return ErrFrame
+		}
+		off, l := num(m[1], 16), num(m[2], 16)
+		if l >= d.obj.Levels || off >= d.obj.Span || off < d.end[l] || off%d.obj.Block != 0 {
+			return ErrFrame
+		}
+		p, err := parseBP(m[3], l, d.obj.Kind)
+		if err != nil {
+			return err
+		}
+		d.end[l] = off + d.obj.Block
+		if p.hole {
+			return d.Summary.add(p, false, false)
+		}
+		if l == d.obj.Levels-1 {
+			d.roots += p.fill
+		}
+		if l == 0 {
+			d.leaves++
+			d.covered += d.obj.Block
+			if !p.redacted && p.logical != d.obj.Block {
+				return ErrFrame
+			}
+		}
+		if !d.skip {
+			return d.Summary.add(p, d.obj.Kind == Directory, false)
+		}
+	default:
+		return ErrFrame
+	}
+	return nil
+}
+
+func (d *Decoder) bonus(row []byte) error {
+	if bytes.Equal(row, []byte("Indirect blocks:")) {
+		d.state = "bp"
+		return nil
+	}
+	if v, ok := bytes.CutPrefix(row, []byte("Spill block: ")); ok {
+		if d.spill {
+			return ErrFrame
+		}
+		d.spill = true
+		p, err := parseBP(v, 0, "")
+		if err != nil {
+			return err
+		}
+		return d.Summary.add(p, false, true)
+	}
+	// Never retain path, target, directory entries, SA xattrs or any other
+	// bonus text. Non-indented continuations are ambiguous, not data.
+	if row[0] != '\t' {
+		return ErrFrame
+	}
+	if bytes.HasPrefix(row, []byte("\t\t")) || bytes.HasPrefix(row, []byte("\tSA xattrs:")) {
+		return nil
+	}
+	key, v, ok := bytes.Cut(row[1:], []byte{'\t'})
+	if !ok {
+		return nil
+	}
+	switch string(key) {
+	case "gen":
+		if d.hasGen {
+			return ErrFrame
+		}
+		d.gen = num(v, 10)
+		d.hasGen = true
+		if d.gen == 0 || d.gen>>63 != 0 {
+			return ErrFrame
+		}
+	case "mode":
+		if d.hasMode {
+			return ErrFrame
+		}
+		d.mode = num(v, 8)
+		d.hasMode = true
+		if d.mode > 0177777 {
+			return ErrFrame
+		}
+		d.skip = d.skip || d.mode&0170000 != 0100000 && d.mode&0170000 != 0040000
+	case "size":
+		if d.hasSize {
+			return ErrFrame
+		}
+		d.size = num(v, 10)
+		d.hasSize = true
+		if d.size>>63 != 0 {
+			return ErrFrame
+		}
+	case "target":
+		d.skip = true
+	}
+	return nil
+}
+
+func (d *Decoder) finishObject() error {
+	if d.state != "bp" && d.state != "segments" || d.covered != d.segBytes || d.roots != d.leaves ||
+		d.obj.Disk > 0 && d.leaves == 0 && !d.spill {
+		return ErrFrame
+	}
+	if d.hasMode && (!d.hasGen || !d.hasSize) {
+		return ErrFrame
+	}
+	if d.hasMode && ((d.obj.Kind == Directory) != (d.mode&0170000 == 0040000)) {
+		return ErrFrame
+	}
+	if len(d.Sizes) > 0 {
+		if d.skip {
+			return ErrFrame
+		}
+		if d.obj.Kind == File {
+			size := d.Sizes[d.index-1]
+			if d.hasSize && d.size != size {
+				return ErrFrame
+			}
+			d.size = size
+			d.hasSize = true
+		}
+	}
+	if d.skip {
+		d.Summary.Skipped++
+		return nil
+	}
+	if d.hasGen {
+		if d.Summary.Generation == nil {
+			d.Summary.Generation = make(map[uint64]uint64)
+		}
+		if _, ok := d.Summary.Generation[d.obj.ID]; ok {
+			return ErrFrame
+		}
+		d.Summary.Generation[d.obj.ID] = d.gen
+		d.Summary.Generations++
+	}
+	if d.hasSize && d.obj.Kind == File {
+		if d.size > ^uint64(0)-d.Summary.FileBytes {
+			return ErrLimit
+		}
+		d.Summary.FileBytes += d.size
+		if d.size > d.covered {
+			d.Summary.GapBytes += d.size - d.covered
+		}
+	}
+	d.Summary.Objects++
+	return nil
+}
+
+func (d *Decoder) Finish() error {
+	if d.index != len(d.Want) {
+		return ErrFrame
+	}
+	return d.finishObject()
+}

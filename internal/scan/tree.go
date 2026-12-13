@@ -29,11 +29,13 @@ type Tree struct {
 }
 
 type Node struct {
-	Name                string
-	Apparent, Allocated int64
-	Items               int // all descendants, including additional hard links
-	Dir, Duplicate      bool
-	Children            []*Node
+	Name                         string
+	Device, Inode, Changed, Size uint64
+	Regular                      bool
+	Apparent, Allocated          int64
+	Items                        int // all descendants, including additional hard links
+	Dir, Duplicate               bool
+	Children                     []*Node
 }
 
 func (n *Node) Sort(apparent bool) {
@@ -84,13 +86,16 @@ func add(parent, child *Node) error {
 
 func (b *builder) entry(meta, name string) error {
 	f := strings.Split(meta, " ")
-	if len(f) != 6 {
+	if len(f) != 7 {
 		return errors.New("malformed stat record")
 	}
-	var nums [6]uint64
+	var nums [7]uint64
 	for i, s := range f {
 		if i == 3 {
 			continue
+		}
+		if i == 6 && b.OS == "Linux" {
+			s, _, _ = strings.Cut(s, ".")
 		}
 		n, err := strconv.ParseUint(s, 10, 64)
 		if err != nil {
@@ -136,7 +141,7 @@ func (b *builder) entry(meta, name string) error {
 	if len(base) > 255 {
 		return errors.New("oversized ZFS file name")
 	}
-	node := &Node{Name: strings.Clone(base), Dir: dir, Apparent: int64(size), Allocated: int64(blocks * 512)}
+	node := &Node{Name: strings.Clone(base), Dir: dir, Regular: regular, Apparent: int64(size), Allocated: int64(blocks * 512), Device: dev, Inode: ino, Changed: nums[6], Size: size}
 	if !dir && links > 1 {
 		node.Duplicate = b.links[ino]
 		b.links[ino] = true
@@ -230,7 +235,7 @@ func (p Plan) parse(ctx context.Context, src io.Reader, limit int) (*Tree, error
 			meta, batch = batch[0], batch[1:]
 		} else {
 			record := name
-			for range 6 {
+			for range 7 {
 				_, rest, ok := strings.Cut(name, " ")
 				if !ok {
 					return nil, errors.New("short find record")

@@ -109,6 +109,41 @@ consent to run a command. IEC/SI affects browser sizes, not JSON or inputs.
 | `B` | Existing local pool capture only. Tab cycles bytes, counts and cumulative bytes for physical, logical and allocated sizes. The marker is the selected dataset's current small-block policy, not proof of placement. Replay never consults the host cache. |
 | `M` | Observed first, then Tab for **Size a special mirror**. The 2.1 residual stays labelled computed. The classic combined layout remains the default. |
 
+### Block inspector (`i`)
+
+With F2 **Advanced views** and **Show opt-in zdb** enabled, `i` opens
+Info on a dataset, zvol, snapshot or scanned Files row. The dataset
+properties are still there. With advanced views off the original bindings
+are unchanged. No extra columns, no automatic zdb reads.
+
+1. Press Tab or `2` to review sizing. A cache hit instead opens the saved
+   observation. `r` always returns to a plan. Review all commands with
+   Page Down. Two presses of Enter authorize the displayed topology and
+   object-size reads, not the pointer walk.
+2. Check the selected object IDs, coverage and pointer estimate. Press
+   Enter twice again for the listed full-printer batches. Esc cancels;
+   Esc again, `q` or `i` returns to the original selection.
+3. Use Tab, Shift+Tab or `1`–`5` for Info, Blocks, Encoding, Placement and
+   Age. Scroll within a page using the normal arrow/page keys.
+
+Blocks counts references, **not owned or reclaimable bytes**. L0 is file
+or volume data. Indirect levels, directory ZAPs and spill blocks are
+separate. Gaps are conservative: birth-zero holes may be omitted. The
+current recordsize or volblocksize is a comparison, not the observed
+layout. Encoding uses each pointer's codec and LSIZE/PSIZE ratio.
+Placement joins actual DVA top IDs, separating data from metadata.
+Copies aren't mirror members. Neither the BP dedup flag nor an old birth
+proves ownership. BRT sharing remains unknown. Age uses transaction groups,
+not wall time, and compares L0 bytes against the newest snapshot TXG.
+
+A folder needs a completed Files scan. The directory itself counts as
+metadata. Hard links count once, nested mounts and symlinks aren't followed.
+A filesystem or snapshot uses a bounded object-table pass and inspects
+selected payload and directory objects, not arbitrary internal ZAPs or a
+pool traversal. More than 1,024 eligible objects triggers a deterministic
+size-stratified sample. Totals describe that sample only. Above the hard
+limits, use a smaller subtree or file. See [scope and limits](DESIGN.md#object-inspection-boundary).
+
 ### Pool evidence (E)
 
 Enable **Advanced views** and **Show opt-in zdb** in F2. `E` on a pool,

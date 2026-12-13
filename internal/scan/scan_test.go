@@ -12,6 +12,7 @@ func TestWalkRecords(t *testing.T) {
 	names := []string{"/tank", "/tank/dir", "/tank/dir/- \t\nλ\xff", "/tank/link", "/tank/child"}
 	var linux, bsd strings.Builder
 	for i, meta := range []string{"1 1 2 d 4 1", "1 2 2 d 2 1", "1 3 2 f 2000 1", "1 3 2 f 2000 1", "9 4 1 d 100 2"} {
+		meta += " 123"
 		fmt.Fprintf(&linux, "%s %s\x00", meta, names[i])
 		fmt.Fprintln(&bsd, strings.NewReplacer(" d ", " 40755 ", " f ", " 100644 ").Replace(meta))
 	}
@@ -44,10 +45,10 @@ func TestWalkRecords(t *testing.T) {
 func TestVanishedMidBatch(t *testing.T) {
 	// FreeBSD retried [dir, vanished, .zfs] as singletons. The next
 	// successful batch must not consume a missing row or shift the names.
-	raw := "1\n1 1 2 40755 4 1\n/tank\x00" +
-		"1\n1 2 2 40755 2 1\n/tank/dir\x00" +
-		"1\n1 4 1 100644 17 1\n/tank/dir/.zfs\x00" +
-		"2\n1 5 1 100644 41 2\n1 6 1 100644 81 4\n/tank/a\x00/tank/b\x00"
+	raw := "1\n1 1 2 40755 4 1 123\n/tank\x00" +
+		"1\n1 2 2 40755 2 1 123\n/tank/dir\x00" +
+		"1\n1 4 1 100644 17 1 123\n/tank/dir/.zfs\x00" +
+		"2\n1 5 1 100644 41 2 123\n1 6 1 100644 81 4 123\n/tank/a\x00/tank/b\x00"
 	p := Plan{OS: "FreeBSD", Mount: "/tank"}
 	tree, err := p.parse(t.Context(), strings.NewReader(raw), 5)
 	if err != nil {

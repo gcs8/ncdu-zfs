@@ -1,0 +1,7 @@
+Dataset tank/small [ZPL], ID 951, cr_txg 546, 287047680, 50062 objects
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+     49714    1  131072    512   8192     512    512  100.00  ZFS directory
+     49715    2  131072  65536  40960     512  262144  100.00  ZFS plain file
+     50087    1  131072    512      0     512    512  100.00  ZFS plain file
+     50088    2  131072  65536  24576     512  16842752    0.78  ZFS plain file
+     50089    1  131072    512      0     512    512    0.00  ZFS plain file
