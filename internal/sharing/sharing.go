@@ -319,24 +319,38 @@ func (r *Report) Valid(flag string, version int) bool {
 		if t.Logged && (len(t.Logs) != 2 || t.Logs[0].Flushing == t.Logs[1].Flushing) || !t.Logged && len(t.Logs) != 0 {
 			return false
 		}
+		// A 2.3 logged FDT can have zero live references while deletes
+		// still shadow this table's on-disk ZAP entries (ddt_stats.c:121).
+		var logged uint64
 		for _, l := range t.Logs {
 			if l.Checkpoint && !l.Flushing {
 				return false
 			}
-			populated = populated || l.Entries > 0
+			var carry uint64
+			logged, carry = bits.Add64(logged, l.Entries, 0)
+			if carry != 0 {
+				return false
+			}
 		}
+		populated = populated || logged > 0
 		last := -1
 		for _, c := range t.Classes {
 			order := slices.Index(classes, c.Name)
 			if order <= last || c.Entries == 0 || (c.Total != nil) != (version == 3) || (c.PerEntry != nil) == (version == 3) {
 				return false
 			}
+			if r.Empty {
+				if c.Entries > logged {
+					return false // each stale key needs a log record in this table
+				}
+				logged -= c.Entries
+			}
 			last = order
 			populated = true
 		}
 	}
 	if r.Empty {
-		return r.Ratio == nil && len(r.Histogram) == 0 && !populated
+		return r.Ratio == nil && len(r.Histogram) == 0
 	}
 	if !populated || r.Ratio == nil {
 		return false

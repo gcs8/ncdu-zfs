@@ -203,7 +203,8 @@ or more T's (addresses on 2.2). At `-D` even a summary can contain a log
 checkpoint key. Validate that line only in bounded scratch, then discard it.
 Never retain raw checksums, addresses, object IDs or arbitrary text. Require
 ordered checksum and class records, paired logs, the fixed histogram header,
-ascending power-of-two bucket floors, Total and the final ratio when populated.
+ascending power-of-two bucket floors, Total and the final ratio for nonempty
+aggregates.
 `libzutil` prints **rounded binary units even with -P**. Preserve those tokens
 without rescaling. Zero-block buckets are not printed. Missing classes are
 not observations of zero. Cache only typed results (128 KiB maximum), keyed
@@ -236,6 +237,22 @@ Name templates: `include/sys/dmu.h` lines 376, 377, 399–402 respectively.
 For 2.3.9 see `include/sys/ddt.h:46–48`, `include/sys/ddt_impl.h:122–123`,
 `module/zfs/ddt_log.c:646–678` for log roles, `module/zfs/spa.c:444–454`
 and `module/zfs/ddt_stats.c:183–281` for table size and log accounting.
+
+- **Log pairs (2.3.9).** `cmd/zdb/zdb.c:2016–2051` prints both slots.
+  Although `module/zfs/ddt.c:1411–1429,1693–1695` separates directory
+  creation from log loading, `module/zfs/ddt_log.c:135–139,194–200` creates
+  both objects at first append, not one per swap. Lines 749–760 set one
+  FLUSHING role before use, 427–430 and 477–491 preserve or exchange it,
+  and 669–677 verify it on load. Skipping a flush (`ddt.c:2077–2082`)
+  cannot explain a missing peer or two active logs. Reject both shapes.
+- **Empty aggregate with pending deletes (2.3.9).** `ddt.c:1332–1347,
+  1950–1955,2251–2292` removes the old histogram contribution before
+  the ZAP key disappears. `ddt_log.c:736–738` rebuilds log statistics,
+  but `ddt_stats.c:113–125,254–281` skips zero-reference keys.
+  `cmd/zdb/zdb.c:2093–2104,2160–2181` can therefore print ZAP and log
+  counts before `All DDTs are empty`. Each remaining ZAP key needs a
+  covering log entry in that table. Show the unflushed footprint, not
+  savings. An empty aggregate never authorizes a histogram.
 
 ### Single-vdev reconstruction
 

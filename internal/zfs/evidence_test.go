@@ -350,7 +350,12 @@ func TestDDTConsentAndCache(t *testing.T) {
 	if err != nil || len(report.Sharing.Histogram) != 4 {
 		t.Fatal(err)
 	}
-	e.At = e.At.Add(-6 * time.Minute)
+	at := e.At
+	e.At = at.Add(time.Minute)
+	if _, err = c.PlanHistogram(ctx, p, e); err == nil {
+		t.Error("future preflight")
+	}
+	e.At = at.Add(-6 * time.Minute)
 	if _, err = c.PlanHistogram(ctx, p, e); err == nil {
 		t.Fatal("stale preflight")
 	}

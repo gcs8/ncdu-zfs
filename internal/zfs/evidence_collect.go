@@ -68,6 +68,9 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 		q.Leaf = p.Leaves[ordinal]
 	}
 	_, err = q.Argv()
+	if err == nil && q.Flag == "-DD" {
+		err = q.CheckHistogram()
+	}
 	return p, err
 }
 
@@ -108,8 +111,8 @@ func (c Collector) PlanHistogram(ctx context.Context, p EvidencePlan, e *Evidenc
 	if err := e.Sharing.Budget(); err != nil {
 		return EvidencePlan{}, err
 	}
-	if !e.histogram.Follows(p.Query) || time.Since(e.At) > 5*time.Minute {
-		return EvidencePlan{}, errors.New("refresh d with r; cached or expired DDT summary")
+	if !e.histogram.Follows(p.Query, e.At) {
+		return EvidencePlan{}, errors.New("rerun d with r; cached or invalid DDT summary")
 	}
 	p.Query = e.histogram
 	if err := c.recheck(ctx, p); err != nil {

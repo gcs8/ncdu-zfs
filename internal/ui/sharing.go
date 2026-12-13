@@ -23,7 +23,8 @@ func (m *browser) sharingInventory() []string {
 	}
 	if ds := m.selected(); ds != nil {
 		prop := ds.Props
-		rows = append(rows, "Dataset "+known(ds.Name)+" · dedup ?  cloned ?",
+		rows = append(rows, strings.Split(ansi.Hardwrap("Dataset "+known(ds.Name), max(1, m.width-2), true), "\n")...)
+		rows = append(rows, "  dedup ?  cloned ? (pool only)",
 			"               LOGICAL       REPORTED      COMPRESSION")
 		for _, row := range [][]string{{"Referenced", "logicalreferenced", "referenced", "refcompressratio"}, {"Inclusive", "logicalused", "used", "compressratio"}} {
 			rows = append(rows, fmt.Sprintf("%-11s %12s   %12s   %12s", row[0], m.size(prop.Number(row[1])), m.size(prop.Number(row[2])), report.Ratio(model.Ratio(prop[row[3]].Value))))
@@ -39,9 +40,7 @@ func (m *browser) sharingRows() []string {
 	switch {
 	case r.Unsupported:
 		rows = append(rows, "BRT unsupported on this pool")
-	case r.Empty && (p.flag == "-D" || p.flag == "-DD"):
-		rows = append(rows, "All DDTs are empty")
-	case r.Empty:
+	case r.Empty && (p.flag == "-T" || p.flag == "-TT"):
 		rows = append(rows, "BRT empty")
 	case r.Clone != nil:
 		rows = append(rows, fmt.Sprintf("BRT · used %d B  saved %d B  ratio %sx", r.Clone.Used, r.Clone.Saved, r.Clone.Ratio))
@@ -57,8 +56,15 @@ func (m *browser) sharingRows() []string {
 			}
 		}
 	default:
-		a := r.Ratio
-		rows = append(rows, fmt.Sprintf("DDT · dedup %sx  compress %sx  copies %sx", a.Dedup, a.Compress, a.Copies))
+		if r.Empty {
+			rows = append(rows, "All DDTs are empty")
+			if len(r.Tables) > 0 {
+				rows = append(rows, "Pending / unflushed metadata · not dedup savings")
+			}
+		} else {
+			a := r.Ratio
+			rows = append(rows, fmt.Sprintf("DDT · dedup %sx  compress %sx  copies %sx", a.Dedup, a.Compress, a.Copies))
+		}
 		for _, t := range r.Tables {
 			kind := "legacy"
 			if t.Fast {
@@ -88,6 +94,9 @@ func (m *browser) sharingRows() []string {
 				}
 				rows = append(rows, fmt.Sprintf("  log %d%s · %d entries  length %d B  TXG %d", i, state, l.Entries, l.Length, l.TXG))
 			}
+		}
+		if r.Empty {
+			break
 		}
 		if p.flag == "-D" {
 			switch err := r.Budget(); {

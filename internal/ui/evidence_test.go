@@ -2,12 +2,16 @@ package ui
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/sharing"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -96,6 +100,14 @@ func TestSharingLayout(t *testing.T) {
 	if !strings.Contains(strings.Join(m.sharingInventory(), " "), "used 0 B  saved ?") {
 		t.Fatal("missing clone stats presented as zero")
 	}
+	m.selected().Name = "tank/" + strings.Repeat("long name ", 6) + "data"
+	for _, w := range []int{68, 80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
+		m.panelLines()
+		if view := m.View(); !strings.Contains(view, "dedup ?") || !strings.Contains(view, "cloned ?") {
+			t.Errorf("%d: clipped dataset attribution: %s", w, view)
+		}
+	}
 	b, err := os.ReadFile("../sharing/testdata/2.2.2-DD.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +132,74 @@ func TestSharingLayout(t *testing.T) {
 			t.Fatal(view)
 		}
 	}
+}
+
+func TestPendingFootprint(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.key("E")
+	m.evidence.flag = "-D"
+	m.evidence.data = &zfs.Evidence{Sharing: &sharing.Report{Empty: true, Tables: []sharing.Table{{
+		Checksum: "sha256", Fast: true, Logged: true,
+		Classes: []sharing.Class{{Name: "unique", Entries: 1, Total: &sharing.Sizes{Disk: 32768}}},
+		Logs:    []sharing.Log{{Length: 4096, Entries: 1}, {Flushing: true}},
+	}}}}
+	m.panelLines()
+	view := m.View()
+	if !strings.Contains(view, "unflushed") || !strings.Contains(view, "32768") || !strings.Contains(view, "4096") || strings.Contains(view, "DDT · dedup") {
+		t.Fatal(view)
+	}
+}
+
+func TestExpiredHistogramRefresh(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	for name, body := range map[string]string{
+		"zpool": `case "$5" in guid) echo 1000;; cachefile) echo "$LAB/cache";; *) exit 1;; esac`,
+		"zfs":   `echo zfs-2.2.2`, "cache": "fixture",
+		"zdb": `case "$4" in
+ -D) grep -E '^(DDT-|dedup =)' ../sharing/testdata/2.2.2-DD.txt;;
+ -DD) cat ../sharing/testdata/2.2.2-DD.txt;; *) exit 1;; esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		m := newBrowser(t.Context(), zfs.Collector{Runner: runner.Local{}}, "")
+		m.inv = &model.Inventory{Version: "zfs-2.2.2", Pools: []*model.Pool{{Name: "lab pool", GUID: "1000", Props: model.Properties{"dedupratio": {Value: "2.12"}}}}}
+		m.prefs.Advanced, m.prefs.ShowZDB = true, true
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		press := func(k string) {
+			if cmd := m.key(k); cmd != nil {
+				for _, job := range cmd().(tea.BatchMsg) {
+					m.Update(job())
+				}
+			}
+		}
+		for _, k := range []string{"E", "d", "enter", "enter"} {
+			press(k)
+		}
+		time.Sleep(time.Minute) // virtual time
+		for _, k := range []string{"D", "enter", "enter"} {
+			press(k)
+		}
+		before := m.evidence.data
+		if before == nil || !strings.Contains(m.View(), "136M") {
+			t.Fatal(m.View())
+		}
+		time.Sleep(4*time.Minute + time.Second) // only the summary has expired
+		press("r")
+		if m.evidence.data != before || !strings.Contains(m.View(), "136M") || !strings.Contains(m.View(), "rerun d") {
+			t.Fatal(m.View())
+		}
+		press("enter")
+		if m.evidence.armed {
+			t.Fatal("armed expired histogram")
+		}
+	})
 }
 
 type interruptEvidence struct{ *browser }

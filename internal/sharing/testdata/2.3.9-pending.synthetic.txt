@@ -1,0 +1,5 @@
+DDT-sha256: version=1 [FDT]; flags=0x03 [FLAT LOG]; rootobj=42
+DDT-sha256-zap-unique: dspace=32768; mspace=16384; entries=1
+DDT-log-sha256-0: flags=0x00; obj=51; len=4096; txg=9; entries=1
+DDT-log-sha256-1: flags=0x01 [FLUSHING]; obj=52; len=0; txg=0; entries=0
+All DDTs are empty

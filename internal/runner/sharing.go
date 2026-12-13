@@ -63,8 +63,21 @@ func (p *sharingPlan) matches(q Inspection) bool {
 	return p != nil && q == p.query
 }
 
-func (q Inspection) Follows(summary Inspection) bool {
-	return q.share != nil && summary.share != nil && q.share.summary == summary.share && summary.share.matches(summary)
+func (q Inspection) Follows(summary Inspection, observed time.Time) bool {
+	// RunEvidence stamps the result after ReadSharing issues the ticket.
+	return q.share != nil && summary.share != nil && q.share.summary == summary.share && summary.share.matches(summary) &&
+		!observed.Before(q.share.at) && !observed.After(time.Now())
+}
+
+// CheckHistogram uses the live -D ticket, not the time the histogram was read.
+func (q Inspection) CheckHistogram() error {
+	if q.Flag != "-DD" || q.share == nil || q.share.summary == nil {
+		return errDenied
+	}
+	if age := time.Since(q.share.at); age < 0 || age > 5*time.Minute {
+		return errors.New("DDT summary expired; rerun d (r on cached summary)")
+	}
+	return nil
 }
 
 // ReadSharing does not expose even a single raw row to the caller. A
@@ -79,8 +92,8 @@ func (q Inspection) ReadSharing(ctx context.Context, r Runner) (*sharing.Report,
 		if q.share.backend != r {
 			return nil, none, errDenied
 		}
-		if age := time.Since(q.share.at); age < 0 || age > 5*time.Minute {
-			return nil, none, errors.New("DDT summary expired; refresh d with r")
+		if err := q.CheckHistogram(); err != nil {
+			return nil, none, err
 		}
 	}
 	d := sharing.Decoder{Flag: q.Flag, Version: sharing.Version(q.share.build)}

@@ -144,9 +144,11 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd {
 	previous := m.evidence
 	panel := poolPanel{pool: previous.pool, flag: flag, ordinal: ordinal, refresh: !cache}
-	m.evidence = panel
-	m.detail = cursor{}
-	m.lines = nil
+	if flag != "-DD" || previous.data == nil {
+		m.evidence = panel
+		m.detail = cursor{}
+		m.lines = nil
+	}
 	m.notice = ""
 	opts, c, build := m.metadata, m.collector, m.inv.Version
 	return m.background(func(ctx context.Context) result {
@@ -160,17 +162,18 @@ func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd 
 		var plan zfs.EvidencePlan
 		var err error
 		switch {
-		case flag == "-DD" && previous.flag == "-D":
-			plan, err = c.PlanHistogram(ctx, previous.plan, previous.data)
-			if err != nil {
+		case flag == "-DD":
+			switch {
+			case previous.flag == "-D":
+				plan, err = c.PlanHistogram(ctx, previous.plan, previous.data)
+			case previous.plan.Query.Flag == "-DD":
+				plan, err = c.PlanEvidence(ctx, previous.plan, 0)
+			default:
+				err = fmt.Errorf("run d for a fresh summary first")
+			}
+			if err != nil && previous.data != nil {
 				out.evidence = &previous
 			}
-		case flag == "-DD":
-			if previous.plan.Query.Flag != "-DD" {
-				out.err = fmt.Errorf("run d for a fresh summary first")
-				return out
-			}
-			plan, err = c.PlanEvidence(ctx, previous.plan, 0)
 		case flag == "-mmm" && previous.flag == "-mmm":
 			if previous.plan.Query.Flag != "-mmm" {
 				out.err = fmt.Errorf("return to summary 1 or 2 and select a vdev")

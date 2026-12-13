@@ -64,6 +64,47 @@ func TestSharingWire(t *testing.T) {
 	}
 }
 
+func TestPendingFDT(t *testing.T) {
+	text := fixture(t, "2.3.9-pending.synthetic")
+	for _, flag := range []string{"-D", "-DD"} {
+		r, err := decode(3, flag, text)
+		if err != nil || !r.Empty || r.Budget() == nil || r.Ratio != nil || len(r.Histogram) != 0 {
+			t.Errorf("%s: %v %v", flag, r, err)
+		}
+	}
+	for _, bad := range []string{
+		strings.Replace(text, "txg=9; entries=1", "txg=9; entries=0", 1),
+		strings.Replace(text, "entries=1", "entries=2", 1),
+		text[:strings.Index(text, "All DDTs")] + "DDT-sha512: version=0 [LEGACY]; flags=0x00; rootobj=1\nDDT-sha512-zap-unique: dspace=1; mspace=1; entries=1\nAll DDTs are empty\n",
+	} {
+		if _, err := decode(3, "-D", bad); err == nil {
+			t.Error("accepted empty aggregate with an unshadowed ZAP")
+		}
+	}
+}
+
+func TestFDTLogPair(t *testing.T) {
+	// zfs-2.3.9 ddt_log.c:135-139,674-677: created together, exactly one flushing.
+	summary := `DDT-sha256: version=1 [FDT]; flags=0x03 [FLAT LOG]; rootobj=42
+DDT-log-sha256-0: flags=0x00; obj=51; len=0; txg=0; entries=0
+DDT-log-sha256-1: flags=0x01 [FLUSHING]; obj=52; len=4096; txg=7; entries=1
+
+dedup = 1.00, compress = 1.00, copies = 1.00, dedup * compress / copies = 1.00
+`
+	if _, err := decode(3, "-D", summary); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		strings.Replace(summary, "obj=51", "obj=0", 1),
+		strings.Replace(summary, "0x01 [FLUSHING]", "0x00", 1),
+		strings.Replace(summary, "0x00", "0x01 [FLUSHING]", 1),
+	} {
+		if _, err := decode(3, "-D", bad); err == nil {
+			t.Error("accepted invalid log pair")
+		}
+	}
+}
+
 func TestCloneWire(t *testing.T) {
 	text := fixture(t, "2.2.2-TT")
 	for _, version := range []int{2, 3} {
