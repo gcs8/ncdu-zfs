@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/sharing"
 	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
@@ -21,6 +22,8 @@ type EvidencePlan struct {
 	Leaves                []runner.Leaf
 	Host, Build           string
 	DedupRatio, TableSize string
+	Dataset, DatasetGUID  string
+	Volume                bool
 }
 
 func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int) (EvidencePlan, error) {
@@ -32,7 +35,14 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 	case *runner.Record, *runner.Replay:
 		return p, runner.ErrEvidenceMode
 	}
+	logRead := q.Logs() || q.Flag == "-i" || q.Flag == "-h" || q.Flag == "-ii"
+	if !q.Logs() && q.Flag == "-ii" {
+		return p, errLogHeader
+	}
 	cache, err := c.poolCache(ctx, q.Pool)
+	if logRead && (err != nil || cache.Unavailable != "") {
+		return p, errors.New("pool identity or cache unavailable; device discovery disabled")
+	}
 	if err != nil {
 		return p, err
 	}
@@ -43,6 +53,10 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 		return p, errors.New("pool GUID changed; refresh inventory")
 	}
 	q.Cache = cache.Path
+	if logRead {
+		err = c.bindLog(ctx, &p)
+		return p, err
+	}
 	if q.Sharing() {
 		version, err := c.run(ctx, []string{"zfs", "version"})
 		if err != nil {
@@ -70,6 +84,47 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 	// This also runs after a read. Ticket expiry gates admission, not results.
 	_, err = q.Argv()
 	return p, err
+}
+
+var errLogHeader = errors.New("read a live intent header first (z, then r if cached)")
+
+func (c Collector) bindLog(ctx context.Context, p *EvidencePlan) error {
+	q := &p.Query
+	version, err := c.blockQuery(ctx, "zfs", "version")
+	if err != nil || ParseVersion([]byte(version)) != p.Build {
+		return errors.New("ZFS version changed or unavailable; refresh inventory")
+	}
+	var target block.Target
+	if q.Flag != "-h" {
+		target, err = c.objset(ctx, BlockScope{Name: p.Dataset, GUID: p.DatasetGUID, Volume: p.Volume, Build: p.Build})
+		if err != nil {
+			return errIdentity
+		}
+	} else if p.Dataset != "" || p.DatasetGUID != "" || p.Volume {
+		return errIdentity
+	}
+	if !q.Logs() {
+		*q, err = q.PlanLog(ctx, c.Runner, p.Host, p.Build, p.DatasetGUID, target)
+		return err
+	}
+	if t, guid := q.LogTarget(); t != target || guid != p.DatasetGUID {
+		return errIdentity
+	}
+	return q.CheckLogBinding(c.Runner)
+}
+
+func (c Collector) PlanIntentCounts(ctx context.Context, p EvidencePlan, e *Evidence) (EvidencePlan, error) {
+	if e == nil || !e.logDetail.FollowsLog(p.Query) {
+		return EvidencePlan{}, errLogHeader
+	}
+	p.Query = e.logDetail
+	if err := c.recheck(ctx, p); err != nil {
+		return EvidencePlan{}, err
+	}
+	if err := p.Query.CheckIntentCounts(); err != nil {
+		return EvidencePlan{}, err
+	}
+	return p, nil
 }
 
 func (c Collector) recheck(ctx context.Context, p EvidencePlan) error {
@@ -136,7 +191,9 @@ func (c Collector) RunEvidence(ctx context.Context, p EvidencePlan) (*Evidence, 
 	}
 	var token runner.Objects
 	var err error
-	if d.q.Sharing() {
+	if d.q.Logs() {
+		d.Logs, d.logDetail, err = d.q.ReadLog(ctx, c.Runner)
+	} else if d.q.Sharing() {
 		d.Sharing, d.histogram, err = d.q.ReadSharing(ctx, c.Runner)
 	} else {
 		token, err = d.q.Inspect(ctx, c.Runner, d.line)
@@ -167,7 +224,12 @@ func (p EvidencePlan) Save(e *Evidence) error {
 	}
 	defer dir.Close()
 	snapshot := *e
-	if p.Query.Allocator() || p.Query.Sharing() {
+	if p.Query.Logs() {
+		if !e.Logs.Valid(p.Query.Flag, p.Build) || e.At.IsZero() || e.At.After(time.Now()) {
+			return errEvidence
+		}
+		snapshot = Evidence{At: e.At, Source: p.file(), Logs: e.Logs}
+	} else if p.Query.Allocator() || p.Query.Sharing() {
 		snapshot.Source = p.file()
 	}
 	data, err := json.Marshal(&snapshot)
@@ -216,7 +278,18 @@ func (p EvidencePlan) Cached() (*Evidence, error) {
 	if json.Unmarshal(data, &e) != nil || e.At.IsZero() || e.At.After(time.Now()) {
 		return nil, errEvidence
 	}
-	if (e.Sharing != nil) != p.Query.Sharing() || (e.Allocator != nil) != p.Query.Allocator() {
+	if p.Query.Logs() {
+		projection := Evidence{At: e.At, Source: file, Logs: e.Logs}
+		canonical, err := json.Marshal(&projection)
+		if err != nil || !bytes.Equal(data, canonical) || !e.Logs.Valid(p.Query.Flag, p.Build) {
+			return nil, errEvidence
+		}
+		if p.Query.Flag == "-ii" && !p.Query.MatchesHeader(e.Logs.Intent) {
+			return nil, nil
+		}
+		return &projection, nil
+	}
+	if e.Logs != nil || (e.Sharing != nil) != p.Query.Sharing() || (e.Allocator != nil) != p.Query.Allocator() {
 		return nil, errEvidence
 	}
 	switch p.Query.Flag {

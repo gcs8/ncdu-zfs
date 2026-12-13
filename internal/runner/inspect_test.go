@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gcs8/ncdu-zfs/internal/block"
 )
 
 func TestInspectionShapes(t *testing.T) {
@@ -260,6 +262,57 @@ func TestAllocatorBudgetsAndCancellation(t *testing.T) {
 	}
 	if _, err := q.Inspect(t.Context(), &Record{}, nil); !errors.Is(err, ErrEvidenceMode) {
 		t.Fatal(err)
+	}
+}
+
+func TestLogBoundary(t *testing.T) {
+	ctx := t.Context()
+	const build = "zfs-2.2.2"
+	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/lab cache"}
+	r := Local{ZDBTimeout: 3 * time.Second}
+	ds := block.Target{Name: "lab pool/log ds", Objset: 12, Build: build}
+	for _, flag := range []string{"-i", "-ii", "-iii", "-iv", "-h", "-hh", "-hi", "-v", "--history"} {
+		q.Flag = flag
+		if Check([]string{"zdb", "-U", q.Cache, "-P", flag, q.Pool}) == nil {
+			t.Fatal("buffered", flag)
+		}
+		if _, err := q.Argv(); err == nil {
+			t.Fatal("unplanned", flag)
+		}
+		if _, err := q.PlanLog(ctx, r, "", build, "7", ds); (err == nil) != (flag == "-i") {
+			t.Fatal(flag, err)
+		}
+	}
+	q.Flag = "-i"
+	for _, name := range []string{"lab pool/123", "lab pool/0x10", "lab pool/../a", "lab pool/a@s", "other/log ds"} {
+		bad := ds
+		bad.Name = name
+		if _, err := q.PlanLog(ctx, r, "", build, "7", bad); err == nil {
+			t.Fatal(name)
+		}
+	}
+	q.Flag = "-h"
+	p, err := q.PlanLog(ctx, r, "", build, "", block.Target{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Inspect(ctx, r, func([]byte) error { return nil }); err == nil {
+		t.Fatal("raw callback")
+	}
+	forged := p
+	forged.Flag = "-C"
+	if _, err = forged.Argv(); err == nil {
+		t.Fatal("rebound plan")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	for _, body := range []string{`printf 'History:\n%4097s\n' ''`, `printf 'History:\n'; dd if=/dev/zero bs=65536 count=64 2>/dev/null | tr '\000' '\n'`} {
+		if err = os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if result, _, err := p.ReadLog(ctx, r); result != nil || !errors.Is(err, errOutputLimit) {
+			t.Fatal("missed raw byte or line limit", err)
+		}
 	}
 }
 

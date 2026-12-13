@@ -145,7 +145,7 @@ func (d *rebuild) read() (VdevCost, error) {
 }
 
 func (q Inspection) MatchesSource(host, build string) bool {
-	return (q.share == nil || q.share.build == build) && (q.deep == nil || q.deep.host == host && q.deep.build == build)
+	return (q.logs == nil || q.logs.host == host && q.logs.build == build) && (q.share == nil || q.share.build == build) && (q.deep == nil || q.deep.host == host && q.deep.build == build)
 }
 
 func (q Inspection) CacheFile(host, build string) string {
@@ -153,6 +153,10 @@ func (q Inspection) CacheFile(host, build string) string {
 	// The selected decimal ID is already in argv. Reuse one file per
 	// target rather than leaking a file for every summary timestamp.
 	key, _ := json.Marshal([]any{host, build, q.GUID, q.Leaf, a})
+	if q.logs != nil {
+		key, _ = json.Marshal([]any{host, build, q.GUID, q.logs.guid, q.logs.target, a})
+		return fmt.Sprintf("logs-v1-%x.json", sha256.Sum256(key))
+	}
 	if q.Allocator() {
 		return fmt.Sprintf("allocator-v2-%x.json", sha256.Sum256(key))
 	}

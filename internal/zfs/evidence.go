@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/sharing"
 )
@@ -26,6 +27,8 @@ type Evidence struct {
 	ConfigTXG uint64
 	Allocator *Allocator      `json:",omitempty"`
 	Sharing   *sharing.Report `json:",omitempty"`
+	Logs      *block.Logs     `json:",omitempty"`
+	logDetail runner.Inspection
 	histogram runner.Inspection
 }
 type DiskNode struct {
