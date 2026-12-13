@@ -81,7 +81,7 @@ func (q Inspection) Argv() ([]string, error) {
 		}
 		a = append(a, q.Pool, strconv.FormatUint(q.deep.cost.ID, 10))
 	case "-l", "-lu":
-		if !device(q.Leaf.Path) || !resolvedDisk.MatchString(q.Leaf.Resolved) || !decimalID(q.Leaf.GUID) {
+		if !validLabelLeaf(q.Leaf) {
 			return nil, errDenied
 		}
 		a = append(a, q.Leaf.Path)
@@ -158,11 +158,11 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		defer cancel()
 	}
 	if q.Flag == "-l" || q.Flag == "-lu" {
-		leaves, err := Members(ctx, r, q.Pool)
+		members, err := Members(ctx, r, q.Pool)
 		if err != nil {
 			return none, err
 		}
-		if !slices.Contains(leaves, q.Leaf) {
+		if !slices.Contains(members.Leaves, q.Leaf) {
 			return none, errMembers
 		}
 	}

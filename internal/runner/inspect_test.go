@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,6 +107,277 @@ func TestLeafMembership(t *testing.T) {
 	got, err := os.ReadFile(marker)
 	if err != nil || string(got) != "-U\n/data/cache\n-P\n-l\n/dev/disk/by-id/disk one\n" {
 		t.Fatal(string(got), err)
+	}
+}
+
+type memberViews map[string]string
+
+func (v memberViews) Run(_ context.Context, a []string) (Result, error) {
+	if err := Check(a); err != nil {
+		return Result{}, err
+	}
+	return Result{Stdout: []byte(v[strings.Join(a, " ")])}, nil
+}
+
+func TestSCALEMembers(t *testing.T) {
+	v := memberViews{}
+	v.row(0, Leaf{"tank", "tank", "tank"}, "ONLINE 0 0 0")
+	want := v.raidzGroups()
+	if got, err := Members(t.Context(), v, "tank"); err != nil || !slices.Equal(got.Leaves, want) {
+		t.Fatalf("SCALE members: %v, %v", got, err)
+	}
+	for _, tc := range []struct{ cmd, old, change, reason string }{
+		{"status -P", "raidz2-0", "replacing-0", "resilver"},
+		{"status -g", "0  0  0\n", "0  0  0  (resilvering)\n", "resilver"},
+		{"status -LP", "resilvered 1G", "resilver in progress since", "resilver"},
+		{"list -vHP", want[0].Path, want[0].Path + " ", "membership"},
+		{"list -vHLP", want[0].Resolved, want[0].Resolved + " ", "membership"},
+		{"status -g", want[1].GUID, want[0].GUID, "membership"},
+	} {
+		key := "zpool " + tc.cmd + " tank"
+		orig := v[key]
+		v[key] = strings.Replace(orig, tc.old, tc.change, 1)
+		got, err := Members(t.Context(), v, "tank")
+		if err == nil || len(got.Leaves) != 0 || !strings.Contains(err.Error(), tc.reason) {
+			t.Errorf("%s %q: %v, %v", tc.cmd, tc.change, got, err)
+		}
+		v[key] = orig
+	}
+}
+
+// Project the same ordered topology into the three status and two list views.
+func (v memberViews) row(depth int, l Leaf, status string) {
+	for i, flag := range []string{"-P", "-g", "-LP"} {
+		name := []string{l.Path, l.GUID, l.Resolved}[i]
+		if depth == 0 {
+			v["zpool status "+flag+" tank"] = "  pool: tank\n  scan: resilvered 1G in 00:01:00 with 0 errors\nconfig:\n\n\tNAME STATE READ WRITE CKSUM\n"
+		}
+		v["zpool status "+flag+" tank"] += fmt.Sprintf("\t%s%-64s  %s\n", strings.Repeat("  ", depth), name, status)
+		if flag != "-g" {
+			prefix := "\t"
+			if depth == 0 {
+				prefix = ""
+			}
+			v["zpool list -vH"+flag[1:]+" tank"] += prefix + name + "\t1T\t-\t-\t-\t-\t-\t-\t-\t" + strings.Fields(status)[0] + "\n"
+		}
+	}
+}
+
+func scaleLeaf(i int) Leaf {
+	return Leaf{fmt.Sprintf("/dev/disk/by-partuuid/1234abcd-4567-89ab-cdef-%012x", i), fmt.Sprint(1000 + i), fmt.Sprintf("/dev/dm-%d", i)}
+}
+
+func (v memberViews) raidzGroups() []Leaf {
+	var want []Leaf
+	for i := range 24 {
+		if i%6 == 0 {
+			name := fmt.Sprintf("raidz2-%d", i/6)
+			v.row(1, Leaf{name, fmt.Sprint(100 + i/6), name}, "ONLINE  0  0  0")
+		}
+		l := scaleLeaf(i)
+		l.Resolved = fmt.Sprintf("/dev/sd%c2", 'a'+i)
+		v.row(2, l, "ONLINE  0  0  0")
+		want = append(want, l)
+	}
+	return want
+}
+
+func (v memberViews) section(name string) {
+	for key := range v {
+		if strings.Contains(key, "list") {
+			v[key] += strings.TrimSuffix(name, "s") + " - - - - - - - - -\n"
+		} else {
+			v[key] += "\t" + name + "\n"
+		}
+	}
+}
+
+func TestSCALEDegradedSpare(t *testing.T) {
+	v := memberViews{}
+	v.row(0, Leaf{"tank", "tank", "tank"}, "DEGRADED 0 0 0")
+	want := v.raidzGroups()
+	v.row(1, Leaf{"raidz2-5", "105", "raidz2-5"}, "DEGRADED 0 0 0")
+	for i := 24; i < 34; i++ {
+		if i == 28 {
+			v.row(2, Leaf{"spare-4", "200", "spare-4"}, "DEGRADED 0 0 0")
+			v.row(3, scaleLeaf(34), "FAULTED 11 0 0 too many errors")
+			v.row(3, scaleLeaf(35), "ONLINE 0 0 0")
+		}
+		v.row(2, scaleLeaf(i), "ONLINE 0 0 0")
+		want = append(want, scaleLeaf(i))
+	}
+	v.section("special")
+	v.row(1, Leaf{"mirror-4", "104", "mirror-4"}, "ONLINE 0 0 0")
+	for i := range 3 {
+		v.row(2, Leaf{fmt.Sprintf("/dev/disk/by-id/wwn-0x%016x", i), fmt.Sprint(2000 + i), fmt.Sprintf("/dev/nvme%dn1", i)}, "ONLINE 0 0 0")
+	}
+	v.section("spares")
+	v.row(1, scaleLeaf(35), "INUSE currently in use")
+	v.row(1, scaleLeaf(36), "AVAIL")
+	got, err := Members(t.Context(), v, "tank")
+	if err != nil || !slices.Equal(got.Leaves, want) || got.Notice != "34 leaves available · 2 excluded: spare-4 in use (raidz2-5)" {
+		t.Fatalf("degraded pool: %v, %v", got, err)
+	}
+}
+
+func TestSpareSubtrees(t *testing.T) {
+	for _, name := range []string{"spare-0", "draid1-0-0", "replacing-0"} {
+		t.Run(name, func(t *testing.T) {
+			v := memberViews{}
+			v.row(0, Leaf{"tank", "tank", "tank"}, "ONLINE 0 0 0")
+			v.row(1, Leaf{"raidz2-0", "100", "raidz2-0"}, "ONLINE 0 0 0")
+			v.row(2, scaleLeaf(0), "ONLINE 0 0 0")
+			group, spare := name, scaleLeaf(2)
+			if name == "draid1-0-0" {
+				group = "spare-0"
+				spare = Leaf{name, "1002", name}
+			}
+			v.row(2, Leaf{group, "101", group}, "ONLINE 0 0 0")
+			v.row(3, scaleLeaf(1), "ONLINE 0 0 0")
+			v.row(3, spare, "ONLINE 0 0 0")
+			if group == "spare-0" {
+				v.section("spares")
+				v.row(1, spare, "INUSE currently in use")
+			}
+			if got, err := Members(t.Context(), v, "tank"); err != nil || !slices.Equal(got.Leaves, []Leaf{scaleLeaf(0)}) {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
+
+func TestChangingLayout(t *testing.T) {
+	for _, section := range []string{"special", "logs", "dedup", ""} {
+		for _, marker := range []string{
+			"replacing-0 ONLINE 0 0 0", "/dev/sda ONLINE 0 0 0 (resilvering)",
+			"/dev/sda ONLINE 0 0 0 (awaiting resilver)  block size: 512B configured, 4096B native",
+			"/dev/sda ONLINE 0 0 0 (rebuilding)",
+		} {
+			if section == "" && strings.HasPrefix(marker, "replacing-") {
+				continue
+			}
+			raw := "  pool: tank\nconfig:\n\ttank ONLINE 0 0 0\n\t  /dev/sdb ONLINE 0 0 0\n"
+			if section != "" {
+				raw += "\t" + section + "\n"
+			}
+			raw += "\t  mirror-1 ONLINE 0 0 0\n\t    " + marker + "\nerrors: No known data errors\n"
+			if _, err := statusTree("tank", []byte(raw)); err == nil || !strings.Contains(err.Error(), "pool layout changing") {
+				t.Errorf("%s %s: %v", section, marker, err)
+			}
+		}
+	}
+	raw := "  pool: tank\n  scan: resilver (mirror-0) in progress since Sun\nconfig:\n\ttank ONLINE 0 0 0\n\t  /dev/sdb ONLINE 0 0 0\n"
+	if _, err := statusTree("tank", []byte(raw)); err == nil || !strings.Contains(err.Error(), "pool layout changing") {
+		t.Error("sequential rebuild", err)
+	}
+}
+
+// Neon re-review of 1c823fe: an evacuating vdev and a suspended pool both
+// print ONLINE rows, so the header and annotations must block selection.
+func TestRemovalAndSuspended(t *testing.T) {
+	table := "config:\n\ttank ONLINE 0 0 0\n\t  mirror-0 ONLINE 0 0 0\n\t    /dev/sda ONLINE 0 0 0\n\t    /dev/sdb ONLINE 0 0 0\n"
+	for _, c := range []struct {
+		raw  string
+		want error
+	}{
+		{"  pool: tank\n state: ONLINE\nremove: Evacuation of mirror-1 in progress since Sun Dec 13 18:00:00 2026\n" + table, errRemoving},
+		{"  pool: tank\n state: ONLINE\n" + table + "\t  mirror-1 ONLINE 0 0 0  (removing)\n\t    /dev/sdc ONLINE 0 0 0\n", errRemoving},
+		{"  pool: tank\n state: ONLINE\n" + table + "\tspecial\n\t  /dev/sdd ONLINE 0 0 0  (removing)\n", errRemoving},
+		{"  pool: tank\n state: SUSPENDED\n" + table, errSuspended},
+		{"  pool: tank\n state: UNAVAIL\n" + table, errMembers},
+		{"  pool: tank\n state: ONLINE\n" + table + "\t  /dev/sde SPLIT 0 0 0  split into new pool\n", nil},
+		{"  pool: tank\n state: ONLINE\nremove: Removal of vdev 1 copied 1G in 0h1m, completed on Sun\n" + table, nil},
+		{"  pool: tank\n state: ONLINE\nremove: Removal of mirror-1 canceled on Sun\n" + table, nil},
+	} {
+		if _, err := statusTree("tank", []byte(c.raw)); !errors.Is(err, c.want) && (c.want != nil || err != nil) {
+			t.Errorf("%q: got %v, want %v", c.raw, err, c.want)
+		}
+	}
+}
+
+func TestExcludedLeafCollisions(t *testing.T) {
+	for _, field := range []string{"path", "guid", "resolved"} {
+		v := memberViews{}
+		v.row(0, Leaf{"tank", "tank", "tank"}, "ONLINE 0 0 0")
+		a, b := scaleLeaf(0), scaleLeaf(1)
+		a.Path = "/dev/disk/by-path/pci-0000:00:1f.2-ata-1-part1"
+		switch field {
+		case "path":
+			a.Path = b.Path
+			a.Resolved = "/dev/zero"
+		case "guid":
+			a.GUID = b.GUID
+		case "resolved":
+			a.Resolved = b.Resolved
+		}
+		v.row(1, a, "ONLINE 0 0 0")
+		v.row(1, b, "ONLINE 0 0 0")
+		if got, err := Members(t.Context(), v, "tank"); !errors.Is(err, errMembers) || len(got.Leaves) != 0 {
+			t.Error(field, got, err)
+		}
+	}
+}
+
+func TestUnavailableAncestors(t *testing.T) {
+	for _, state := range []string{"FAULTED", "OFFLINE", "UNAVAIL", "REMOVED"} {
+		v := memberViews{}
+		v.row(0, Leaf{"tank", "tank", "tank"}, "DEGRADED 0 0 0")
+		v.row(1, Leaf{"mirror-0", "100", "mirror-0"}, state+" 0 0 0")
+		v.row(2, scaleLeaf(0), "ONLINE 0 0 0")
+		v.row(1, scaleLeaf(1), "DEGRADED 0 0 0")
+		if _, err := Members(t.Context(), v, "tank"); err == nil || !strings.Contains(err.Error(), "all leaves excluded: "+state) {
+			t.Error(state, err)
+		}
+		v.row(1, scaleLeaf(2), "ONLINE 1 2 3  block size: 512B configured, 4096B native")
+		if got, err := Members(t.Context(), v, "tank"); err != nil || !slices.Equal(got.Leaves, []Leaf{scaleLeaf(2)}) || got.Counters[scaleLeaf(2).GUID] != "1 2 3" {
+			t.Error(state, got, err)
+		}
+	}
+}
+
+func TestLabelPartitionPaths(t *testing.T) {
+	const dir = "/dev/disk/by-partuuid/"
+	const id = "1234abcd-4567-89ab-cdef-0123456789ab"
+	const label = "/dev/disk/by-partlabel/zfs-0123456789abcdef"
+	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Sudo: true, Leaf: Leaf{GUID: "99", Resolved: "/dev/sdb2"}}
+	for _, flag := range []string{"-l", "-lu"} {
+		q.Flag = flag
+		path := dir + id
+		q.Leaf.Path = path
+		a, err := q.Argv()
+		if err != nil || !slices.Equal(a, []string{"sudo", "-n", "zdb", "-U", q.Cache, "-P", flag, path}) {
+			t.Fatal(a, err)
+		}
+		if Check(a[2:]) == nil || check(a, true) == nil {
+			t.Fatal("label read escaped the streaming gate")
+		}
+		q.Leaf = Leaf{label, "1002", "/dev/sdz1"}
+		if _, err := q.Argv(); err == nil {
+			t.Error("accepted PARTLABEL", flag)
+		}
+	}
+	v := memberViews{}
+	v.row(0, Leaf{"tank", "tank", "tank"}, "ONLINE 0 0 0")
+	v.row(1, q.Leaf, "ONLINE 0 0 0")
+	direct := Leaf{"/dev/sda1", "1001", "/dev/sda1"}
+	v.row(1, direct, "ONLINE 0 0 0")
+	if got, err := Members(t.Context(), v, "tank"); err != nil || !slices.Equal(got.Leaves, []Leaf{direct}) {
+		t.Error("PARTLABEL discovery", got, err)
+	}
+	q.Leaf = Leaf{dir + id, "99", dir + id}
+	if _, err := q.Argv(); err == nil {
+		t.Fatal("accepted unresolved partition link")
+	}
+	q.Leaf.Resolved = "/dev/sdb2"
+	for _, path := range []string{
+		dir + "../sda", dir + strings.ToUpper(id), dir + id[:35] + "x", dir + id + " ", dir + id + "/extra",
+		dir + id + " -> /dev/sda", dir + id + "-part1", dir + strings.Replace(id, "-", "", 1), dir + id + ";id",
+		dir + id + "\n", dir + id + "\r", dir + id + "\x00", "/dev/disk/by-partlabel/data",
+	} {
+		q.Leaf.Path = path
+		if _, err := q.Argv(); err == nil {
+			t.Error("accepted", path)
+		}
 	}
 }
 

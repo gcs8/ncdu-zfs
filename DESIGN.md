@@ -116,11 +116,51 @@ A trailing space, layout mismatch or unsupported row blocks the read.
 The only new status spelling is `-LP`. Only ordinary data leaves in
 reviewed `/dev` layouts are eligible. Never accept user-entered paths, file
 vdevs, globs, relative components, ambiguous rows, or auxiliary devices.
-Linux by-id or mapper names must resolve to an admitted disk/partition;
-FreeBSD GPT IDs and conventional disk partitions are supported. Use the
-original `-P` spelling only. Revalidate on confirmation, again in the runner
-before launch and after capture; reject drift rather than follow a replacement.
-This cannot lock the kernel or pin the fd a separate zdb process will open.
+Check path, GUID and resolved-device uniqueness across **all** data leaves
+before filtering, including unsupported paths and offline members. Match
+state and indentation in all three status views. Only select ONLINE leaves
+with ONLINE or DEGRADED ancestors. Show nonzero READ, WRITE and CKSUM
+counters without treating them as a different identity.
+
+An active or pending resilver or rebuild anywhere blocks the whole pool.
+Scan auxiliary sections for these markers and `replacing-N` too, but never
+count auxiliary rows as data leaves. A completed scan alone is not a veto.
+Exclude both sides of a data `spare-N` or `replacing-N` subtree, including
+distributed spares, even if both children are ONLINE. A spare can remain
+INUSE after resilvering. Show how many leaves remain and why others were
+excluded. If none qualify, explain why instead of offering a read.
+
+Linux links must resolve to an admitted disk or partition. In addition to
+by-id and mapper, accept `/dev/disk/by-partuuid/` plus lowercase hex in
+8-4-4-4-12 groups, as reported by TrueNAS SCALE 25.10. Linux udev uses
+`ID_PART_ENTRY_UUID` for this link. Reject all `by-partlabel` links, even
+`zfs-` followed by 16 hex digits: partition names are user-settable and
+need not be unique. A hot-plugged disk can redirect an existing link.
+
+On OpenZFS 2.1.14, 2.2.2 and 2.3.9, `cmd/zpool/zpool_vdev.c` retains the
+supplied path. Linux `zfs_append_partition` adds `-part1` to whole-disk
+`/dev/disk/` links, not to links already naming partitions. `zpool_vdev_name`
+uses `realpath` for `-L` but can fall back to the input if resolution fails.
+An unresolved partition link is not an admitted `-LP` target. But `-LP`
+cannot detect a pre-existing symlink collision: a cloned GPT can duplicate
+a PARTUUID, and both resolved views can agree on the wrong disk. After the
+open, `configSection.valid` in `internal/zfs/evidence.go` requires the pool
+name and `pool_guid`, the selected `-g` leaf `guid`, a disk node with that
+GUID and a matching `top_guid`. These checks reject unrelated labels, not
+a clone carrying the same ZFS identities. They cannot prevent the initial
+I/O.
+
+The Linux import search list is not an identity check. Skip arbitrary
+partition labels, by-uuid (filesystem or pool identity, not a unique leaf),
+by-path (physical location) and by-vdev (site aliases from `69-vdev.rules`
+and `vdev_id`). Keep FreeBSD GPT IDs and conventional disk partitions, not
+`/dev/diskid/` or `/dev/gpt/`: GEOM providers need not resolve to a separate
+disk path and we have no qualified `-LP` mapping for those names.
+
+Use the original `-P` spelling only. Revalidate on confirmation, again in
+the runner before launch and after capture; reject drift rather than follow
+a replacement. This cannot lock the kernel or pin the fd a separate zdb
+process will open.
 
 `dump_label` uses `open64(path, O_RDONLY)` and `pread64` on each source line:
 [2.1.14: 4755–4797](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L4755-L4797),
