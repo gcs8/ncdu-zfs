@@ -39,6 +39,7 @@ type browser struct {
 	inv           *model.Inventory
 	dir           string // empty at the pool list
 	rows          []datasetRow
+	mapCache      treemap
 	listOnly      bool // Tab temporarily restores the dataset list
 	largest       int64
 	order         string
@@ -295,6 +296,7 @@ func (m *browser) finish(r result) {
 	}
 	focus := m.focusID()
 	m.inv = r.inventory
+	m.mapCache = treemap{} // release the old inventory even if the map is hidden
 	m.baseline = r.baseline
 	if m.dir != "" && m.inv.Datasets[m.dir] == nil {
 		missing := m.dir

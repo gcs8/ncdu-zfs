@@ -35,6 +35,11 @@ func layout(items []tile, w, h, at int) []tile {
 	for keep > 0 && float64(items[keep-1].size) < minSize {
 		keep--
 	}
+	// When no individual row earns a label, use up to half the slots
+	// for the largest rows, leaving room for the combined tail.
+	if keep == 0 && capacity > 1 {
+		keep = min(capacity/2, len(items))
+	}
 	var groupWeight float64
 	// A single small row can use the reserved slot under its own name.
 	if keep < len(items)-1 || len(items) > capacity {
@@ -91,7 +96,7 @@ func sliceTiles(items []tile, sums []float64, box image.Rectangle) {
 		// A partly occupied strip on both sides would waste a slot.
 		i = max(across, i/across*across)
 	}
-	cut := int(math.Round(float64(span) * (sums[i] - sums[0]) / total))
+	cut := int(math.Round(float64(span) * ((sums[i] - sums[0]) / total)))
 	cut = max(need(i), min(span-need(n-i), cut))
 	a, b := box, box
 	if vertical {

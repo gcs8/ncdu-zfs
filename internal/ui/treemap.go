@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
@@ -24,7 +25,18 @@ func (m *browser) showMap() bool {
 	return m.prefs.Treemap && !m.listOnly && m.dir != "" && m.inv != nil && m.panel == "" && m.setup == nil
 }
 
+// order also selects the area metric (S for snapshots, otherwise USED).
+type treemapKey struct {
+	inv               *model.Inventory
+	dir, order, units string
+	ascending         bool
+	width, height     int
+}
+
 type treemap struct {
+	key           treemapKey
+	grouped       []bool // indexed by list cursor, including the residual
+	groupRow      int    // default cursor when moving onto the rollup
 	tiles         []tile
 	basis         string
 	zero, unknown int
@@ -32,7 +44,25 @@ type treemap struct {
 }
 
 func (m *browser) datasetMap() treemap {
-	tm := treemap{basis: "USED"}
+	key := treemapKey{m.inv, m.dir, m.order, m.prefs.Units, m.ascending, m.width, m.height}
+	if m.mapCache.key != key {
+		m.mapCache = m.buildMap(key)
+	}
+	tm := &m.mapCache
+	// The rollup is always last. Tab can land on any of its members;
+	// leaving it restores the largest folded row for the next visit.
+	if tm.grouped != nil {
+		row := tm.groupRow
+		if tm.grouped[m.list.at] {
+			row = m.list.at
+		}
+		tm.tiles[len(tm.tiles)-1].row = row
+	}
+	return *tm
+}
+
+func (m *browser) buildMap(key treemapKey) treemap {
+	tm := treemap{key: key, basis: "USED"}
 	if m.order == "S" {
 		tm.basis = "SNAP"
 	}
@@ -42,6 +72,8 @@ func (m *browser) datasetMap() treemap {
 		rest = *used
 	}
 	items := make([]tile, 0, len(m.rows)+1)
+	// Mark positive rows here and clear those given their own tile below.
+	grouped := make([]bool, len(m.rows)+1)
 	// directoryRows already contains just the immediate children and
 	// exclusive buckets. Never count descendants again at this level.
 	for i, r := range m.rows {
@@ -58,6 +90,7 @@ func (m *browser) datasetMap() treemap {
 		case *size == 0:
 			tm.zero++
 		default:
+			grouped[i+1] = true
 			items = append(items, tile{row: i + 1, size: *size})
 			if m.order != "S" && used != nil {
 				if *size > rest {
@@ -68,9 +101,19 @@ func (m *browser) datasetMap() treemap {
 		}
 	}
 	if m.order != "S" && rest > 0 {
+		grouped[0] = true
 		items = append(items, tile{size: rest})
 	}
-	tm.tiles = layout(items, m.width-2, m.page(), m.list.at)
+	// Build without focus and cache just the visible tiles, not the
+	// full scratch array (which includes space for zero/unknown rows).
+	tm.tiles = slices.Clone(layout(items, m.width-2, m.page(), -1))
+	if n := len(tm.tiles); n > 0 && tm.tiles[n-1].smaller > 0 {
+		tm.grouped = grouped
+		tm.groupRow = tm.tiles[n-1].row
+		for _, t := range tm.tiles[:n-1] {
+			grouped[t.row] = false
+		}
+	}
 	return tm
 }
 
