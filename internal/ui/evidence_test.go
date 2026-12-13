@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/sharing"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -77,6 +79,45 @@ func TestEvidenceConsent(t *testing.T) {
 		m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
 		if lipgloss.Width(m.View()) > w || lipgloss.Height(m.View()) > 24 {
 			t.Fatal(m.View())
+		}
+	}
+}
+
+func TestSharingLayout(t *testing.T) {
+	m := labBrowser(t)
+	m.prefs.Advanced = true
+	m.key("E")
+	m.inv.Version = "zfs-2.1.14"
+	if !strings.Contains(strings.Join(m.sharingInventory(), " "), "unsupported") {
+		t.Fatal("CORE indicated clone support")
+	}
+	m.inv.Version = "zfs-2.2.2"
+	m.evidence.pool.Props = model.Properties{"bcloneused": {Value: "0"}}
+	if !strings.Contains(strings.Join(m.sharingInventory(), " "), "used 0 B  saved ?") {
+		t.Fatal("missing clone stats presented as zero")
+	}
+	b, err := os.ReadFile("../sharing/testdata/2.2.2-DD.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := sharing.Decoder{Flag: "-DD", Version: 2}
+	for _, line := range strings.Split(string(b), "\n") {
+		if err := d.Line([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := d.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.evidence.flag = "-DD"
+	m.evidence.data = &zfs.Evidence{Sharing: r}
+	for _, width := range []int{68, 80, 120} {
+		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
+		m.panelLines()
+		view := m.View()
+		if lipgloss.Width(view) > width || lipgloss.Height(view) > 24 || !strings.Contains(view, "136M  136M  136M") || !strings.Contains(view, "B/entry") {
+			t.Fatal(view)
 		}
 	}
 }

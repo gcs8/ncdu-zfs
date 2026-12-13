@@ -1,6 +1,7 @@
 package zfs
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,15 +10,17 @@ import (
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/sharing"
 	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
 )
 
 // PlanEvidence is also the revalidation path. A changed ordinal is a
 // different plan, never permission to silently follow a replacement disk.
 type EvidencePlan struct {
-	Query       runner.Inspection
-	Leaves      []runner.Leaf
-	Host, Build string
+	Query                 runner.Inspection
+	Leaves                []runner.Leaf
+	Host, Build           string
+	DedupRatio, TableSize string
 }
 
 func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int) (EvidencePlan, error) {
@@ -40,6 +43,20 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 		return p, errors.New("pool GUID changed; refresh inventory")
 	}
 	q.Cache = cache.Path
+	if q.Sharing() {
+		version, err := c.run(ctx, []string{"zfs", "version"})
+		if err != nil {
+			return p, err
+		}
+		if ParseVersion(version.Stdout) != p.Build {
+			return p, errors.New("ZFS version changed; refresh inventory")
+		}
+	} else if q.Flag == "-D" || q.Flag == "-T" || q.Flag == "-TT" {
+		*q, err = q.PlanSharing(p.Build, p.DedupRatio, p.TableSize)
+		if err != nil {
+			return p, err
+		}
+	}
 	if q.Flag == "-l" || q.Flag == "-lu" {
 		p.Leaves, err = runner.Members(ctx, c.Runner, q.Pool)
 		if err != nil {
@@ -82,6 +99,25 @@ func (c Collector) PlanRebuild(ctx context.Context, p EvidencePlan, at time.Time
 	return EvidencePlan{Query: q, Host: p.Host, Build: p.Build}, nil
 }
 
+// Only the live summary owns this ticket. Re-check identity and show a
+// second command before the user can request the aggregate histogram.
+func (c Collector) PlanHistogram(ctx context.Context, p EvidencePlan, e *Evidence) (EvidencePlan, error) {
+	if e == nil || e.Sharing == nil || p.Query.Flag != "-D" {
+		return EvidencePlan{}, errors.New("run d for a fresh DDT summary first")
+	}
+	if err := e.Sharing.Budget(); err != nil {
+		return EvidencePlan{}, err
+	}
+	if !e.histogram.Follows(p.Query) || time.Since(e.At) > 5*time.Minute {
+		return EvidencePlan{}, errors.New("refresh d with r; cached or expired DDT summary")
+	}
+	p.Query = e.histogram
+	if err := c.recheck(ctx, p); err != nil {
+		return EvidencePlan{}, err
+	}
+	return p, nil
+}
+
 func (c Collector) RunEvidence(ctx context.Context, p EvidencePlan) (*Evidence, runner.Objects, error) {
 	var none runner.Objects
 	if err := c.recheck(ctx, p); err != nil {
@@ -94,11 +130,17 @@ func (c Collector) RunEvidence(ctx context.Context, p EvidencePlan) (*Evidence, 
 			d.Objects = []string{"1"}
 		}
 	}
-	token, err := d.q.Inspect(ctx, c.Runner, d.line)
-	if err != nil {
-		return nil, none, err
+	var token runner.Objects
+	var err error
+	if d.q.Sharing() {
+		d.Sharing, d.histogram, err = d.q.ReadSharing(ctx, c.Runner)
+	} else {
+		token, err = d.q.Inspect(ctx, c.Runner, d.line)
+		if err == nil {
+			err = d.finish()
+		}
 	}
-	if err = d.finish(); err != nil {
+	if err != nil {
 		return nil, none, err
 	}
 	if err = c.recheck(ctx, p); err != nil {
@@ -121,7 +163,7 @@ func (p EvidencePlan) Save(e *Evidence) error {
 	}
 	defer dir.Close()
 	snapshot := *e
-	if p.Query.Allocator() {
+	if p.Query.Allocator() || p.Query.Sharing() {
 		snapshot.Source = p.file()
 	}
 	data, err := json.Marshal(&snapshot)
@@ -134,6 +176,9 @@ func (p EvidencePlan) Save(e *Evidence) error {
 	return writeAtomic(dir, p.file(), data)
 }
 func (p EvidencePlan) cacheLimit() int64 {
+	if p.Query.Sharing() {
+		return 128 << 10
+	}
 	if p.Query.Allocator() {
 		return 64 << 20
 	}
@@ -167,10 +212,17 @@ func (p EvidencePlan) Cached() (*Evidence, error) {
 	if json.Unmarshal(data, &e) != nil || e.At.IsZero() || e.At.After(time.Now()) {
 		return nil, errEvidence
 	}
-	if (e.Allocator != nil) != p.Query.Allocator() {
+	if (e.Sharing != nil) != p.Query.Sharing() || (e.Allocator != nil) != p.Query.Allocator() {
 		return nil, errEvidence
 	}
 	switch p.Query.Flag {
+	case "-D", "-DD", "-T", "-TT":
+		// Reject omitted zeroes, duplicate keys and unknown fields in our own
+		// canonical JSON. Cache contents are display-only, never a ticket.
+		canonical, err := json.Marshal(&e)
+		if err != nil || !bytes.Equal(data, canonical) || e.Source != file || e.Sharing == nil || !e.Sharing.Valid(p.Query.Flag, sharing.Version(p.Build)) {
+			return nil, errEvidence
+		}
 	case "-m", "-mm", "-mmm":
 		if e.At.Before(p.Query.Budget().At) {
 			return nil, nil

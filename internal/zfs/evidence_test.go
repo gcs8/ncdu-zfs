@@ -301,3 +301,57 @@ func TestEvidenceRecacheAfterCrash(t *testing.T) {
 		t.Fatal("touched foreign temporary file")
 	}
 }
+
+func TestDDTConsentAndCache(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	for name, body := range map[string]string{
+		"zpool": `case "$5" in guid) echo 1000;; cachefile) echo "$LAB/cache";; *) exit 1;; esac`,
+		"zfs":   `echo zfs-2.2.2`, "cache": "fixture",
+		"zdb": `case "$4" in
+ -D) printf 'DDT-sha256-zap-unique: 2 entries, size 512 on disk, 256 in core\ndedup = 1.00, compress = 1.00, copies = 1.00, dedup * compress / copies = 1.00\n';;
+ -DD) cat ../sharing/testdata/2.2.2-DD.txt;; *) exit 1;; esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := Collector{Runner: runner.Local{}}
+	ctx := t.Context()
+	p, err := c.PlanEvidence(ctx, EvidencePlan{Build: "zfs-2.2.2", DedupRatio: "1.00", Query: runner.Inspection{Pool: "lab pool", GUID: "1000", Flag: "-D"}}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _, err := c.RunEvidence(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Save(e); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := p.Cached()
+	if err != nil || cached == nil {
+		t.Fatal(err)
+	}
+	if _, err = c.PlanHistogram(ctx, p, cached); err == nil {
+		t.Fatal("cached summary authorized histogram")
+	}
+	plan, err := c.PlanHistogram(ctx, p, e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := plan.Query.Argv()
+	if err != nil || strings.Join(a, "|") != "zdb|-U|"+dir+"/cache|-P|-DD|lab pool" {
+		t.Fatal(a, err)
+	}
+	report, _, err := c.RunEvidence(ctx, plan)
+	if err != nil || len(report.Sharing.Histogram) != 4 {
+		t.Fatal(err)
+	}
+	e.At = e.At.Add(-6 * time.Minute)
+	if _, err = c.PlanHistogram(ctx, p, e); err == nil {
+		t.Fatal("stale preflight")
+	}
+}

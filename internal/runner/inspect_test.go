@@ -262,3 +262,58 @@ func TestAllocatorBudgetsAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSharingBoundary(t *testing.T) {
+	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/lab cache"}
+	for _, flag := range []string{"-D", "-DD", "-DDD", "-DDDD", "-T", "-TT", "-TTT", "-TTTT", "-S", "-DT"} {
+		q.Flag = flag
+		want := []string{"zdb", "-U", q.Cache, "-P", flag, q.Pool}
+		if Check(want) == nil {
+			t.Fatal("buffered", flag)
+		}
+		if _, err := q.Argv(); err == nil {
+			t.Fatal("unplanned", flag)
+		}
+		p, err := q.PlanSharing("zfs-2.2.2", "1.00", "")
+		if flag != "-D" && flag != "-T" && flag != "-TT" {
+			if err == nil {
+				t.Fatal(flag)
+			}
+			continue
+		}
+		a, e := p.Argv()
+		if err != nil || e != nil || !slices.Equal(a, want) {
+			t.Fatal(a, err, e)
+		}
+		for _, backend := range []Runner{&Replay{}, &Record{}} {
+			if _, _, err = p.ReadSharing(t.Context(), backend); !errors.Is(err, ErrEvidenceMode) {
+				t.Fatal(err)
+			}
+		}
+		p.Flag = "-DD"
+		if _, err = p.Argv(); err == nil {
+			t.Fatal("forged ticket")
+		}
+	}
+	for _, bad := range [][4]string{{"-T", "zfs-2.1.14", "1.00", ""}, {"-TT", "", "1.00", ""}, {"-D", "zfs-2.2.2", "?", ""}, {"-D", "zfs-2.3.9+qs", "1.00", "33554433"}, {"-D", "zfs-2.3.9", "1.00", ""}} {
+		q.Flag = bad[0]
+		if _, err := q.PlanSharing(bad[1], bad[2], bad[3]); err == nil {
+			t.Fatal(bad)
+		}
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	q.Flag = "-D"
+	p, err := q.PlanSharing("zfs-2.2.2", "2.12", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{"printf '%257s' x", `dd if=/dev/zero bs=65537 count=1 2>/dev/null | tr '\000' '\n'`} {
+		if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\n"+output+"\nexec sleep 20\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = p.ReadSharing(t.Context(), Local{ZDBTimeout: 3 * time.Second}); !errors.Is(err, errOutputLimit) {
+			t.Fatal("stream did not cancel on overrun", err)
+		}
+	}
+}

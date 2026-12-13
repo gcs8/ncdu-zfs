@@ -118,7 +118,8 @@ func TestAllowlist(t *testing.T) {
 			t.Errorf("accepted %q", sep)
 		}
 	}
-	if check([]string{"sudo", "-n", "zdb", "-U", "/etc/zfs/zpool.cache", "-D", "tank"}, true) != nil ||
+	if check([]string{"sudo", "-n", "zdb", "-U", "/etc/zfs/zpool.cache", "-P", "-Lbbbs", "tank"}, true) != nil ||
+		check([]string{"sudo", "-n", "zdb", "-U", "/etc/zfs/zpool.cache", "-D", "tank"}, true) == nil ||
 		check([]string{"sudo", "-n", "zdb", "-D", "tank"}, true) == nil ||
 		check([]string{"sudo", "-n", "zfs", "get", "all"}, true) == nil {
 		t.Fatal("sudo scope")

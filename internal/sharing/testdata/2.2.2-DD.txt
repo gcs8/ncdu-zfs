@@ -1,0 +1,15 @@
+DDT-sha256-zap-duplicate: 12288 entries, size 243 on disk, 173 in core
+DDT-sha256-zap-unique: 4096 entries, size 461 on disk, 520 in core
+
+DDT histogram (aggregated over all DDTs):
+
+bucket              allocated                       referenced
+______   ______________________________   ______________________________
+refcnt   blocks   LSIZE   PSIZE   DSIZE   blocks   LSIZE   PSIZE   DSIZE
+------   ------   -----   -----   -----   ------   -----   -----   -----
+     1       4K     16M     16M     16M       4K     16M     16M     16M
+     2       9K     36M     36M     36M      18K     72M     72M     72M
+     4       3K     12M     12M     12M      12K     48M     48M     48M
+ Total      16K     64M     64M     64M      34K    136M    136M    136M
+
+dedup = 2.12, compress = 1.00, copies = 1.00, dedup * compress / copies = 2.12

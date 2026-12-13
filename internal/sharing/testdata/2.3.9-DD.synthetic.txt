@@ -1,0 +1,18 @@
+DDT-sha256: version=1 [FDT]; flags=0x03 [FLAT LOG]; rootobj=42
+DDT-sha256-zap-duplicate: dspace=131072; mspace=65536; entries=192
+DDT-sha256-zap-unique: dspace=32768; mspace=16384; entries=63
+DDT-log-sha256-0: flags=0x00; obj=51; len=0; txg=0; entries=0
+DDT-log-sha256-1: flags=0x03 [FLUSHING CHECKPOINT]; obj=52; len=4096; txg=7; entries=1
+    checkpoint: 0000000000000001:0000000000000002:0000000000000003:0000000000000004:0000000000000005
+
+DDT histogram (aggregated over all DDTs):
+
+bucket              allocated                       referenced
+______   ______________________________   ______________________________
+refcnt   blocks   LSIZE   PSIZE   DSIZE   blocks   LSIZE   PSIZE   DSIZE
+------   ------   -----   -----   -----   ------   -----   -----   -----
+     1       64      1M      1M      1M       64      1M      1M      1M
+     2      192      3M      3M      3M      384      6M      6M      6M
+ Total      256      4M      4M      4M      448      7M      7M      7M
+
+dedup = 1.75, compress = 1.00, copies = 1.00, dedup * compress / copies = 1.75

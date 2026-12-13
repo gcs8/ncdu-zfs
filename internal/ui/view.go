@@ -173,6 +173,9 @@ func (m *browser) keybar(hints ...string) string {
 		return "[ ] vdev   Tab page   ↑↓ move   1/2/3 plan   r refresh   q close"
 	}
 	if m.panel == "Evidence" {
+		if m.evidence.plan.Query.Sharing() {
+			return "r new plan    Esc cancel    q close"
+		}
 		return "[ ] leaf    r new plan    Esc cancel    q close"
 	}
 	if m.panel == "Files" && m.active != nil {
@@ -318,7 +321,7 @@ func (m *browser) helpText() []string {
 		if l == helpLines[0] && m.prefs.Advanced {
 			lines = append(lines, "  F2 Setup    From pool or dataset list:")
 			if m.prefs.ShowZDB {
-				lines = append(lines, "  i  Info / block inspector · datasets, snapshots and Files", "  E  Pool evidence · config, uberblock, labels, feature counts")
+				lines = append(lines, "  i  Info / block inspector · datasets, snapshots and Files", "  E  Pool evidence · config, uberblock, labels, feature counts", "     d/D dedup   t/T block cloning   1/2/3 slabs")
 			}
 			if m.prefs.Live {
 				lines = append(lines, "  L  Live meters · Tab or 1–9: select source", "     ← → device · ↑ ↓ scroll · Esc stop")
