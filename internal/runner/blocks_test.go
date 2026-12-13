@@ -140,6 +140,25 @@ func TestPrivateObjectIngress(t *testing.T) {
 	}
 }
 
+// A newline-bearing name is not a change; say so, and say what to do.
+func TestNewlineNameMessages(t *testing.T) {
+	for _, p := range []string{"/tank/fs/a\nb", "/tank/fs/dir/c\rd"} {
+		sel := Selection{OS: "Linux", Mount: "/tank/fs", Files: []FileID{{Path: p, Device: 1, Inode: 5, Changed: 1}}}
+		err := sel.verify(context.Background(), nil)
+		if !errors.Is(err, errName) || strings.Contains(err.Error(), "rescan") {
+			t.Fatalf("newline name reported as %v", err)
+		}
+	}
+	sink := inspectionSink{cancel: func() {}, visit: func([]byte) error { return block.ErrFrame }}
+	sink.Write([]byte("forged\n"))
+	if !sink.bad || !sink.frame {
+		t.Fatal("frame rejection not distinguished from an unknown shape")
+	}
+	if msg := block.ErrFrame.Error(); !strings.Contains(msg, "newline") || !strings.Contains(msg, "narrower") {
+		t.Fatalf("frame message gives no next step: %q", msg)
+	}
+}
+
 // Push every byte through the actual line scratch. A forged header must
 // not turn text into a successful but different object, even in a batch.
 func TestBonusFrameInjection(t *testing.T) {

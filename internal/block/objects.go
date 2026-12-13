@@ -22,7 +22,7 @@ const (
 	MaxBytes    = 64 << 20
 )
 
-var ErrFrame = errors.New("ambiguous, changed or incomplete object output")
+var ErrFrame = errors.New("ambiguous or changed object output (a name with a newline, or a live change); nothing saved; inspect a narrower subtree or rescan")
 var ErrLimit = errors.New("inspector limit exceeded; incomplete read discarded")
 
 type Object struct {

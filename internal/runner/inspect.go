@@ -165,6 +165,9 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		if sink.limit {
 			return none, errors.New("block inspection limit exceeded; no result saved")
 		}
+		if sink.frame {
+			return none, block.ErrFrame
+		}
 		return none, errShape
 	}
 	if err != nil {
@@ -192,7 +195,7 @@ type inspectionSink struct {
 	allocator    bool
 	sawDirectory bool
 	remaining    *int
-	limit        bool
+	limit, frame bool
 }
 
 func (q Inspection) Allocator() bool { return q.Flag == "-m" || q.Flag == "-mm" || q.Flag == "-mmm" }
@@ -232,6 +235,7 @@ func (s *inspectionSink) Write(p []byte) (int, error) {
 		s.used = 0
 		if err != nil {
 			s.limit = errors.Is(err, block.ErrLimit)
+			s.frame = errors.Is(err, block.ErrFrame)
 			s.bad = true
 			break
 		}

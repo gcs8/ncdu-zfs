@@ -29,6 +29,10 @@ type Selection struct {
 var numericChild = regexp.MustCompile(`^(?:0[xX][a-fA-F0-9]*|[0-9][a-fA-F0-9]*)$`)
 var errFile = errors.New("file or mount changed; rescan before inspecting")
 
+// zdb prints names unescaped, so a newline in one can forge output lines.
+// This is not a change: rescanning won't help, a different subtree will.
+var errName = errors.New("a selected name contains a newline or carriage return, which zdb prints ambiguously; inspect a different subtree")
+
 // No general stat command is admitted to Run or Replay. No path is printed
 // by the fixed format. Never return diagnostics containing file names.
 func (s Selection) verify(ctx context.Context, r Runner) error {
@@ -45,8 +49,11 @@ func (s Selection) verify(ctx context.Context, r Runner) error {
 	seen := make(map[string]bool)
 	levels := make(map[int][]FileID)
 	for _, f := range s.Files {
+		if strings.ContainsAny(f.Path, "\n\r") {
+			return errName
+		}
 		if !strings.HasPrefix(f.Path, s.Mount+"/") || path.Clean(f.Path) != f.Path ||
-			strings.Contains(f.Path+"/", "/.zfs/") || strings.ContainsAny(f.Path, "\x00\n\r") ||
+			strings.Contains(f.Path+"/", "/.zfs/") || strings.ContainsAny(f.Path, "\x00") ||
 			f.Changed == 0 || f.Inode == 0 || f.Inode>>48 != 0 || f.Device != dev {
 			return errFile
 		}
