@@ -164,11 +164,17 @@ func watched(a []string, script string) string {
 // Quote encodes one argument for the remote shell or a copyable command.
 func Quote(arg string) string { return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'" }
 
+const sbinPath = "/usr/sbin:/sbin:/usr/local/sbin"
+
 func remote(a []string) string {
 	var b strings.Builder
 	// Clear even unknown ZDB_* overrides on the inspected host. Keep
-	// its search path (including /usr/local/sbin on FreeBSD).
-	b.WriteString(`exec env -i PATH="$PATH" LC_ALL=C`)
+	// its search path (including /usr/local/sbin on FreeBSD), then append
+	// the system sbin directories: non-root logins (TrueNAS SCALE) often
+	// lack them. The login shell may be csh, which reads "$PATH:/" as a
+	// variable modifier, so brace the name. A working login always has a
+	// nonempty PATH (env itself is found through it).
+	b.WriteString(`exec env -i PATH="${PATH}:` + sbinPath + `" LC_ALL=C`)
 	for _, arg := range a {
 		b.WriteByte(' ')
 		b.WriteString(Quote(arg))
