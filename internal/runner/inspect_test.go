@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,6 +107,102 @@ func TestLeafMembership(t *testing.T) {
 	got, err := os.ReadFile(marker)
 	if err != nil || string(got) != "-U\n/data/cache\n-P\n-l\n/dev/disk/by-id/disk one\n" {
 		t.Fatal(string(got), err)
+	}
+}
+
+type memberViews map[string]string
+
+func (v memberViews) Run(_ context.Context, a []string) (Result, error) {
+	if err := Check(a); err != nil {
+		return Result{}, err
+	}
+	return Result{Stdout: []byte(v[strings.Join(a, " ")])}, nil
+}
+
+func TestSCALEMembers(t *testing.T) {
+	const uuid = "/dev/disk/by-partuuid/1234abcd-4567-89ab-cdef-"
+	var want []Leaf
+	for i := range 24 {
+		want = append(want, Leaf{fmt.Sprintf("%s%012x", uuid, i), fmt.Sprint(1000 + i), fmt.Sprintf("/dev/sd%c2", 'a'+i)})
+	}
+	v := memberViews{}
+	for col, flag := range []string{"-P", "-g", "-LP"} {
+		var status, list strings.Builder
+		status.WriteString("  pool: tank\n  scan: resilvered 1G in 00:01:00 with 0 errors\nconfig:\n\n\tNAME STATE READ WRITE CKSUM\n\ttank ONLINE 0 0 0\n")
+		list.WriteString("tank\t24T\t1T\t23T\t-\t-\t0%\t4%\t1.00x\tONLINE\t-\n")
+		row := func(indent, name string) {
+			fmt.Fprintf(&status, "\t%s%-64s  ONLINE  0  0  0\n", indent, name)
+			fmt.Fprintf(&list, "\t%s\t1T\t-\t-\t-\t-\t-\t-\t-\tONLINE\n", name)
+		}
+		for i, l := range want {
+			if i%6 == 0 {
+				name := fmt.Sprintf("raidz2-%d", i/6)
+				if flag == "-g" {
+					name = fmt.Sprint(100 + i/6)
+				}
+				row("  ", name)
+			}
+			row("    ", []string{l.Path, l.GUID, l.Resolved}[col])
+		}
+		v["zpool status "+flag+" tank"] = status.String()
+		if flag != "-g" {
+			v["zpool list -vH"+flag[1:]+" tank"] = list.String()
+		}
+	}
+	if got, err := Members(t.Context(), v, "tank"); err != nil || !slices.Equal(got, want) {
+		t.Fatalf("SCALE members: %v, %v", got, err)
+	}
+	for _, tc := range []struct{ cmd, old, change, reason string }{
+		{"status -P", "raidz2-0", "replacing-0", "resilver"},
+		{"status -g", "0  0  0\n", "0  0  0  (resilvering)\n", "resilver"},
+		{"status -LP", "resilvered 1G", "resilver in progress since", "resilver"},
+		{"list -vHP", want[0].Path, want[0].Path + " ", "membership"},
+		{"list -vHLP", want[0].Resolved, want[0].Resolved + " ", "membership"},
+		{"status -g", want[1].GUID, want[0].GUID, "membership"},
+	} {
+		key := "zpool " + tc.cmd + " tank"
+		orig := v[key]
+		v[key] = strings.Replace(orig, tc.old, tc.change, 1)
+		got, err := Members(t.Context(), v, "tank")
+		if err == nil || len(got) != 0 || !strings.Contains(err.Error(), tc.reason) {
+			t.Errorf("%s %q: %v, %v", tc.cmd, tc.change, got, err)
+		}
+		v[key] = orig
+	}
+}
+
+func TestLabelPartitionPaths(t *testing.T) {
+	const dir = "/dev/disk/by-partuuid/"
+	const id = "1234abcd-4567-89ab-cdef-0123456789ab"
+	const label = "/dev/disk/by-partlabel/zfs-0123456789abcdef"
+	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Sudo: true, Leaf: Leaf{GUID: "99", Resolved: "/dev/sdb2"}}
+	for _, flag := range []string{"-l", "-lu"} {
+		q.Flag = flag
+		for _, path := range []string{dir + id, label} {
+			q.Leaf.Path = path
+			a, err := q.Argv()
+			if err != nil || !slices.Equal(a, []string{"sudo", "-n", "zdb", "-U", q.Cache, "-P", flag, path}) {
+				t.Fatal(a, err)
+			}
+			if Check(a[2:]) == nil || check(a, true) == nil {
+				t.Fatal("label read escaped the streaming gate")
+			}
+		}
+	}
+	q.Leaf = Leaf{dir + id, "99", dir + id}
+	if _, err := q.Argv(); err == nil {
+		t.Fatal("accepted unresolved partition link")
+	}
+	q.Leaf.Resolved = "/dev/sdb2"
+	for _, path := range []string{
+		dir + "../sda", dir + strings.ToUpper(id), dir + id[:35] + "x", dir + id + " ", dir + id + "/extra",
+		dir + id + " -> /dev/sda", dir + id + "-part1", dir + strings.Replace(id, "-", "", 1), dir + id + ";id",
+		label + "0", label[:len(label)-1], label[:len(label)-1] + "F", "/dev/disk/by-partlabel/data",
+	} {
+		q.Leaf.Path = path
+		if _, err := q.Argv(); err == nil {
+			t.Error("accepted", path)
+		}
 	}
 }
 

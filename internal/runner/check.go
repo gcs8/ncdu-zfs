@@ -163,6 +163,12 @@ func validPool(name string) bool {
 	return err != nil && poolName.MatchString(name)
 }
 
+// Shared by membership discovery and the streaming-only -l/-lu gate.
+// Never admit these paths to buffered zdb execution via Check.
+func validLabelLeaf(l Leaf) bool {
+	return device(l.Path) && resolvedDisk.MatchString(l.Resolved) && decimalID(l.GUID)
+}
+
 func cachePath(file string) bool {
 	if file == "/" || file == "/dev" || file == "/proc" || strings.HasPrefix(file, "/dev/") || strings.HasPrefix(file, "/proc/") {
 		return false

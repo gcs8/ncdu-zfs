@@ -81,7 +81,7 @@ func (q Inspection) Argv() ([]string, error) {
 		}
 		a = append(a, q.Pool, strconv.FormatUint(q.deep.cost.ID, 10))
 	case "-l", "-lu":
-		if !device(q.Leaf.Path) || !resolvedDisk.MatchString(q.Leaf.Resolved) || !decimalID(q.Leaf.GUID) {
+		if !validLabelLeaf(q.Leaf) {
 			return nil, errDenied
 		}
 		a = append(a, q.Leaf.Path)
