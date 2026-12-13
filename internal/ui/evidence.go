@@ -322,6 +322,7 @@ func (m *browser) evidenceLines() []string {
 	}
 	if len(p.plan.Leaves) > 0 {
 		rows = append(rows, fmt.Sprintf("Data leaf %d/%d · GUID %s · [ ] select", p.ordinal+1, len(p.plan.Leaves), q.Leaf.GUID))
+		rows = append(rows, p.leafNotes()...)
 	}
 	rows = append(rows, "", "Exact command:")
 	rows = append(rows, report.Command(a...))
@@ -420,6 +421,17 @@ func featureRows(pool *model.Pool, data *zfs.Evidence) []string {
 	return rows
 }
 
+func (p poolPanel) leafNotes() []string {
+	var notes []string
+	if p.plan.Notice != "" {
+		notes = append(notes, p.plan.Notice)
+	}
+	if counters := p.plan.Counters[p.plan.Query.Leaf.GUID]; counters != "" {
+		notes = append(notes, "ONLINE · READ WRITE CKSUM: "+counters)
+	}
+	return notes
+}
+
 func (p poolPanel) rows() []string {
 	e := p.data
 	switch p.flag {
@@ -431,6 +443,7 @@ func (p poolPanel) rows() []string {
 	var lines []string
 	if len(e.Labels) > 0 {
 		lines = append(lines, "Data leaf GUID "+p.plan.Query.Leaf.GUID)
+		lines = append(lines, p.leafNotes()...)
 		for _, l := range e.Labels {
 			status := "checksum not independently verified"
 			if l.Bad {

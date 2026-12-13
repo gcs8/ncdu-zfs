@@ -158,11 +158,11 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		defer cancel()
 	}
 	if q.Flag == "-l" || q.Flag == "-lu" {
-		leaves, err := Members(ctx, r, q.Pool)
+		members, err := Members(ctx, r, q.Pool)
 		if err != nil {
 			return none, err
 		}
-		if !slices.Contains(leaves, q.Leaf) {
+		if !slices.Contains(members.Leaves, q.Leaf) {
 			return none, errMembers
 		}
 	}

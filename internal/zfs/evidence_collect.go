@@ -18,8 +18,8 @@ import (
 // PlanEvidence is also the revalidation path. A changed ordinal is a
 // different plan, never permission to silently follow a replacement disk.
 type EvidencePlan struct {
-	Query                 runner.Inspection
-	Leaves                []runner.Leaf
+	Query runner.Inspection
+	runner.Membership
 	Host, Build           string
 	DedupRatio, TableSize string
 	Dataset, DatasetGUID  string
@@ -73,7 +73,7 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 		}
 	}
 	if q.Flag == "-l" || q.Flag == "-lu" {
-		p.Leaves, err = runner.Members(ctx, c.Runner, q.Pool)
+		p.Membership, err = runner.Members(ctx, c.Runner, q.Pool)
 		if err != nil {
 			return p, err
 		}
