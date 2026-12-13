@@ -203,6 +203,51 @@ func TestExpiredIntentRefresh(t *testing.T) {
 	testExpiredRefresh(t, "z", "Z", "No per-type counts", "refresh z")
 }
 
+// An unexecuted -ii plan must not survive a failed replan and re-arm.
+func TestExpiredIntentPlan(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	for name, body := range map[string]string{
+		"zpool": `case "$5" in guid) echo 1000;; cachefile) echo "$LAB/cache";; *) exit 1;; esac`,
+		"zfs":   `case "$1" in version) echo zfs-2.2.2;; list) printf 'lab pool\t7\t12\tfilesystem\n';; esac`, "cache": "fixture",
+		"zdb": `case "$4" in -i|-ii) printf 'Dataset lab pool [ZPL], ID 12, cr_txg 18, 1000, 5 objects\n';; *) exit 1;; esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	synctest.Test(t, func(t *testing.T) {
+		m := newBrowser(t.Context(), zfs.Collector{Runner: runner.Local{}}, "")
+		m.inv = &model.Inventory{Version: "zfs-2.2.2", Pools: []*model.Pool{{Name: "lab pool", GUID: "1000"}}}
+		m.inv.Pools[0].Root = &model.Dataset{Name: "lab pool", Type: "filesystem", Props: model.Properties{"guid": {Value: "7"}}}
+		m.prefs.Advanced, m.prefs.ShowZDB = true, true
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		press := func(k string) {
+			if cmd := m.key(k); cmd != nil {
+				for _, job := range cmd().(tea.BatchMsg) {
+					m.Update(job())
+				}
+			}
+		}
+		for _, k := range []string{"E", "z", "enter", "enter"} {
+			press(k)
+		}
+		time.Sleep(time.Minute) // virtual time
+		press("Z")              // shows the -ii plan; never executed
+		if m.evidence.plan.Query.Flag != "-ii" || m.evidence.data != nil {
+			t.Fatal(m.View())
+		}
+		time.Sleep(4*time.Minute + time.Second)
+		press("r")
+		press("enter")
+		if m.evidence.armed {
+			t.Fatal("armed expired -ii plan")
+		}
+	})
+}
+
 func testExpiredRefresh(t *testing.T, first, second, observation, notice string) {
 	t.Helper()
 	dir := t.TempDir()

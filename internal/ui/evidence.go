@@ -184,7 +184,7 @@ func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd 
 			} else {
 				plan, err = c.PlanIntentCounts(ctx, previous.plan, previous.data)
 			}
-			if err != nil {
+			if err != nil && previous.data != nil {
 				out.evidence = &previous
 			}
 		case flag == "-DD":
