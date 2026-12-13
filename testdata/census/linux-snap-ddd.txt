@@ -1,0 +1,19 @@
+Dataset tank/snaptest2@s4 [ZPL], ID 401, cr_txg 53, 419422208, 8 objects
+    Deadlist: 65536 (32768/32768 comp), 4 entries
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         0    6  131072  16384  65536     512  81920    5.00  DMU dnode
+        -1    1  131072    512      0     512    512  100.00  ZFS user/group/project used
+        -2    1  131072    512      0     512    512  100.00  ZFS user/group/project used
+        -3    1  131072    512      0     512    512  100.00  ZFS user/group/project used
+         1    1  131072    512   8192     512    512  100.00  ZFS master node
+        32    1  131072    512      0     512    512  100.00  SA master node
+        33    1  131072    512      0     512    512  100.00  ZFS delete queue
+        34    1  131072    512      0     512    512  100.00  ZFS directory
+        35    1  131072   1536   8192     512   1536  100.00  SA attr registration
+        36    1  131072  16384  16384     512  32768  100.00  SA attr layouts
+       128    2  131072  131072  104828928     512  104857600  100.00  ZFS plain file
+       129    3  131072  131072  314486784     512  314572800  100.00  ZFS plain file
+    Dnode slots:
+	Total used:             8
+	Max used:             129
+	Percent empty:  93.798450

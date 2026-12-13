@@ -54,8 +54,9 @@ Allowed:
   `-Hpvy`, `-Hpvly`, `-Hpvqy`, `-Hpvry` or `-Hpvwy`. These skip the first
   report and exit after one interval. Keep the original `iostat -v P`
   one-shot. No script flags, arbitrary counts or interval loops.
-- `zdb` uses fixed templates: buffered `-P -Lbbbs POOL`, `-dd DATASET`
-  or `-D POOL`, plus [streaming evidence](#pool-evidence-boundary).
+- `zdb` uses fixed templates: buffered `-P -Lbbbs POOL` or `-D POOL`,
+  plus [streaming evidence](#pool-evidence-boundary) and the
+  [dataset census](#dataset-census-boundary).
   Require leading `-U` with a
   clean absolute cache file path other than `/` and outside `/dev` and `/proc`.
   Permit only `test -f PATH` and `test -s PATH` for cache preflight, without
@@ -154,7 +155,7 @@ non-allocating top-level `hole` or `indirect` slots.
 | MOS feature IDs, reviewed GUIDs, read/write refcounts and enable TXGs | Only typed numbers and known feature identifiers. Retain the source object IDs as provenance, never as authority to execute. |
 | `org.illumos:checksum_salt`, ZAP salts, cryptographic material, BP/DVA text, unknown directory values and diagnostics | Discard at ingress. No raw stdout, stderr, merged PTY tail, record, log or cache entry. A bounded line scratch buffer is cleared after consumption. |
 
-Except for the allocator limits below, use a 30-second maximum inspection,
+Except for the allocator and dataset census limits below, use a 30-second maximum inspection,
 4 MiB stdout and 64 KiB line limit.
 Keep M4’s dedicated SSH watchdog or sudo PTY cancellation path. Each new
 inspection refuses recording and replay before launch. Typed snapshots use
@@ -217,6 +218,52 @@ mapped byte count, mapping count and ordered birth TXGs. Log-map allocation
 can print as a negative two’s-complement number: never add it to slab space.
 The [epoch contract](docs/ONDISK.md) distinguishes map-derived numbers from
 stored histograms. Shift annotates geometry but never overrides actual size.
+
+## Dataset census boundary
+
+`i` → `6` reuses the inspector overlay and streaming-only objset dispatch.
+Each command begins with `zdb -U CACHE -P`, optionally prefixed by the
+existing `sudo -n` gate. Allow only `-d D`, `-dd D`, `-ddd D`, where D is
+the selected filesystem, zvol or snapshot (`P/` for the root filesystem).
+No recursive pool verbosity, explicit object IDs, raw list entries, ZIL
+mode, or automatic promotion to a BP scan. Block inspector selection and
+M3 dry-run commands remain independent. Record, replay and buffered Run
+cannot launch these templates. Remove the obsolete buffered `-dd` variant.
+
+Make one preflight per selected objset. Require the same pool GUID, explicit
+cachefile, target name/GUID, objset ID, type, origin and preceding snapshot
+identity before and after the command. The count is short-lived in-memory
+authority only. Reject an expired count, changed creation TXG or object count,
+inconsistent header, overrun, unsupported type, bad framing or truncated
+footer. Only successful typed summaries enter the private 0600 cache. Bind
+it to host, build, pool/target identities, cache path, options and graph edge.
+A cache hit never authorizes another read. Display local time with zone.
+
+Caps per confirmed action: 30 seconds, 4 KiB count output, 12 MiB table
+output, 4 KiB logical lines, 65,536 positive object IDs, 64 KiB typed cache.
+Linux 2.2.2 lab scale: 50,056 objects, 3,854,983 bytes at `-ddd` (77 bytes
+per object); 12 MiB leaves 192 bytes per object at the ceiling including
+overhead. The cap bounds input, not source I/O or RAM. Clone verification
+can run even at `-d`. Stream each row into known type buckets and discard
+it. At `-dd` validate ZIL headers and counts. At `-ddd` also require the full
+statistics table and fixed numeric, timestamp or clone BP details. Stop at
+the opcode header before any unescaped name or xattr. Never seek a later heading.
+
+Reconcile the positive row count, `dnsize / 512` slots, highest occupied
+slot and empty percentage. Treat metadata dnode 0 and negative bookkeeping
+IDs separately. `dsize` is reported block charge, not distinct allocation.
+Display `dl_used`, `dl_comp`, `dl_uncomp`, then the AVL entry count; old
+flat BPObj rows label BP count separately. Unsupported nested legacy output
+fails closed. Snapshot merges and clone ancestry make the list graph
+non-additive. A live list excludes embedded blocks and is printed only for
+an open head livelist. All three instrumented upstream releases have this
+path, including 2.1.14. Feature availability alone does not imply a list.
+
+| OpenZFS | Object rows | Field order | Objset path | Untrusted detail |
+| --- | --- | --- | --- | --- |
+| 2.1.14 | [dsize](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L3426-L3435) | [list fields](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L2879-L2895) | [clone and remap](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L3779-L3795) | [ZIL record before detail](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb_il.c#L323-L339) |
+| 2.2.2 | [dsize](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L3737-L3746) | [list fields](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L3049-L3065) | [clone and remap](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L4103-L4119) | [ZIL record before detail](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb_il.c#L377-L393) |
+| 2.3.9 | [dsize](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L3939-L3948) | [list fields](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L3198-L3214) | [clone and remap](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L4305-L4321) | [ZIL record before detail](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb_il.c#L432-L448) |
 
 ## Object inspection boundary
 

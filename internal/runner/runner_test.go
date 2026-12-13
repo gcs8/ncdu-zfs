@@ -29,7 +29,6 @@ func TestAllowlist(t *testing.T) {
 		"zpool get -H -o value cachefile tank",
 		"zpool get -Hp -o value ashift tank",
 		"zfs get -Hp -o value -t filesystem -r copies tank",
-		"zdb -U /data/cache -dd tank/fs",
 		"cat /proc/spl/kstat/zfs/arcstats",
 		"sysctl -q kstat.zfs.misc.arcstats",
 	} {
@@ -64,7 +63,7 @@ func TestAllowlist(t *testing.T) {
 		"cat /proc/spl/kstat/zfs/../../keys",
 		"sysctl -q kstat.zfs.misc.arcstats=0",
 		"zdb -F",
-		"zdb -P -Lbbbs tank", "zdb -C tank", "zdb -dd tank/fs", "zdb -U /cache -U /other -C tank",
+		"zdb -U /data/cache -dd tank/fs", "zdb -P -Lbbbs tank", "zdb -C tank", "zdb -dd tank/fs", "zdb -U /cache -U /other -C tank",
 		"test -s relative", "test -s /dev/zero", "test -s /proc/1/status", "test -s /etc/../cache", "test -s /cache extra", "test -w /cache",
 		"zdb -U relative/path -b tank",
 		"zdb -U / -b tank",

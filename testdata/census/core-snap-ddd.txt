@@ -1,0 +1,20 @@
+Dataset Dev-Pool/ncdu-zfs-lab@s4 [ZPL], ID 123039, cr_txg 1723878, 84254720, 9 objects
+    Deadlist: 114688 (43008/43008 comp), 4 entries
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         0    6  131072  16384  172032     512  147456    3.12  DMU dnode
+        -1    1  32768    512   8192     512    512  100.00  ZFS user/group/project used
+        -2    1  32768    512   8192     512    512  100.00  ZFS user/group/project used
+        -3    1  32768    512   8192     512    512  100.00  ZFS user/group/project used
+         1    1  32768   1024   8192     512   1024  100.00  ZFS master node
+        32    1  32768    512   8192     512    512  100.00  SA master node
+        33    1  32768    512   8192     512    512  100.00  ZFS delete queue
+        34    1  32768    512   8192     512    512  100.00  ZFS directory
+        35    1  32768   1536   8192     512   1536  100.00  SA attr registration
+        36    1  32768  16384  16384     512  32768  100.00  SA attr layouts
+        37    1  32768    512   8192     512    512  100.00  ZFS directory
+       128    2  32768  131072  20996096     512  20971520  100.00  ZFS plain file
+       256    3  32768  131072  62988288     512  62914560  100.00  ZFS plain file
+    Dnode slots:
+	Total used:             9
+	Max used:             256
+	Percent empty:  96.484375

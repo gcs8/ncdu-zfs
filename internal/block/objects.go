@@ -107,7 +107,7 @@ type Target struct {
 	Zvol   bool
 }
 
-var datasetHeader = regexp.MustCompile(`^Dataset (.+) \[(ZPL|ZVOL)\], ID ([0-9]+), cr_txg ([0-9]+), [0-9]+, ([0-9]+) objects$`)
+var datasetHeader = regexp.MustCompile(`^Dataset (.+) \[(ZPL|ZVOL)\], ID ([0-9]+), cr_txg ([0-9]+), ([0-9]+), ([0-9]+) objects$`)
 
 func num(b []byte, base int) uint64 {
 	n, e := strconv.ParseUint(string(b), base, 64)
@@ -119,27 +119,20 @@ func num(b []byte, base int) uint64 {
 
 func (t Target) header(line []byte) (uint64, uint64, error) {
 	prefix, _, _ := bytes.Cut(line, []byte(", rootbp "))
-	m := datasetHeader.FindSubmatch(prefix)
-	if m == nil || string(m[1]) != t.Name || (string(m[2]) == "ZVOL") != t.Zvol || num(m[3], 10) != t.Objset {
-		return 0, 0, ErrFrame
-	}
-	txg, count := num(m[4], 10), num(m[5], 10)
-	if txg == 0 || txg>>63 != 0 || count>>63 != 0 {
-		return 0, 0, ErrFrame
-	}
-	return txg, count, nil
+	h, err := t.Count(prefix)
+	return h.Creation, h.Objects, err
 }
 
 var columns = regexp.MustCompile(`^ +Object +lvl +iblk +dblk +dsize +dnsize +lsize +%full +type$`)
-var objRow = regexp.MustCompile(`^ *([0-9]+) +([0-9]+) +([0-9]+) +([0-9]+) +([0-9]+) +[0-9]+ +([0-9]+) +[0-9]+\.[0-9]+ +([^()]+?)(?: \([KZ]=[^()]+\))*$`)
+var objRow = regexp.MustCompile(`^ *([0-9]+) +([0-9]+) +([0-9]+) +([0-9]+) +([0-9]+) +([0-9]+) +([0-9]+) +[0-9]+\.[0-9]+ +([^()]+?)(?: \([KZ]=[^()]+\))*$`)
 
 func decodeRow(line []byte) (Object, error) {
 	m := objRow.FindSubmatch(line)
 	if m == nil {
 		return Object{}, ErrFrame
 	}
-	o := Object{ID: num(m[1], 10), Levels: num(m[2], 10), Indirect: num(m[3], 10), Block: num(m[4], 10), Disk: num(m[5], 10), Span: num(m[6], 10)}
-	switch string(m[7]) {
+	o := Object{ID: num(m[1], 10), Levels: num(m[2], 10), Indirect: num(m[3], 10), Block: num(m[4], 10), Disk: num(m[5], 10), Span: num(m[7], 10)}
+	switch string(m[8]) {
 	case File:
 		o.Kind = File
 	case Directory:

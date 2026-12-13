@@ -91,11 +91,15 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 	if err != nil {
 		return none, err
 	}
-	return q.inspect(ctx, r, a, line, nil)
+	budget, lineLimit := 4<<20, inspectionLine
+	if q.Allocator() {
+		budget, lineLimit = 64<<20, 4096
+	}
+	return q.inspect(ctx, r, a, line, &budget, lineLimit)
 }
 
 // Only the validated inspection gate and sealed object plans call this.
-func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func([]byte) error, remaining *int) (Objects, error) {
+func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func([]byte) error, remaining *int, lineLimit int) (Objects, error) {
 	var none Objects
 	var err error
 	var local *Local
@@ -140,7 +144,7 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 			return none, errMembers
 		}
 	}
-	sink := &inspectionSink{visit: line, allocator: q.Allocator(), remaining: remaining}
+	sink := &inspectionSink{visit: line, lineLimit: lineLimit, remaining: remaining}
 	var directory Objects
 	if q.Flag == "-dddd" && q.Objects.backend == nil {
 		directory = Objects{pool: q.Pool, guid: q.GUID, cache: q.Cache, backend: r}
@@ -158,17 +162,11 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		return none, orphan
 	}
 	clear(sink.buf[:sink.used])
-	if sink.overrun {
-		return none, errors.New("inspection output limit exceeded; incomplete, not cached")
+	if sink.failure == block.ErrLimit {
+		return none, errors.New("inspection limit exceeded; no result saved")
 	}
-	if sink.bad {
-		if sink.limit {
-			return none, errors.New("block inspection limit exceeded; no result saved")
-		}
-		if sink.frame {
-			return none, block.ErrFrame
-		}
-		return none, errShape
+	if sink.failure != nil {
+		return none, sink.failure
 	}
 	if err != nil {
 		return none, err
@@ -182,47 +180,31 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 	return directory, nil
 }
 
+const inspectionLine = 64 << 10
+
 // A line lives only in bounded scratch until the consumer has decoded it.
 // Never tee untrusted lines or include them in diagnostics, even on the PTY.
 type inspectionSink struct {
-	pty          ptyDiagnostic
-	cancel       context.CancelFunc
-	visit        func([]byte) error
-	directory    *Objects
-	buf          [64 << 10]byte
-	used, total  int
-	bad, overrun bool
-	allocator    bool
-	sawDirectory bool
-	remaining    *int
-	limit, frame bool
+	pty             ptyDiagnostic
+	cancel          context.CancelFunc
+	visit           func([]byte) error
+	directory       *Objects
+	buf             [inspectionLine]byte
+	lineLimit, used int
+	remaining       *int
+	sawDirectory    bool
+	failure         error
 }
 
 func (q Inspection) Allocator() bool { return q.Flag == "-m" || q.Flag == "-mm" || q.Flag == "-mmm" }
 
 func (s *inspectionSink) Write(p []byte) (int, error) {
-	limit, line := 4<<20, len(s.buf)
-	if s.allocator {
-		limit, line = 64<<20, 4096
-	}
 	n := len(p)
-	if s.remaining != nil {
-		limit = 64 << 20
-		*s.remaining -= n
-		if *s.remaining < 0 {
-			s.bad, s.overrun = true, true
-			clear(s.buf[:s.used])
-			s.used = 0
-			s.cancel()
-			return 0, errShape
-		}
-	}
-	s.total += n
+	*s.remaining -= n
 	for len(p) > 0 {
 		part, rest, complete := bytes.Cut(p, []byte{'\n'})
-		if s.total > limit || len(part) > line-s.used {
-			s.bad, s.overrun = true, true
-			break
+		if *s.remaining < 0 || len(part) > min(s.lineLimit, len(s.buf))-s.used {
+			return s.reject(errOutputLimit)
 		}
 		s.used += copy(s.buf[s.used:], part)
 		p = rest
@@ -234,18 +216,27 @@ func (s *inspectionSink) Write(p []byte) (int, error) {
 		clear(s.buf[:s.used])
 		s.used = 0
 		if err != nil {
-			s.limit = errors.Is(err, block.ErrLimit)
-			s.frame = errors.Is(err, block.ErrFrame)
-			s.bad = true
+			return s.reject(err)
+		}
+	}
+	return n, nil
+}
+
+var errOutputLimit = errors.New("inspection output limit exceeded; incomplete, not cached")
+
+func (s *inspectionSink) reject(err error) (int, error) {
+	// Only fixed diagnostics may survive cancellation, never parser text.
+	s.failure = errShape
+	for _, safe := range []error{errOutputLimit, block.ErrFrame, block.ErrActiveZIL, block.ErrLimit} {
+		if errors.Is(err, safe) {
+			s.failure = safe
 			break
 		}
 	}
-	if s.bad {
-		clear(s.buf[:])
-		s.cancel()
-		return 0, errShape
-	}
-	return n, nil
+	clear(s.buf[:s.used])
+	s.used = 0
+	s.cancel()
+	return 0, errShape
 }
 
 func (s *inspectionSink) decode(row []byte) error {

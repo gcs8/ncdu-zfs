@@ -105,7 +105,7 @@ func TestPrivateObjectIngress(t *testing.T) {
 		decoded := &block.Summary{}
 		d := block.Decoder{Target: target, Creation: 4, Want: deep.table.Rows, Summary: decoded}
 		_, stop := context.WithCancel(ctx)
-		sink := inspectionSink{visit: d.Line, cancel: stop, remaining: new(int(block.MaxBytes))}
+		sink := inspectionSink{lineLimit: inspectionLine, visit: d.Line, cancel: stop, remaining: new(int(block.MaxBytes))}
 		var e error
 		for _, ch := range []byte(header + private + bp) {
 			if _, e = sink.Write([]byte{ch}); e != nil {
@@ -134,7 +134,7 @@ func TestPrivateObjectIngress(t *testing.T) {
 	}
 	c, cancel := context.WithCancel(ctx)
 	defer cancel()
-	sink := inspectionSink{visit: func([]byte) error { return nil }, cancel: cancel, remaining: new(int(8))}
+	sink := inspectionSink{lineLimit: inspectionLine, visit: func([]byte) error { return nil }, cancel: cancel, remaining: new(int(8))}
 	if _, err := sink.Write([]byte("123456789")); err == nil || c.Err() == nil {
 		t.Fatal("shared cap ignored")
 	}
@@ -149,9 +149,9 @@ func TestNewlineNameMessages(t *testing.T) {
 			t.Fatalf("newline name reported as %v", err)
 		}
 	}
-	sink := inspectionSink{cancel: func() {}, visit: func([]byte) error { return block.ErrFrame }}
+	sink := inspectionSink{lineLimit: inspectionLine, remaining: new(block.MaxBytes), cancel: func() {}, visit: func([]byte) error { return block.ErrFrame }}
 	sink.Write([]byte("forged\n"))
-	if !sink.bad || !sink.frame {
+	if sink.failure != block.ErrFrame {
 		t.Fatal("frame rejection not distinguished from an unknown shape")
 	}
 	if msg := block.ErrFrame.Error(); !strings.Contains(msg, "newline") || !strings.Contains(msg, "narrower") {
@@ -191,7 +191,7 @@ func TestBonusFrameInjection(t *testing.T) {
 		}
 		d := block.Decoder{Target: block.Target{Name: "tank/fs", Objset: 17}, Creation: 4, Want: want, Summary: &block.Summary{}}
 		var parseErr error
-		sink := inspectionSink{cancel: func() {}, visit: func(row []byte) error { parseErr = d.Line(row); return parseErr }}
+		sink := inspectionSink{lineLimit: inspectionLine, remaining: new(block.MaxBytes), cancel: func() {}, visit: func(row []byte) error { parseErr = d.Line(row); return parseErr }}
 		for _, ch := range []byte(text) {
 			if _, err := sink.Write([]byte{ch}); err != nil {
 				if parseErr == nil {

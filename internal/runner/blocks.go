@@ -253,7 +253,7 @@ func (p ObjectRead) Preflight(ctx context.Context) (ObjectRead, block.Table, err
 	for i, a := range p.Commands() {
 		ids := p.ids[i*block.Batch : min(len(p.ids), (i+1)*block.Batch)]
 		c := block.Catalog{Target: p.target, Want: ids}
-		if _, err := p.q.inspect(ctx, p.backend, a, c.Line, &budget); err != nil {
+		if _, err := p.q.inspect(ctx, p.backend, a, c.Line, &budget, inspectionLine); err != nil {
 			return none, table, err
 		}
 		if err := c.Finish(); err != nil {
@@ -312,7 +312,7 @@ func (p ObjectRead) Read(ctx context.Context, boundary uint64) (*block.Summary, 
 				d.Sizes = append(d.Sizes, f.Size)
 			}
 		}
-		if _, err := p.q.inspect(ctx, p.backend, a, d.Line, &budget); err != nil {
+		if _, err := p.q.inspect(ctx, p.backend, a, d.Line, &budget, inspectionLine); err != nil {
 			return nil, err
 		}
 		if err := d.Finish(); err != nil {
