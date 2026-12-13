@@ -130,7 +130,8 @@ func (c *Capture) Save(guid string) error {
 	return nil
 }
 
-func readPrivate(dir *os.Root, name string) ([]byte, error) {
+func readPrivate(dir *os.Root, name string) ([]byte, error) { return readPrivateLimit(dir, name, 0) }
+func readPrivateLimit(dir *os.Root, name string, limit int64) ([]byte, error) {
 	info, err := dir.Lstat(name)
 	if err != nil {
 		return nil, err
@@ -147,7 +148,14 @@ func readPrivate(dir *os.Root, name string) ([]byte, error) {
 	if err != nil || !os.SameFile(info, actual) {
 		return nil, fmt.Errorf("cache file changed: %q", name)
 	}
-	return io.ReadAll(f)
+	if limit == 0 {
+		return io.ReadAll(f)
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(data)) > limit {
+		return nil, errors.New("cache size limit exceeded")
+	}
+	return data, err
 }
 
 func LatestCapture(guid, host string) (*Capture, error) {

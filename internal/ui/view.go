@@ -157,6 +157,9 @@ func (m *browser) keybar(hints ...string) string {
 	if m.panel != "" {
 		tail = "? help  q close"
 	}
+	if m.panel == "Evidence" && m.evidence.data != nil && m.evidence.data.Allocator != nil {
+		return "[ ] vdev   Tab page   ↑↓ move   1/2/3 plan   r refresh   q close"
+	}
 	if m.panel == "Evidence" {
 		return "[ ] leaf    r new plan    Esc cancel    q close"
 	}

@@ -90,6 +90,8 @@ No device enumeration on a cold panel. Only these complete suffixes exist:
   [the separate cached-config branch needs repeated C](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L8538-L8547)).
 - `-u P`, not `-ku`, rewind or checkpoint access.
 - `-l L` and `-lu L` on one data member only.
+- `-m P`, `-mm P` or separately confirmed `-mmm P`. Pool only. No uppercase
+  group switch, extra operands, `-L`, `-mmmm`, or `--allocated-map`.
 - `-dddd P 1`, then `-dddd P READ WRITE [ENABLE_TXG]`. No arbitrary ID,
   range or address. IDs are canonical, distinct decimals obtained from
   `features_for_read`, `features_for_write`, and optional `feature_enabled_txg`
@@ -151,12 +153,35 @@ non-allocating top-level `hole` or `indirect` slots.
 | MOS feature IDs, reviewed GUIDs, read/write refcounts and enable TXGs | Only typed numbers and known feature identifiers. Retain the source object IDs as provenance, never as authority to execute. |
 | `org.illumos:checksum_salt`, ZAP salts, cryptographic material, BP/DVA text, unknown directory values and diagnostics | Discard at ingress. No raw stdout, stderr, merged PTY tail, record, log or cache entry. A bounded line scratch buffer is cleared after consumption. |
 
-Use a 30-second maximum inspection, 4 MiB stdout and 64 KiB line limit.
+Except for the allocator limits below, use a 30-second maximum inspection,
+4 MiB stdout and 64 KiB line limit.
 Keep M4’s dedicated SSH watchdog or sudo PTY cancellation path. Each new
 inspection refuses recording and replay before launch. Typed snapshots use
 M4’s local owner-only directory, 0600 exclusive temporary file and atomic
 rename. Failed or incomplete reads never replace good evidence. The version
 comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
+
+### Allocator limits
+
+All three modes use the existing streaming-only gate and explicit cache.
+Even `-m` includes pool-wide log and indirect records, so all three have a
+64 MiB output limit. The two smaller tiers retain the 30-second ceiling;
+`-mmm` uses `--zdb-timeout` (default 12 h). The byte budget limits the
+stream, not the remote process’s address space or I/O. Reject lines over
+4 KiB, more than 4,096 vdevs, 131,072 slabs, 65,536 log maps or 65,536
+births per capture. Do not preallocate from untrusted counts. These are
+product budgets, not filesystem limits. Discard an overrun or incomplete
+capture rather than publishing a prefix. Typed allocator cache files have
+an independent 64 MiB ceiling.
+
+Keep slab offset, map object, length, allocation, free bytes, reported
+fragmentation, unflushed TXG, optional run count and largest run. Aggregate
+histogram counts per vdev while decoding. Never store raw lines, physical
+extent maps or indirect birth offsets. Keep summary objects, maximum offset,
+mapped byte count, mapping count and ordered birth TXGs. Log-map allocation
+can print as a negative two’s-complement number: never add it to slab space.
+The [epoch contract](docs/ONDISK.md) distinguishes map-derived numbers from
+stored histograms. Shift annotates geometry but never overrides actual size.
 
 ## Execution backends
 

@@ -1,0 +1,253 @@
+Metaslabs:
+	vdev          0      ms_unflushed_phys object 101
+	metaslabs     2   offset                spacemap          free
+	---------------   -------------------   ---------------   ------------
+	metaslab      0   offset            0   spacemap      0   free    536870912
+	                  segments          1   maxsize  536870912   freepct  100%
+	In-memory histogram:
+			 29:      1 *
+	Flush data:
+	unflushed txg=0
+
+	metaslab      1   offset     20000000   spacemap    100   free    268304384
+	                  segments          2   maxsize  268279808   freepct   49%
+	In-memory histogram:
+			 14:      1 *
+			 15:      0
+			 16:      0
+			 17:      0
+			 18:      0
+			 19:      0
+			 20:      0
+			 21:      0
+			 22:      0
+			 23:      0
+			 24:      0
+			 25:      0
+			 26:      0
+			 27:      1 *
+	On-disk histogram:		fragmentation 0
+			 14:      1 *
+			 15:      0
+			 16:      0
+			 17:      0
+			 18:      0
+			 19:      0
+			 20:      0
+			 21:      0
+			 22:      0
+			 23:      0
+			 24:      0
+			 25:      0
+			 26:      0
+			 27:      1 *
+space map object 100:
+  smp_length = 0x20
+  smp_alloc = 0x10020000
+	Flush data:
+	unflushed txg=13761
+	vdev          1   special   ms_unflushed_phys object 81
+	metaslabs     2   offset                spacemap          free
+	---------------   -------------------   ---------------   ------------
+	metaslab      0   offset            0   spacemap     89   free    466006016
+	                  segments         35   maxsize  462782464   freepct   86%
+	In-memory histogram:
+			 12:     95 ****************************************
+			 13:     52 **********************
+			 14:     27 ************
+			 15:      3 **
+			 16:      1 *
+			 17:      1 *
+			 18:      0
+			 19:      2 *
+			 20:      0
+			 21:      0
+			 22:      0
+			 23:      0
+			 24:      0
+			 25:      0
+			 26:      0
+			 27:      0
+			 28:      1 *
+	On-disk histogram:		fragmentation 0
+			 12:     98 ****************************************
+			 13:     57 ************************
+			 14:     26 ***********
+			 15:      3 **
+			 16:      0
+			 17:      0
+			 18:      1 *
+			 19:      2 *
+			 20:      0
+			 21:      0
+			 22:      0
+			 23:      0
+			 24:      0
+			 25:      0
+			 26:      0
+			 27:      0
+			 28:      1 *
+space map object 89:
+  smp_length = 0x16f8
+  smp_alloc = 0x4395000
+	Flush data:
+	unflushed txg=11947
+
+	metaslab      1   offset     20000000   spacemap     88   free    533749760
+	                  segments         65   maxsize  529338368   freepct   99%
+	In-memory histogram:
+			 12:     48 ******************
+			 13:    108 ****************************************
+			 14:     49 *******************
+			 15:      8 ***
+			 16:      4 **
+			 17:      1 *
+			 18:      0
+			 19:      2 *
+			 20:      0
+			 21:      0
+			 22:      0
+			 23:      0
+			 24:      0
+			 25:      0
+			 26:      0
+			 27:      0
+			 28:      1 *
+	On-disk histogram:		fragmentation 0
+			 12:     51 *******************
+			 13:    111 ****************************************
+			 14:     49 ******************
+			 15:      8 ***
+			 16:      3 **
+			 17:      0
+			 18:      1 *
+			 19:      2 *
+			 20:      0
+			 21:      0
+			 22:      0
+			 23:      0
+			 24:      0
+			 25:      0
+			 26:      0
+			 27:      0
+			 28:      1 *
+space map object 88:
+  smp_length = 0x12d8
+  smp_alloc = 0x2fa000
+	Flush data:
+	unflushed txg=11948
+	vdev          2   log   ms_unflushed_phys object 105
+	metaslabs     2   offset                spacemap          free
+	---------------   -------------------   ---------------   ------------
+	metaslab      0   offset            0   spacemap    104   free    536608768
+	                  segments          3   maxsize  374079488   freepct   99%
+	In-memory histogram:
+			 25:      1 *
+			 26:      1 *
+			 27:      0
+			 28:      1 *
+	On-disk histogram:		fragmentation 0
+			 12:      2 **
+			 13:      0
+			 14:      0
+			 15:      0
+			 16:      0
+			 17:      0
+			 18:      0
+			 19:      0
+			 20:      0
+			 21:      0
+			 22:      0
+			 23:      0
+			 24:      0
+			 25:      1 *
+			 26:      1 *
+			 27:      0
+			 28:      1 *
+space map object 104:
+  smp_length = 0x20
+  smp_alloc = 0x40000
+	Flush data:
+	unflushed txg=11944
+
+	metaslab      1   offset     20000000   spacemap    137   free    536739840
+	                  segments          2   maxsize  478150656   freepct   99%
+	In-memory histogram:
+			 25:      1 *
+			 26:      0
+			 27:      0
+			 28:      1 *
+	On-disk histogram:		fragmentation 0
+			 25:      1 *
+			 26:      2 **
+			 27:      1 *
+space map object 137:
+  smp_length = 0x28
+  smp_alloc = 0x20000
+	Flush data:
+	unflushed txg=13763
+
+Log Space Maps in Pool:
+Log Spacemap object 1186 txg 11941
+space map object 1186:
+  smp_length = 0x3f0
+  smp_alloc = 0xc7000
+Log Spacemap object 867 txg 11942
+space map object 867:
+  smp_length = 0x460
+  smp_alloc = 0x0
+Log Spacemap object 868 txg 11943
+space map object 868:
+  smp_length = 0x3f0
+  smp_alloc = 0x3000
+Log Spacemap object 869 txg 11944
+space map object 869:
+  smp_length = 0x400
+  smp_alloc = 0x0
+Log Spacemap object 870 txg 11945
+space map object 870:
+  smp_length = 0x400
+  smp_alloc = 0x0
+Log Spacemap object 871 txg 11946
+space map object 871:
+  smp_length = 0x3d0
+  smp_alloc = 0x0
+Log Spacemap object 1003 txg 11947
+space map object 1003:
+  smp_length = 0x430
+  smp_alloc = 0x0
+Log Spacemap object 1004 txg 11948
+space map object 1004:
+  smp_length = 0x400
+  smp_alloc = 0x0
+Log Spacemap object 1005 txg 11949
+space map object 1005:
+  smp_length = 0x478
+  smp_alloc = 0xfffffffffff39000
+Log Spacemap object 1287 txg 13761
+space map object 1287:
+  smp_length = 0x8d8
+  smp_alloc = 0x0
+Log Spacemap object 873 txg 13762
+space map object 873:
+  smp_length = 0x308
+  smp_alloc = 0x3000
+Log Spacemap object 1187 txg 13763
+space map object 1187:
+  smp_length = 0x368
+  smp_alloc = 0x0
+
+Log Space Map Obsolete Entry Statistics:
+2        valid entries out of 46       - txg 11941
+9        valid entries out of 54       - txg 11942
+11       valid entries out of 47       - txg 11943
+19       valid entries out of 46       - txg 11944
+26       valid entries out of 46       - txg 11945
+24       valid entries out of 43       - txg 11946
+30       valid entries out of 49       - txg 11947
+27       valid entries out of 47       - txg 11948
+41       valid entries out of 54       - txg 11949
+98       valid entries out of 131      - txg 13761
+38       valid entries out of 38       - txg 13762
+44       valid entries out of 44       - txg 13763
+369      valid entries out of 645      - total

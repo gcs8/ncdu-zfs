@@ -114,7 +114,16 @@ func (p EvidencePlan) Save(e *Evidence) error {
 	if err != nil {
 		return err
 	}
+	if int64(len(data)) > p.cacheLimit() {
+		return errEvidence
+	}
 	return writeAtomic(dir, p.file(), data)
+}
+func (p EvidencePlan) cacheLimit() int64 {
+	if p.Query.Allocator() {
+		return 64 << 20
+	}
+	return 4 << 20
 }
 func (p EvidencePlan) Cached() (*Evidence, error) {
 	dir, err := cacheDir(p.Query.GUID, false)
@@ -133,10 +142,10 @@ func (p EvidencePlan) Cached() (*Evidence, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.Size() > 4<<20 {
+	if st.Size() > p.cacheLimit() {
 		return nil, errEvidence
 	}
-	data, err := readPrivate(dir, file)
+	data, err := readPrivateLimit(dir, file, p.cacheLimit())
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +153,14 @@ func (p EvidencePlan) Cached() (*Evidence, error) {
 	if json.Unmarshal(data, &e) != nil || e.At.IsZero() || e.At.After(time.Now()) {
 		return nil, errEvidence
 	}
+	if (e.Allocator != nil) != p.Query.Allocator() {
+		return nil, errEvidence
+	}
 	switch p.Query.Flag {
+	case "-m", "-mm", "-mmm":
+		if !e.Allocator.valid(p.Query.Flag) {
+			return nil, errEvidence
+		}
 	case "-C":
 		if e.ConfigTXG == 0 || len(e.Nodes) == 0 || e.Nodes[0].GUID != p.Query.GUID {
 			return nil, errEvidence

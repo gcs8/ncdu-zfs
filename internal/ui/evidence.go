@@ -18,6 +18,7 @@ import (
 )
 
 type poolPanel struct {
+	slabPage, group                 int
 	pool                            *model.Pool
 	plan                            zfs.EvidencePlan
 	data                            *zfs.Evidence
@@ -27,7 +28,7 @@ type poolPanel struct {
 	status                          []string
 }
 
-var evidenceKeys = map[string]string{"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd"}
+var evidenceKeys = map[string]string{"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd", "1": "-m", "2": "-mm", "3": "-mmm"}
 
 func (m *browser) evidenceKey(k string) tea.Cmd {
 	p := &m.evidence
@@ -47,6 +48,25 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 		return nil
 	}
 	if m.active != nil {
+		return nil
+	}
+	if p.data != nil && p.data.Allocator != nil && (k == "tab" || k == "shift+tab" || k == "[" || k == "]" || k == "left" || k == "right") {
+		if k == "tab" || k == "shift+tab" {
+			step := 1
+			if k == "shift+tab" {
+				step = -1
+			}
+			p.slabPage = (p.slabPage + step + len(slabPages)) % len(slabPages)
+		} else {
+			n := len(p.data.Allocator.Vdevs)
+			step := 1
+			if k == "[" || k == "left" {
+				step = -1
+			}
+			p.group = (p.group + step + n) % n
+		}
+		m.detail = cursor{}
+		m.panelLines()
 		return nil
 	}
 	if flag := evidenceKeys[k]; flag != "" {
@@ -89,7 +109,9 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 		}
 		p.armed = true
 	default:
-		if p.data != nil || p.flag == "" {
+		if p.data != nil && p.data.Allocator != nil && p.slabPage == 0 {
+			m.detail.move(k, len(p.data.Allocator.Vdevs[p.group].Slabs), m.slabHeight())
+		} else if p.data != nil || p.flag == "" {
 			m.detail.move(k, max(1, len(m.lines)-m.page()+1), m.page())
 		}
 	}
@@ -167,13 +189,16 @@ func (m *browser) evidenceLines() []string {
 		return rows
 	}
 	if p.flag == "" {
-		rows := []string{"Kernel inventory · no device read", poolState(p.pool, m.size), ""}
+		rows := []string{"Kernel inventory · no device read", poolState(p.pool, m.size), "1 slabs   2 stored histogram   3 reconstruct free runs (heavy)", ""}
 		if p.pool.Props["cachefile"].Value == "none" {
 			rows = append(rows, "cachefile=none: zdb unavailable; device discovery disabled.")
 		}
 		return append(rows, featureRows(p.pool, nil)...)
 	}
 	if p.data != nil {
+		if p.data.Allocator != nil {
+			return m.slabLines()
+		}
 		return p.rows()
 	}
 	if p.plan.Query.Flag == "" {
@@ -194,7 +219,18 @@ func (m *browser) evidenceLines() []string {
 	}
 	rows = append(rows, "", "Exact command:")
 	rows = append(rows, strings.Split(ansi.Hardwrap(report.Command(a...), max(1, m.width-2), true), "\n")...)
-	rows = append(rows, "", "Read-only raw devices · active pool state can change.", "May cause I/O · 30 s, 4 MiB · sensitive fields discarded.")
+	rows = append(rows, "", "Read-only raw devices · active pool state can change.")
+	if q.Allocator() {
+		rows = append(rows, "zdb may use GiB of RAM on the source. Output limits do not cap RAM.")
+	}
+	switch q.Flag {
+	case "-m", "-mm":
+		rows = append(rows, "Pool-wide slab, log and removal reads · 30 s, 64 MiB limit.")
+	case "-mmm":
+		rows = append(rows, "Heavy I/O: loads each slab's ranges; may run for hours.", "64 MiB output limit · --zdb-timeout applies. Esc cancels.")
+	default:
+		rows = append(rows, "May cause I/O · 30 s, 4 MiB · sensitive fields discarded.")
+	}
 	if q.Flag == "-dddd" && len(q.Objects.IDs()) == 0 {
 		rows = append(rows, "Step 1: resolve MOS keys. Counts need separate consent.")
 	}
@@ -326,7 +362,10 @@ func topologyEvidence(e *zfs.Evidence) []string {
 func (m *browser) evidenceView() string {
 	p := m.evidence
 	header := "Kernel features · f resolves MOS reference counts"
-	summary := "c config   u uber   l labels   b ring   f features   s status"
+	if p.data != nil && p.data.Allocator != nil {
+		return m.slabView()
+	}
+	summary := "c config  u uber  l labels  b ring  f features  s status  1–3 slabs"
 	note := "No implicit zdb reads · choose a source to preview"
 	detail := "↑↓ scroll   Esc close"
 	if p.status != nil {

@@ -123,6 +123,9 @@ checkpoint allocation. Opening it never starts zdb. Choose a source:
 | `l` | `-l` label groups for one verified data device. Choose another member with `[` or `]`. |
 | `b` | `-lu` includes the selected device's uberblock ring. These are candidates, not the selected pool uberblock. |
 | `f` | `-dddd` on MOS object 1 resolves the read, write and optional enable-TXG ZAP IDs. Review and confirm the resolved command separately. Zero references and missing counts are distinct; neither is a byte value. |
+| `1` | `-m` slab geometry, flushed space maps, log maps and removal summaries. |
+| `2` | `-mm` also reads stored free-region histograms and fragmentation. |
+| `3` | `-mmm` also reconstructs each slab’s free tree. Heavy I/O; never automatic. |
 
 Review the exact command on screen. **Enter twice** confirms only that
 command. Resize, blur or any other key disarms the plan. Esc cancels. `r`
@@ -134,6 +137,37 @@ new zdb actions. No key loading, discovery, fallback to a backup cache, or
 checkpoint open. `cachefile=none` leaves the kernel views available.
 
 See the [execution and disclosure contract](DESIGN.md#pool-evidence-boundary).
+
+### Metaslabs (E → 1, 2 or 3)
+
+Use `[` / `]` to switch top-level vdevs. `Tab` / `Shift+Tab` cycle through
+the slab table, vdev and pool histograms, log maps and removal evidence.
+Move through slabs with the arrows, Page Up/Down, Home or End. Each cell
+represents one slab in address order, not a position on a platter. The
+brackets mark the focused slab. `·` means zero, `░▒▓█` mark increasing
+quarters, and `?` means unknown. The two rows show occupancy and
+fragmentation independently. At narrow widths the footer gives the focused
+slab’s range, map length, segment count and largest free run.
+
+**Read the epoch labels before comparing values.** With pending log changes,
+`F` means flushed only (map allocation, free space, occupancy and reconstructed
+runs); `U` includes unflushed changes (stored histogram and fragmentation).
+The stored and reconstructed histograms use separate scales and report slab
+coverage. A missing histogram is not a count of zero. A bucket starts at its
+printed size and ends just below twice that size. Pool counts include all
+reported allocation classes. The unflushed TXG is a transaction number.
+
+Map length is stream length, not backing allocation. Size is free plus map
+allocation; a missing map object contributes zero allocation. dRAID can use
+less than the nominal `1 << shift`. The 2.3.9 header supplies the shift;
+on older output a separately viewed `c` capture can provide a reference.
+These printers do not report allocator weight. Log and removal pages show
+counts and birth TXGs, never extent mappings. This is not the current kernel
+free tree or a leak check.
+
+Even `-m` can use substantial memory on the source. `-mmm` loads every
+slab’s ranges and can take hours. Each tier has a separate plan and cache;
+`--zdb-timeout` bounds deep reads. See [limits](DESIGN.md#allocator-limits).
 
 ### Live meters (L)
 

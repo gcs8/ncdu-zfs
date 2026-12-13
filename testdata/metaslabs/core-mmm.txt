@@ -1,0 +1,136 @@
+Metaslabs:
+	vdev          0      ms_unflushed_phys object 132
+	metaslabs     2   offset                spacemap          free
+	---------------   -------------------   ---------------   ------------
+	metaslab      0   offset            0   spacemap    425   free    536743936
+	                  segments          6   maxsize  285200384   freepct   99%
+	In-memory histogram:
+			 12:      2 **
+			 13:      0
+			 14:      0
+			 15:      1 *
+			 16:      1 *
+			 17:      1 *
+			 18:      0
+			 19:      0
+			 20:      0
+			 21:      1 *
+			 22:      0
+			 23:      0
+			 24:      0
+			 25:      0
+			 26:      0
+			 27:      1 *
+			 28:      1 *
+	On-disk histogram:		fragmentation 3
+			 12:    161 ****************************************
+			 13:     41 ***********
+			 14:     19 *****
+			 15:     13 ****
+			 16:     19 *****
+			 17:      6 **
+			 18:      6 **
+			 19:      8 **
+			 20:      5 **
+			 21:      9 ***
+			 22:      4 *
+			 23:      6 **
+			 24:      6 **
+			 25:      2 *
+			 26:      1 *
+space map object 425:
+  smp_length = 0x12e80
+  smp_alloc = 0x1f000
+	Flush data:
+	unflushed txg=1736872
+
+	metaslab      1   offset     20000000   spacemap    141   free    535519232
+	                  segments         73   maxsize  148094976   freepct   99%
+	In-memory histogram:
+			 12:     27 ***************************
+			 13:     17 *****************
+			 14:     23 ***********************
+			 15:     23 ***********************
+			 16:     10 **********
+			 17:      0
+			 18:      3 ***
+			 19:      3 ***
+			 20:      0
+			 21:      2 **
+			 22:      1 *
+			 23:      2 **
+			 24:      1 *
+			 25:      1 *
+			 26:      3 ***
+			 27:      1 *
+	On-disk histogram:		fragmentation 9
+			 12:    127 ************************************
+			 13:    143 ****************************************
+			 14:     39 ***********
+			 15:     42 ************
+			 16:     24 *******
+			 17:      3 *
+			 18:      7 **
+			 19:      6 **
+			 20:     14 ****
+			 21:     70 ********************
+			 22:     16 *****
+			 23:      2 *
+			 24:      1 *
+			 25:      2 *
+			 26:      1 *
+space map object 141:
+  smp_length = 0x4bd20
+  smp_alloc = 0x14a000
+	Flush data:
+	unflushed txg=1736897
+
+Log Space Maps in Pool:
+Log Spacemap object 124953 txg 1736840
+space map object 124953:
+  smp_length = 0x4a0
+  smp_alloc = 0x0
+Log Spacemap object 124846 txg 1736857
+space map object 124846:
+  smp_length = 0xdf0
+  smp_alloc = 0xffffffffffffb000
+Log Spacemap object 124643 txg 1736859
+space map object 124643:
+  smp_length = 0x900
+  smp_alloc = 0x3000
+Log Spacemap object 124644 txg 1736861
+space map object 124644:
+  smp_length = 0x4a0
+  smp_alloc = 0x0
+Log Spacemap object 124645 txg 1736872
+space map object 124645:
+  smp_length = 0x580
+  smp_alloc = 0x0
+Log Spacemap object 124646 txg 1736875
+space map object 124646:
+  smp_length = 0x510
+  smp_alloc = 0x3000
+Log Spacemap object 124734 txg 1736879
+space map object 124734:
+  smp_length = 0x590
+  smp_alloc = 0x0
+Log Spacemap object 124647 txg 1736897
+space map object 124647:
+  smp_length = 0x5d0
+  smp_alloc = 0xffffffffffffd000
+Log Spacemap object 124954 txg 1736899
+space map object 124954:
+  smp_length = 0x5e0
+  smp_alloc = 0x0
+
+Log Space Map Obsolete Entry Statistics:
+9        valid entries out of 57       - txg 1736840
+64       valid entries out of 205      - txg 1736857
+50       valid entries out of 128      - txg 1736859
+24       valid entries out of 57       - txg 1736861
+44       valid entries out of 70       - txg 1736872
+46       valid entries out of 64       - txg 1736875
+62       valid entries out of 71       - txg 1736879
+70       valid entries out of 75       - txg 1736897
+74       valid entries out of 74       - txg 1736899
+443      valid entries out of 801      - total

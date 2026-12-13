@@ -22,10 +22,12 @@ type Evidence struct {
 	Objects   []string
 	Features  [3]map[string]uint64
 	ConfigTXG uint64
+	Allocator *Allocator `json:",omitempty"`
 }
 type DiskNode struct {
 	Kind, GUID                         string
 	Depth                              int
+	MetaslabShift                      uint64 `json:",omitempty"`
 	ID, Ashift, Parity, ASize, Created uint64
 	Removing                           bool
 	DTL                                *uint64
@@ -82,6 +84,7 @@ type decoder struct {
 	object       int
 	remaining    int
 	objectHeader bool
+	slabs        *slabDecoder
 }
 
 func (d *decoder) line(raw []byte) error {
@@ -89,6 +92,11 @@ func (d *decoder) line(raw []byte) error {
 		return nil
 	}
 	switch d.q.Flag {
+	case "-m", "-mm", "-mmm":
+		if d.slabs == nil {
+			d.slabs = &slabDecoder{mode: d.q.Flag}
+		}
+		return d.slabs.line(raw)
 	case "-dddd":
 		return d.zap(raw)
 	case "-u":
@@ -117,6 +125,11 @@ func (d *decoder) line(raw []byte) error {
 
 func (d *decoder) finish() error {
 	switch d.q.Flag {
+	case "-m", "-mm", "-mmm":
+		if d.slabs == nil || !d.slabs.complete() {
+			return errEvidence
+		}
+		d.Allocator = &d.slabs.result
 	case "-C":
 		if d.cfg == nil || !d.cfg.valid(d.q) {
 			return errEvidence
@@ -398,7 +411,7 @@ func (c *configSection) field(raw []byte) error {
 	key, val, _ := bytes.Cut(text, []byte(": "))
 	k := string(key)
 	switch k {
-	case "id", "guid", "type", "ashift", "asize", "create_txg", "nparity", "removing", "DTL":
+	case "id", "guid", "type", "ashift", "asize", "create_txg", "nparity", "removing", "DTL", "metaslab_shift":
 	default:
 		return nil
 	}
@@ -435,6 +448,11 @@ func (c *configSection) field(raw []byte) error {
 			return errEvidence
 		}
 		node.Ashift = n
+	case "metaslab_shift":
+		if n > 63 {
+			return errEvidence
+		}
+		node.MetaslabShift = n
 	case "asize":
 		node.ASize = n
 	case "nparity":
