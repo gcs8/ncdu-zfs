@@ -207,3 +207,58 @@ func TestInspectionPartialLine(t *testing.T) {
 		}
 	}
 }
+
+func TestAllocatorTemplates(t *testing.T) {
+	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/data/cache file", Sudo: true}
+	for _, mode := range []string{"-m", "-mm"} {
+		q.Flag = mode
+		a, err := q.Argv()
+		if err != nil || !slices.Equal(a, []string{"sudo", "-n", "zdb", "-U", q.Cache, "-P", mode, q.Pool}) {
+			t.Errorf("missing fixed template %s: %q %v", mode, a, err)
+		}
+		if err == nil && (Check(a[2:]) == nil || check(a, true) == nil) {
+			t.Error("allocator reached buffered execution")
+		}
+	}
+	for _, mode := range []string{"-M", "-MM", "-mmm", "-mmm 0", "-mmmm", "-mL", "-m 0", "-mmv", "-mmp", "--allocated-map"} {
+		q.Flag = mode
+		if _, err := q.Argv(); err == nil {
+			t.Error(mode)
+		}
+	}
+	q.Flag = "-m"
+	q.Pool = "tank/sub"
+	if _, err := q.Argv(); err == nil {
+		t.Fatal("dataset accepted")
+	}
+}
+
+func TestAllocatorBudgetsAndCancellation(t *testing.T) {
+	for _, tc := range []struct{ used, total int }{{4096, 0}, {0, 64 << 20}} {
+		ctx, cancel := context.WithCancel(t.Context())
+		sink := inspectionSink{allocator: true, used: tc.used, total: tc.total, cancel: cancel}
+		if _, err := sink.Write([]byte("x")); !errors.Is(err, errShape) || ctx.Err() == nil {
+			t.Fatal("accepted overrun")
+		}
+		cancel()
+	}
+	// Cancel after the first delivered line, while a child owns the pipe.
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\nprintf 'Metaslabs:\\n';exec sleep 20\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	q := Inspection{Pool: "tank", GUID: "42", Cache: "/data/cache", Flag: "-mm"}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	_, err := q.Inspect(ctx, Local{ZDBTimeout: 3 * time.Second}, func(row []byte) error { cancel(); return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if _, err := q.Inspect(t.Context(), &Replay{}, nil); !errors.Is(err, ErrEvidenceMode) {
+		t.Fatal(err)
+	}
+	if _, err := q.Inspect(t.Context(), &Record{}, nil); !errors.Is(err, ErrEvidenceMode) {
+		t.Fatal(err)
+	}
+}

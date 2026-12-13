@@ -2,15 +2,14 @@ package zfs
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
 )
 
 // PlanEvidence is also the revalidation path. A changed ordinal is a
@@ -23,6 +22,9 @@ type EvidencePlan struct {
 
 func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int) (EvidencePlan, error) {
 	q := &p.Query
+	if !q.MatchesSource(p.Host, p.Build) {
+		return p, errors.New("inspection source changed")
+	}
 	switch c.Runner.(type) {
 	case *runner.Record, *runner.Replay:
 		return p, runner.ErrEvidenceMode
@@ -67,6 +69,19 @@ func (c Collector) recheck(ctx context.Context, p EvidencePlan) error {
 	return nil
 }
 
+// PlanRebuild starts from the summary the operator actually selected.
+// Reopening the owner-only cache also catches failed saves and replacements.
+func (c Collector) PlanRebuild(ctx context.Context, p EvidencePlan, at time.Time, index int) (EvidencePlan, error) {
+	if err := c.recheck(ctx, p); err != nil {
+		return EvidencePlan{}, err
+	}
+	q, err := p.Query.Reconstruct(c.Runner, p.Host, p.Build, at, index)
+	if err != nil {
+		return EvidencePlan{}, err
+	}
+	return EvidencePlan{Query: q, Host: p.Host, Build: p.Build}, nil
+}
+
 func (c Collector) RunEvidence(ctx context.Context, p EvidencePlan) (*Evidence, runner.Objects, error) {
 	var none runner.Objects
 	if err := c.recheck(ctx, p); err != nil {
@@ -96,28 +111,36 @@ func (c Collector) RunEvidence(ctx context.Context, p EvidencePlan) (*Evidence, 
 	return &d.Evidence, token, nil
 }
 
-// Never restore command operands from cache. Bind the filename to this
-// exact plan (including flags, object IDs and leaf identity) without writing
-// hostnames, device paths or serialized CLI output into the file.
-func (p EvidencePlan) file() string {
-	a, _ := p.Query.Argv()
-	key, _ := json.Marshal([]any{p.Host, p.Build, p.Query.GUID, p.Query.Leaf, a})
-	return fmt.Sprintf("evidence-v1-%x.json", sha256.Sum256(key))
-}
+// Never restore raw argv from disk. Only a typed, revalidated ordinal
+// from a matching summary can supply the decimal vdev operand.
+func (p EvidencePlan) file() string { return p.Query.CacheFile(p.Host, p.Build) }
 func (p EvidencePlan) Save(e *Evidence) error {
-	dir, err := cacheDir(p.Query.GUID, true)
+	dir, err := zdbcache.Dir(p.Query.GUID, true)
 	if err != nil {
 		return err
 	}
 	defer dir.Close()
-	data, err := json.Marshal(e)
+	snapshot := *e
+	if p.Query.Allocator() {
+		snapshot.Source = p.file()
+	}
+	data, err := json.Marshal(&snapshot)
 	if err != nil {
 		return err
 	}
+	if int64(len(data)) > p.cacheLimit() {
+		return errEvidence
+	}
 	return writeAtomic(dir, p.file(), data)
 }
+func (p EvidencePlan) cacheLimit() int64 {
+	if p.Query.Allocator() {
+		return 64 << 20
+	}
+	return 4 << 20
+}
 func (p EvidencePlan) Cached() (*Evidence, error) {
-	dir, err := cacheDir(p.Query.GUID, false)
+	dir, err := zdbcache.Dir(p.Query.GUID, false)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -133,10 +156,10 @@ func (p EvidencePlan) Cached() (*Evidence, error) {
 	if err != nil {
 		return nil, err
 	}
-	if st.Size() > 4<<20 {
+	if st.Size() > p.cacheLimit() {
 		return nil, errEvidence
 	}
-	data, err := readPrivate(dir, file)
+	data, err := zdbcache.Read(dir, file, p.cacheLimit())
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +167,17 @@ func (p EvidencePlan) Cached() (*Evidence, error) {
 	if json.Unmarshal(data, &e) != nil || e.At.IsZero() || e.At.After(time.Now()) {
 		return nil, errEvidence
 	}
+	if (e.Allocator != nil) != p.Query.Allocator() {
+		return nil, errEvidence
+	}
 	switch p.Query.Flag {
+	case "-m", "-mm", "-mmm":
+		if e.At.Before(p.Query.Budget().At) {
+			return nil, nil
+		}
+		if e.Source != file || !e.Allocator.valid(p.Query.Flag, p.Query.Budget()) {
+			return nil, errEvidence
+		}
 	case "-C":
 		if e.ConfigTXG == 0 || len(e.Nodes) == 0 || e.Nodes[0].GUID != p.Query.GUID {
 			return nil, errEvidence

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-
 	"time"
 )
 
@@ -34,6 +33,7 @@ type Inspection struct {
 	Sudo                    bool
 	Leaf                    Leaf
 	Objects                 Objects
+	deep                    *rebuild
 }
 
 func decimalID(s string) bool {
@@ -44,7 +44,7 @@ func decimalID(s string) bool {
 // Argv is the complete streaming-only allowlist. No free-form options,
 // numeric ranges, user-entered device paths or recording backend.
 func (q Inspection) Argv() ([]string, error) {
-	if !validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) {
+	if !validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) || q.deep != nil && q.Flag != "-mmm" {
 		return nil, errDenied
 	}
 	a := []string{"zdb", "-U", q.Cache, "-P", q.Flag}
@@ -52,8 +52,13 @@ func (q Inspection) Argv() ([]string, error) {
 		a = append([]string{"sudo", "-n"}, a...)
 	}
 	switch q.Flag {
-	case "-C", "-u":
+	case "-C", "-u", "-m", "-mm":
 		a = append(a, q.Pool)
+	case "-mmm":
+		if q.deep == nil || !q.deep.matches(q) {
+			return nil, errDenied
+		}
+		a = append(a, q.Pool, strconv.FormatUint(q.deep.cost.ID, 10))
 	case "-l", "-lu":
 		if !device(q.Leaf.Path) || !resolvedDisk.MatchString(q.Leaf.Resolved) || !decimalID(q.Leaf.GUID) {
 			return nil, errDenied
@@ -105,8 +110,18 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 	if q.Objects.backend != nil && q.Objects.backend != r {
 		return none, errDenied
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
+	if q.Flag == "-mmm" {
+		if q.deep.backend != r {
+			return none, errDenied
+		}
+		if err := q.CheckBudget(); err != nil {
+			return none, err
+		}
+	} else {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	if q.Flag == "-l" || q.Flag == "-lu" {
 		leaves, err := Members(ctx, r, q.Pool)
 		if err != nil {
@@ -116,7 +131,7 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 			return none, errMembers
 		}
 	}
-	sink := &inspectionSink{visit: line}
+	sink := &inspectionSink{visit: line, allocator: q.Allocator()}
 	var directory Objects
 	if q.Flag == "-dddd" && q.Objects.backend == nil {
 		directory = Objects{pool: q.Pool, guid: q.GUID, cache: q.Cache, backend: r}
@@ -134,6 +149,9 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 		return none, orphan
 	}
 	clear(sink.buf[:sink.used])
+	if sink.overrun {
+		return none, errors.New("inspection output limit exceeded; incomplete, not cached")
+	}
 	if sink.bad {
 		return none, errShape
 	}
@@ -158,17 +176,24 @@ type inspectionSink struct {
 	directory    *Objects
 	buf          [64 << 10]byte
 	used, total  int
-	bad          bool
+	bad, overrun bool
+	allocator    bool
 	sawDirectory bool
 }
 
+func (q Inspection) Allocator() bool { return q.Flag == "-m" || q.Flag == "-mm" || q.Flag == "-mmm" }
+
 func (s *inspectionSink) Write(p []byte) (int, error) {
+	limit, line := 4<<20, len(s.buf)
+	if s.allocator {
+		limit, line = 64<<20, 4096
+	}
 	n := len(p)
 	s.total += n
 	for len(p) > 0 {
 		part, rest, complete := bytes.Cut(p, []byte{'\n'})
-		if s.total > 4<<20 || len(part) > len(s.buf)-s.used {
-			s.bad = true
+		if s.total > limit || len(part) > line-s.used {
+			s.bad, s.overrun = true, true
 			break
 		}
 		s.used += copy(s.buf[s.used:], part)

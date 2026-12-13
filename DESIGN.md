@@ -90,6 +90,9 @@ No device enumeration on a cold panel. Only these complete suffixes exist:
   [the separate cached-config branch needs repeated C](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L8538-L8547)).
 - `-u P`, not `-ku`, rewind or checkpoint access.
 - `-l L` and `-lu L` on one data member only.
+- `-m P`, `-mm P` or [separately confirmed `-mmm P VDEVID`](#single-vdev-reconstruction).
+  No pool-wide `-mmm`, uppercase group switch, extra operands, `-L`,
+  `-mmmm`, or `--allocated-map`.
 - `-dddd P 1`, then `-dddd P READ WRITE [ENABLE_TXG]`. No arbitrary ID,
   range or address. IDs are canonical, distinct decimals obtained from
   `features_for_read`, `features_for_write`, and optional `feature_enabled_txg`
@@ -151,12 +154,69 @@ non-allocating top-level `hole` or `indirect` slots.
 | MOS feature IDs, reviewed GUIDs, read/write refcounts and enable TXGs | Only typed numbers and known feature identifiers. Retain the source object IDs as provenance, never as authority to execute. |
 | `org.illumos:checksum_salt`, ZAP salts, cryptographic material, BP/DVA text, unknown directory values and diagnostics | Discard at ingress. No raw stdout, stderr, merged PTY tail, record, log or cache entry. A bounded line scratch buffer is cleared after consumption. |
 
-Use a 30-second maximum inspection, 4 MiB stdout and 64 KiB line limit.
+Except for the allocator limits below, use a 30-second maximum inspection,
+4 MiB stdout and 64 KiB line limit.
 Keep M4’s dedicated SSH watchdog or sudo PTY cancellation path. Each new
 inspection refuses recording and replay before launch. Typed snapshots use
 M4’s local owner-only directory, 0600 exclusive temporary file and atomic
 rename. Failed or incomplete reads never replace good evidence. The version
 comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
+
+### Single-vdev reconstruction
+
+Only a **current cached** `-m` or `-mm` summary can authorize a separate
+`zdb -U CACHE -P -mmm POOL VDEVID`. Select a top-level row, never type a
+path, name, GUID or selector. Upstream parses trailing operands with
+`strtoull(..., 0)`: emit one unsigned decimal ID, no leading zeroes except
+`0` itself. One operand changes the bounds to `[id, id+1)`; further operands
+would select individual slabs and are not admitted.
+
+| zdb.c | Operand parsing | Vdev selection |
+| --- | --- | --- |
+| 2.1.14 | [numeric operands](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L8794-L8804) | [one top-level ID](https://github.com/openzfs/zfs/blob/d99134be83753266b5f7a79738aeab5b08db1e35/cmd/zdb/zdb.c#L1850-L1873) |
+| 2.2.2 | [numeric operands](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L9453-L9463) | [one top-level ID](https://github.com/openzfs/zfs/blob/494aaaed89cb9fe9f2da3b6c6f465a4bc9f6a7e1/cmd/zdb/zdb.c#L1910-L1933) |
+| 2.3.9 | [numeric operands](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L9967-L9977) | [one top-level ID](https://github.com/openzfs/zfs/blob/4c0eb7203e5a2b147d1d5e27b5e2a3461a95c1dc/cmd/zdb/zdb.c#L1913-L1936) |
+
+A summary must be from this inventory refresh, at most five minutes old,
+with matching host, source build, pool name and GUID, explicit cachefile
+and privilege mode. A disk cache is still viewable when older. Re-read the
+typed summary before dispatch and reject a missing row, changed capture,
+empty member, overflowing sum, **more than 4,096 slabs or more than 512 MiB
+of `smp_length`**. Equality is allowed. Show both estimates and the exact
+command before the two confirmations. Recheck pool identity and cache as
+for other inspections. The response and typed cache must contain just the
+selected ID and matching slab count; pool-wide log statistics are separate.
+
+The limits constrain different costs. At 4,096 slabs, 64 MiB allows 16 KiB
+per slab before log and indirect overhead. Observed summary and reconstructed
+outputs were much smaller per slab. The independent 512 MiB budget bounds
+estimated sequential map reads, including on a small but fragmented vdev.
+`-mmm` loads and unloads one tree at a time, but can prefetch each complete
+map. Pool-open RAM, log reads and live changes remain outside that estimate;
+concurrent condensation can abort zdb. Keep stream limits and cancellation
+independent. No automatic fallback or retry.
+
+### Allocator limits
+
+All three modes use the existing streaming-only gate and explicit cache.
+Even `-m` includes pool-wide log and indirect records, so all three have a
+64 MiB output limit. The two smaller tiers retain the 30-second ceiling;
+`-mmm` uses `--zdb-timeout` (default 12 h). The byte budget limits the
+stream, not the remote process’s address space or I/O. Reject lines over
+4 KiB, more than 4,096 vdevs, 131,072 slabs, 65,536 log maps or 65,536
+births per capture. Do not preallocate from untrusted counts. These are
+product budgets, not filesystem limits. Discard an overrun or incomplete
+capture rather than publishing a prefix. Typed allocator cache files have
+an independent 64 MiB ceiling.
+
+Keep slab offset, map object, length, allocation, free bytes, reported
+fragmentation, unflushed TXG, optional run count and largest run. Aggregate
+histogram counts per vdev while decoding. Never store raw lines, physical
+extent maps or indirect birth offsets. Keep summary objects, maximum offset,
+mapped byte count, mapping count and ordered birth TXGs. Log-map allocation
+can print as a negative two’s-complement number: never add it to slab space.
+The [epoch contract](docs/ONDISK.md) distinguishes map-derived numbers from
+stored histograms. Shift annotates geometry but never overrides actual size.
 
 ## Execution backends
 

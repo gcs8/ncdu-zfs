@@ -59,6 +59,8 @@ type browser struct {
 	latency  time.Duration
 	baseline time.Duration
 	output   io.Writer
+
+	summarySince time.Time
 }
 
 type result struct {
@@ -146,6 +148,7 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 	if m.collecting {
 		m.cache = newCache()
 		m.configs = nil
+		m.summarySince = time.Now()
 		m.history = nil
 		m.latency = 0
 	} else {
@@ -664,7 +667,9 @@ func (m *browser) fit() {
 		return
 	}
 	m.list.move("", m.count(), m.page())
-	if m.panel == "Files" && m.files.dir != nil {
+	if m.panel == "Evidence" && m.evidence.data != nil && m.evidence.data.Allocator != nil && m.evidence.slabPage == 0 {
+		m.detail.move("", len(m.evidence.data.Allocator.Vdevs[m.evidence.group].Slabs), m.slabHeight())
+	} else if m.panel == "Files" && m.files.dir != nil {
 		m.detail.move("", len(m.files.dir.Children)+1, m.page())
 	} else if m.panel == "Snapshots" {
 		m.detail.move("", len(m.selected().Snapshots), m.page())

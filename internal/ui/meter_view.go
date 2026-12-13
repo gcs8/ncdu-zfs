@@ -31,7 +31,8 @@ func (s *series) spark(width int, scale float64) string {
 			b.WriteString("·")
 			continue
 		}
-		b.WriteRune([]rune(levels)[int(math.Round(7*v/max(1, scale)))])
+		idx := int(math.Round(7 * (v / max(1, scale))))
+		b.WriteRune([]rune(levels)[min(7, max(0, idx))])
 	}
 	return b.String()
 }

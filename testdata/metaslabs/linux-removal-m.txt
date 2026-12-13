@@ -1,0 +1,149 @@
+Metaslabs:
+	vdev          0
+	metaslabs     0   offset                spacemap          free
+	---------------   -------------------   ---------------   ------------
+indirect births obj 74:
+    vib_count = 1
+	offset a00e000 -> txg 26
+
+indirect mapping obj 72:
+    vim_max_offset = 0xa00e000
+    vim_bytes_mapped = 0x4d000
+    vim_count = 6
+
+	vdev          1      ms_unflushed_phys object 132
+	metaslabs    15   offset                spacemap          free
+	---------------   -------------------   ---------------   ------------
+	metaslab      0   offset            0   spacemap    137   free    33480704
+space map object 137:
+  smp_length = 0x48
+  smp_alloc = 0x12000
+	Flush data:
+	unflushed txg=32
+
+	metaslab      1   offset      2000000   spacemap    136   free    33517568
+space map object 136:
+  smp_length = 0x30
+  smp_alloc = 0x9000
+	Flush data:
+	unflushed txg=33
+
+	metaslab      2   offset      4000000   spacemap    135   free    33509376
+space map object 135:
+  smp_length = 0x28
+  smp_alloc = 0xb000
+	Flush data:
+	unflushed txg=34
+
+	metaslab      3   offset      6000000   spacemap    134   free    33554432
+space map object 134:
+  smp_length = 0x0
+  smp_alloc = 0x0
+	Flush data:
+	unflushed txg=4
+
+	metaslab      4   offset      8000000   spacemap    133   free    33554432
+space map object 133:
+  smp_length = 0x0
+  smp_alloc = 0x0
+	Flush data:
+	unflushed txg=4
+
+	metaslab      5   offset      a000000   spacemap    131   free    33554432
+space map object 131:
+  smp_length = 0x0
+  smp_alloc = 0x0
+	Flush data:
+	unflushed txg=4
+
+	metaslab      6   offset      c000000   spacemap    149   free    33554432
+space map object 149:
+  smp_length = 0x0
+  smp_alloc = 0x0
+	Flush data:
+	unflushed txg=25
+
+	metaslab      7   offset      e000000   spacemap    148   free    33554432
+space map object 148:
+  smp_length = 0x0
+  smp_alloc = 0x0
+	Flush data:
+	unflushed txg=25
+
+	metaslab      8   offset     10000000   spacemap    147   free    33554432
+space map object 147:
+  smp_length = 0x0
+  smp_alloc = 0x0
+	Flush data:
+	unflushed txg=25
+
+	metaslab      9   offset     12000000   spacemap      0   free    33554432
+	Flush data:
+	unflushed txg=0
+
+	metaslab     10   offset     14000000   spacemap      0   free    33554432
+	Flush data:
+	unflushed txg=0
+
+	metaslab     11   offset     16000000   spacemap      0   free    33554432
+	Flush data:
+	unflushed txg=0
+
+	metaslab     12   offset     18000000   spacemap      0   free    33554432
+	Flush data:
+	unflushed txg=0
+
+	metaslab     13   offset     1a000000   spacemap      0   free    33554432
+	Flush data:
+	unflushed txg=0
+
+	metaslab     14   offset     1c000000   spacemap      0   free    33554432
+	Flush data:
+	unflushed txg=0
+
+
+
+Log Space Maps in Pool:
+Log Spacemap object 130 txg 4
+space map object 130:
+  smp_length = 0x270
+  smp_alloc = 0x51000
+Log Spacemap object 256 txg 5
+space map object 256:
+  smp_length = 0x288
+  smp_alloc = 0xf000
+Log Spacemap object 71 txg 6
+space map object 71:
+  smp_length = 0x288
+  smp_alloc = 0x6000
+Log Spacemap object 146 txg 25
+space map object 146:
+  smp_length = 0x480
+  smp_alloc = 0x9000
+Log Spacemap object 384 txg 26
+space map object 384:
+  smp_length = 0x2e0
+  smp_alloc = 0x34000
+Log Spacemap object 150 txg 32
+space map object 150:
+  smp_length = 0x400
+  smp_alloc = 0xffffffffffff4000
+Log Spacemap object 151 txg 33
+space map object 151:
+  smp_length = 0x300
+  smp_alloc = 0x9000
+Log Spacemap object 152 txg 34
+space map object 152:
+  smp_length = 0x238
+  smp_alloc = 0x6000
+
+Log Space Map Obsolete Entry Statistics:
+5        valid entries out of 26       - txg 4
+5        valid entries out of 30       - txg 5
+4        valid entries out of 30       - txg 6
+20       valid entries out of 51       - txg 25
+30       valid entries out of 37       - txg 26
+39       valid entries out of 50       - txg 32
+29       valid entries out of 33       - txg 33
+26       valid entries out of 26       - txg 34
+158      valid entries out of 283      - total

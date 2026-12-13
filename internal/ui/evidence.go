@@ -18,6 +18,7 @@ import (
 )
 
 type poolPanel struct {
+	slabPage, group                 int
 	pool                            *model.Pool
 	plan                            zfs.EvidencePlan
 	data                            *zfs.Evidence
@@ -27,7 +28,7 @@ type poolPanel struct {
 	status                          []string
 }
 
-var evidenceKeys = map[string]string{"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd"}
+var evidenceKeys = map[string]string{"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd", "1": "-m", "2": "-mm"}
 
 func (m *browser) evidenceKey(k string) tea.Cmd {
 	p := &m.evidence
@@ -49,10 +50,44 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 	if m.active != nil {
 		return nil
 	}
+	if p.data != nil && p.data.Allocator != nil && (k == "tab" || k == "shift+tab" || k == "[" || k == "]" || k == "left" || k == "right") {
+		if k == "tab" || k == "shift+tab" {
+			step := 1
+			if k == "shift+tab" {
+				step = -1
+			}
+			p.slabPage = (p.slabPage + step + len(slabPages)) % len(slabPages)
+			// Only the selected vdev has reconstructed bins.
+			if p.flag == "-mmm" && p.slabPage == 2 {
+				p.slabPage += step
+			}
+		} else {
+			n := len(p.data.Allocator.Vdevs)
+			step := 1
+			if k == "[" || k == "left" {
+				step = -1
+			}
+			p.group = (p.group + step + n) % n
+		}
+		m.notice = ""
+		m.detail = cursor{}
+		m.panelLines()
+		return nil
+	}
 	if flag := evidenceKeys[k]; flag != "" {
 		return m.prepareEvidence(flag, 0, true)
 	}
 	switch k {
+	case "3":
+		if p.data == nil || p.flag != "-m" && p.flag != "-mm" {
+			m.notice = "Select a vdev in a fresh 1 or 2 summary first"
+			return nil
+		}
+		if p.data.At.Before(m.summarySince) {
+			m.notice = "Older than inventory; refresh this summary with r"
+			return nil
+		}
+		return m.prepareEvidence("-mmm", p.group, true)
 	case "s":
 		// The existing bounded status reader reports the kernel view. Never
 		// infer active removal from an enabled feature or a historical uberblock.
@@ -89,7 +124,9 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 		}
 		p.armed = true
 	default:
-		if p.data != nil || p.flag == "" {
+		if p.data != nil && p.data.Allocator != nil && p.slabPage == 0 {
+			m.detail.move(k, len(p.data.Allocator.Vdevs[p.group].Slabs), m.slabHeight())
+		} else if p.data != nil || p.flag == "" {
 			m.detail.move(k, max(1, len(m.lines)-m.page()+1), m.page())
 		}
 	}
@@ -97,7 +134,8 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 }
 
 func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd {
-	panel := poolPanel{pool: m.evidence.pool, flag: flag, ordinal: ordinal, refresh: !cache}
+	previous := m.evidence
+	panel := poolPanel{pool: previous.pool, flag: flag, ordinal: ordinal, refresh: !cache}
 	m.evidence = panel
 	m.detail = cursor{}
 	m.lines = nil
@@ -106,7 +144,26 @@ func (m *browser) prepareEvidence(flag string, ordinal int, cache bool) tea.Cmd 
 		out := result{job: ctx, evidence: &panel}
 		p := panel.pool
 		request := zfs.EvidencePlan{Host: opts.Host, Build: build, Query: runner.Inspection{Pool: p.Name, GUID: p.GUID, Sudo: opts.Sudo, Flag: flag}}
-		plan, err := c.PlanEvidence(ctx, request, ordinal)
+		var plan zfs.EvidencePlan
+		var err error
+		switch {
+		case flag == "-mmm" && previous.flag == "-mmm":
+			if previous.plan.Query.Flag != "-mmm" {
+				out.err = fmt.Errorf("return to summary 1 or 2 and select a vdev")
+				return out
+			}
+			plan, err = c.PlanEvidence(ctx, previous.plan, ordinal)
+			if err == nil {
+				err = plan.Query.CheckBudget()
+			}
+		case flag == "-mmm":
+			plan, err = c.PlanRebuild(ctx, previous.plan, previous.data.At, ordinal)
+			if err != nil {
+				out.evidence = &previous
+			}
+		default:
+			plan, err = c.PlanEvidence(ctx, request, ordinal)
+		}
 		if err != nil {
 			out.err = err
 			return out
@@ -167,13 +224,16 @@ func (m *browser) evidenceLines() []string {
 		return rows
 	}
 	if p.flag == "" {
-		rows := []string{"Kernel inventory · no device read", poolState(p.pool, m.size), ""}
+		rows := []string{"Kernel inventory · no device read", poolState(p.pool, m.size), "1 slabs   2 stored histogram   Select a vdev before 3", ""}
 		if p.pool.Props["cachefile"].Value == "none" {
 			rows = append(rows, "cachefile=none: zdb unavailable; device discovery disabled.")
 		}
 		return append(rows, featureRows(p.pool, nil)...)
 	}
 	if p.data != nil {
+		if p.data.Allocator != nil {
+			return m.slabLines()
+		}
 		return p.rows()
 	}
 	if p.plan.Query.Flag == "" {
@@ -193,12 +253,31 @@ func (m *browser) evidenceLines() []string {
 		rows = append(rows, fmt.Sprintf("Data leaf %d/%d · GUID %s · [ ] select", p.ordinal+1, len(p.plan.Leaves), q.Leaf.GUID))
 	}
 	rows = append(rows, "", "Exact command:")
-	rows = append(rows, strings.Split(ansi.Hardwrap(report.Command(a...), max(1, m.width-2), true), "\n")...)
-	rows = append(rows, "", "Read-only raw devices · active pool state can change.", "May cause I/O · 30 s, 4 MiB · sensitive fields discarded.")
+	rows = append(rows, report.Command(a...))
+	rows = append(rows, "", "Read-only raw devices · active pool state can change.")
+	if q.Allocator() {
+		rows = append(rows, "zdb may use GiB of source RAM. Output limits do not cap RAM.")
+	}
+	switch q.Flag {
+	case "-m", "-mm":
+		rows = append(rows, "Pool-wide slab, log and removal reads · 30 s, 64 MiB limit.")
+	case "-mmm":
+		v := q.Budget()
+		rows = append(rows, fmt.Sprintf("Vdev %d · %d slabs · %d space-map bytes", v.ID, v.Slabs, v.Bytes),
+			"Heavy I/O: selected slabs plus pool-wide log maps.",
+			"Estimate only. Concurrent map changes can abort zdb.",
+			"64 MiB output · --zdb-timeout applies. Esc cancels.")
+	default:
+		rows = append(rows, "May cause I/O · 30 s, 4 MiB · sensitive fields discarded.")
+	}
 	if q.Flag == "-dddd" && len(q.Objects.IDs()) == 0 {
 		rows = append(rows, "Step 1: resolve MOS keys. Counts need separate consent.")
 	}
-	return rows
+	var wrapped []string
+	for _, row := range rows {
+		wrapped = append(wrapped, strings.Split(ansi.Hardwrap(row, max(1, m.width-2), true), "\n")...)
+	}
+	return wrapped
 }
 
 func poolState(p *model.Pool, size func(*int64) string) string {
@@ -326,7 +405,10 @@ func topologyEvidence(e *zfs.Evidence) []string {
 func (m *browser) evidenceView() string {
 	p := m.evidence
 	header := "Kernel features · f resolves MOS reference counts"
-	summary := "c config   u uber   l labels   b ring   f features   s status"
+	if p.data != nil && p.data.Allocator != nil {
+		return m.slabView()
+	}
+	summary := "c config  u uber  l labels  b ring  f flags  s status  1/2 slabs"
 	note := "No implicit zdb reads · choose a source to preview"
 	detail := "↑↓ scroll   Esc close"
 	if p.status != nil {
