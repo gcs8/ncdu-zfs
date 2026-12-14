@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -34,6 +35,7 @@ type browser struct {
 	shutdownErr   error         // written under idle, read after the final drain
 	collecting    bool
 	loading       bool
+	loadFailed    bool
 	active        context.Context
 	cancel        context.CancelFunc
 	frame         int
@@ -70,9 +72,11 @@ type browser struct {
 }
 
 type datasetDetails struct {
+	inv    *model.Inventory
 	target *model.Dataset
 	props  model.Properties
 	snaps  map[*model.Dataset][]*model.Snapshot
+	ids    map[*model.Dataset]zfs.DatasetID
 }
 
 type result struct {
@@ -157,7 +161,12 @@ func (m *browser) stop() {
 // A nil dataset requests a new inventory. Each command captures its own
 // inputs; canceled jobs cannot replace the current view with stale results.
 func (m *browser) start(d *model.Dataset) tea.Cmd {
+	if d != nil && d.SnapsPending {
+		m.notice = "Snapshots not loaded; reopen t to load"
+		return nil
+	}
 	m.stop()
+	m.loadFailed = false
 	m.collecting = d == nil
 	opt := analyze.Options{Exact: m.exact, Target: m.target, SearchOnly: m.target > 0}
 	if m.collecting {
@@ -237,13 +246,16 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 	if !fetchProps && len(snapTargets) == 0 {
 		return nil
 	}
-	c := m.collector
+	c, inv := m.collector, m.inv
 	m.stop()
+	m.loadFailed = false
 	m.loading = true
+	m.panelLines()
 	return m.background(func(ctx context.Context) result {
-		det := &datasetDetails{target: d}
+		det := &datasetDetails{inv: inv, target: d}
 		if len(snapTargets) > 0 {
 			det.snaps = make(map[*model.Dataset][]*model.Snapshot, len(snapTargets))
+			det.ids = make(map[*model.Dataset]zfs.DatasetID, len(snapTargets))
 		}
 		var err error
 		if fetchProps {
@@ -251,16 +263,48 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 			if err != nil {
 				return result{job: ctx, details: det, err: err}
 			}
+			if det.ids != nil {
+				det.ids[d] = zfs.DatasetID{Type: det.props["type"].Value, GUID: det.props["guid"].Value}
+			}
 		}
+		var needIDNames []string
+		var needIDTargets []*model.Dataset
 		for _, target := range snapTargets {
 			snaps, sErr := c.DatasetSnapshots(ctx, target.Name)
 			if sErr != nil {
 				return result{job: ctx, details: det, err: sErr}
 			}
 			det.snaps[target] = snaps
+			if !(target == d && fetchProps) {
+				needIDNames = append(needIDNames, target.Name)
+				needIDTargets = append(needIDTargets, target)
+			}
+		}
+		if len(needIDNames) > 0 {
+			ids, idErr := c.DatasetIdentities(ctx, needIDNames...)
+			if idErr != nil {
+				return result{job: ctx, details: det, err: idErr}
+			}
+			for _, target := range needIDTargets {
+				id, ok := ids[target.Name]
+				if !ok {
+					return result{job: ctx, details: det, err: fmt.Errorf("dataset %q changed; press R to refresh", target.Name)}
+				}
+				det.ids[target] = id
+			}
 		}
 		return result{job: ctx, details: det}
 	})
+}
+
+func identityMatches(d *model.Dataset, gotType, gotGUID string) bool {
+	if d.Type != "" && gotType != d.Type {
+		return false
+	}
+	if wantGUID := d.Props["guid"].Value; wantGUID != "" && wantGUID != "-" && gotGUID != wantGUID {
+		return false
+	}
+	return true
 }
 
 // Serialize all I/O, including metadata planning and traversal, on the same runner.
@@ -309,11 +353,43 @@ func (m *browser) finish(r result) tea.Cmd {
 	m.stop()
 	if r.details != nil {
 		if r.err != nil {
+			m.loadFailed = true
 			m.notice = r.err.Error()
+			m.panelLines()
 			return nil
 		}
+		if r.details.inv != m.inv || m.inv == nil || m.inv.Datasets[r.details.target.Name] != r.details.target {
+			return nil
+		}
+		for ds := range r.details.snaps {
+			if m.inv.Datasets[ds.Name] != ds {
+				return nil
+			}
+		}
+		// Validate dataset identity (type and GUID) before mutating inventory state.
 		if r.details.props != nil {
-			r.details.target.Props = r.details.props
+			if !identityMatches(r.details.target, r.details.props["type"].Value, r.details.props["guid"].Value) {
+				m.loadFailed = true
+				m.notice = "Dataset changed; press R to refresh"
+				m.panelLines()
+				return nil
+			}
+		}
+		for ds := range r.details.snaps {
+			id, ok := r.details.ids[ds]
+			if !ok || !identityMatches(ds, id.Type, id.GUID) {
+				m.loadFailed = true
+				m.notice = "Dataset changed; press R to refresh"
+				m.panelLines()
+				return nil
+			}
+		}
+		if r.details.props != nil {
+			// Keep T0 inventory summary properties immutable so directory rows,
+			// graphs and parent totals stay mutually consistent until R refresh.
+			merged := maps.Clone(r.details.props)
+			maps.Copy(merged, r.details.target.Props)
+			r.details.target.Props = merged
 			r.details.target.PartialProps = false
 		}
 		if len(r.details.snaps) > 0 {
@@ -325,13 +401,25 @@ func (m *browser) finish(r result) tea.Cmd {
 					byName[s.Name] = s
 				}
 			}
-			if m.inv != nil {
-				for _, ds := range m.inv.Datasets {
-					if orig := byName[ds.Props["origin"].Value]; orig != nil {
-						ds.Origin = orig
-						if !slices.Contains(orig.Clones, ds.Name) {
-							orig.Clones = append(orig.Clones, ds.Name)
+			for _, ds := range m.inv.Datasets {
+				if orig := byName[ds.Props["origin"].Value]; orig != nil {
+					ds.Origin = orig
+					if !slices.Contains(orig.Clones, ds.Name) {
+						orig.Clones = append(orig.Clones, ds.Name)
+					}
+				}
+			}
+			if m.dir != "" {
+				if dirDS := m.inv.Datasets[m.dir]; dirDS != nil {
+					if _, ok := r.details.snaps[dirDS]; ok {
+						focus := m.focusID()
+						if focus == snapshots && len(dirDS.Snapshots) == 0 {
+							if s := analyze.Breakdown(dirDS.Props); s.Snapshots != nil && *s.Snapshots == 0 {
+								focus = own
+							}
 						}
+						m.open(m.dir, focus)
+						m.mapCache = treemap{}
 					}
 				}
 			}
@@ -540,6 +628,7 @@ func (m *browser) setPanel(panel string) {
 	}
 	m.unsubscribe()
 	m.panel = panel
+	m.loadFailed = false
 	m.bandMode = 0
 	m.meta = metadataPanel{}
 	m.evidence = poolPanel{}
@@ -666,6 +755,7 @@ func (m *browser) key(k string) tea.Cmd {
 		m.notice = "Dry run canceled"
 		if wasLoading {
 			m.notice = "Load canceled"
+			m.panelLines()
 		} else if m.panel == "bands" {
 			m.notice = "Cache read canceled"
 		}

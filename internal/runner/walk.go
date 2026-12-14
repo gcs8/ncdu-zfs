@@ -129,7 +129,7 @@ func walkTimeout(d time.Duration) time.Duration {
 }
 
 func (l Local) stream(ctx context.Context, a []string, dst io.Writer) (Result, error) {
-	return execute(ctx, walkTimeout(l.ScanTimeout), a, false, dst)
+	return l.execute(ctx, walkTimeout(l.ScanTimeout), a, dst)
 }
 
 // FreeBSD sh and bash can create a job group without a tty. Noninteractive
@@ -144,6 +144,11 @@ func (s *SSH) stream(ctx context.Context, a []string, dst io.Writer) (Result, er
 	if s.dir == "" {
 		return Result{}, ErrTransport
 	}
+	releaseSlot, err := acquireSlot(ctx, s.slots)
+	if err != nil {
+		return Result{Exit: -1}, fmt.Errorf("%w: %w", ErrTransport, err)
+	}
+	defer releaseSlot()
 	args := append(s.dedicated(), "-T", "--", s.host, watched(a, watchFind))
 	res, err := execute(ctx, walkTimeout(s.scanTimeout), args, true, dst)
 	return sshResult(res, err, ErrFindStdin, false)

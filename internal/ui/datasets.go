@@ -61,7 +61,7 @@ func directoryRows(d *model.Dataset) []datasetRow {
 	}
 	s := analyze.Breakdown(d.Props)
 	rows = append(rows, datasetRow{dataset: d, name: own, part: own, used: s.Dataset})
-	if s.Snapshots == nil || *s.Snapshots != 0 || len(d.Snapshots) > 0 {
+	if s.Snapshots == nil || *s.Snapshots != 0 || len(d.Snapshots) > 0 || d.SnapsPending {
 		rows = append(rows, datasetRow{dataset: d, name: snapshots, part: snapshots, used: s.Snapshots, snap: s.Snapshots})
 	}
 	if s.Reservation != nil && *s.Reservation > 0 {

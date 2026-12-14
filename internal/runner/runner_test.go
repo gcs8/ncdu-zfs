@@ -8,8 +8,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -531,32 +536,105 @@ func TestRemoteSudoTest(t *testing.T) {
 }
 
 func TestRemoteMultiplexWatchCancel(t *testing.T) {
-	dir, ready := t.TempDir(), ""
-	ready = filepath.Join(dir, "ready")
-	write := func(name, body string) {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	write("ssh", `for arg do :; done; exec /bin/sh -c "$arg"`)
-	write("zfs", `echo ok > "`+ready+`"; exec /bin/sleep 30`)
+	write := func(name, body string) {
+		must(os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700))
+	}
+	// Forward stdin like sshd into a separate child PID so WaitDelay killing
+	// fake ssh cannot reap zfs if the remote EOF watchdog is removed.
+	write("ssh", `for arg do :; done; exec 4<&0; /bin/sh -c "$arg" <&4 4<&- & wait $!`)
+	write("zfs", `echo $$ > "`+pidFile+`.tmp" && mv "`+pidFile+`.tmp" "`+pidFile+`"; exec /bin/sleep 30`)
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	s, err := NewSSH("test", 5*time.Second, 0, 0, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	must(err)
 	defer os.RemoveAll(s.dir)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { _, err := s.Run(ctx, []string{"zfs", "version"}); done <- err }()
-	for _, err := os.Stat(ready); err != nil && ctx.Err() == nil; _, err = os.Stat(ready) {
+	var pid int
+	for ctx.Err() == nil {
+		select {
+		case err := <-done:
+			t.Fatalf("ssh exited before ready: %v", err)
+		default:
+		}
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			if pid, err = strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
+				break
+			}
+		}
 	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancel error: %v", err)
 	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("remote child pid %d survived cancel: %v", pid, err)
+	}
 	write("ssh", `exit 143`)
 	if _, err := s.Run(t.Context(), []string{"zfs", "version"}); !errors.Is(err, ErrRemoteStdin) {
 		t.Fatalf("missing stdin hint: %v", err)
+	}
+	// Host-wide cap (literal 3), slot-wait cancellation, and Canceled record/replay.
+	synctest.Test(t, func(t *testing.T) {
+		slots := make(chan struct{}, MaxConcurrency)
+		var cur atomic.Int32
+		gate := make(chan struct{})
+		var swg sync.WaitGroup
+		for range 5 {
+			swg.Add(1)
+			go func() {
+				defer swg.Done()
+				rel, err := acquireSlot(t.Context(), slots)
+				if err != nil {
+					t.Errorf("slot: %v", err)
+					return
+				}
+				defer rel()
+				cur.Add(1)
+				defer cur.Add(-1)
+				<-gate
+			}()
+		}
+		synctest.Wait()
+		if got := cur.Load(); got != 3 || cap(s.slots) != 3 || cap(localSlots) != 3 {
+			close(gate)
+			swg.Wait()
+			t.Fatalf("host concurrency cap=%d ssh=%d local=%d, want 3", got, cap(s.slots), cap(localSlots))
+		}
+		wctx, wcancel := context.WithCancel(t.Context())
+		werr := make(chan error, 1)
+		go func() { _, err := acquireSlot(wctx, slots); werr <- err }()
+		synctest.Wait()
+		wcancel()
+		if err := <-werr; !errors.Is(err, context.Canceled) {
+			close(gate)
+			swg.Wait()
+			t.Fatalf("slot waiter cancel: %v", err)
+		}
+		close(gate)
+		swg.Wait()
+	})
+	recDir := filepath.Join(dir, "rec")
+	rec, err := NewRecord(recDir, s, false)
+	must(err)
+	cctx, ccancel := context.WithCancel(t.Context())
+	ccancel()
+	if _, err := rec.Run(cctx, []string{"zfs", "version"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled record: %v", err)
+	}
+	rp, err := NewReplay(recDir, false)
+	must(err)
+	defer rp.Close()
+	if _, err := rp.Run(t.Context(), []string{"zfs", "version"}); !errors.Is(err, context.Canceled) || errors.Is(err, ErrTransport) {
+		t.Fatalf("replayed cancel: %v", err)
 	}
 }

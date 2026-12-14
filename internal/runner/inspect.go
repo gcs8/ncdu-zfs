@@ -193,7 +193,7 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 	if ssh != nil {
 		res, err = ssh.run(ctx, a, sink)
 	} else {
-		res, err = execute(ctx, commandTimeout(local.Timeout, local.ZDBTimeout, a), a, false, sink)
+		res, err = local.execute(ctx, commandTimeout(local.Timeout, local.ZDBTimeout, a), a, sink)
 	}
 	// A sudo orphan may still own the sink. Never inspect it on that path.
 	var orphan *OrphanError

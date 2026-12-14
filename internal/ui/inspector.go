@@ -75,16 +75,20 @@ func (m *browser) inspectorKey(k string) tea.Cmd {
 	if k == "esc" || k == "q" || k == "i" {
 		m.notice = ""
 		if m.active != nil {
+			wasLoading := m.loading
 			m.stop()
-			if p.tab == censusTab {
+			if wasLoading {
+				m.notice = "Load canceled"
+			} else if p.tab == censusTab {
 				p.census = censusPanel{}
 				p.armed = false
 				p.scroll = cursor{}
 				p.reviewed = 0
+				m.notice = "Canceled · no new result"
 			} else {
 				p.reset()
+				m.notice = "Canceled · no new result"
 			}
-			m.notice = "Canceled · no new result"
 		} else {
 			m.inspector = nil
 		}
@@ -389,8 +393,14 @@ func (m *browser) blockRows(p *inspector) []string {
 		add("Copies: single %d · double %d · triple %d", s.Copies[1], s.Copies[2], s.Copies[3])
 		add("Same-top ditto %d · gang %d · embedded %d", s.Ditto, s.Gang, s.Embedded)
 		add("BP dedup set %d · clear %d · BRT shared ?", s.Dedup, s.Unique)
+		origin := ""
 		if p.d.Origin != nil {
-			add("Dataset clone of %s", report.Text(p.d.Origin.Name))
+			origin = p.d.Origin.Name
+		} else if v := p.d.Props["origin"].Value; v != "" && v != "-" {
+			origin = v
+		}
+		if origin != "" {
+			add("Dataset clone of %s", report.Text(origin))
 		}
 		add("Metadata = indirect, directory and spill. No mirror expansion.")
 		add("A clear dedup bit does not establish exclusive ownership.")

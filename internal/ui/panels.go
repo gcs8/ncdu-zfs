@@ -58,7 +58,7 @@ func (m *browser) panelLines() {
 			}
 		}
 	case "Ancestry":
-		m.lines = ancestry(m.inv, m.selected())
+		m.lines = ancestryLines(m.inv, m.selected(), m.loading, m.loadFailed)
 	case "ARC":
 		m.lines = m.arc(m.inv.ARC)
 	}
@@ -105,8 +105,13 @@ func (m *browser) textView() string {
 		}
 		note = []string{"Bytes", "Count", "Cumulative bytes"}[m.bandMode] + " · Tab cycle · ▶ policy, not placement"
 	case "Properties":
-		subtitle = fmt.Sprintf("%d properties   ·   %s", len(m.selected().Props), known(m.selected().DisplayName()))
-		if comment := description(m.selected()); comment != "" {
+		d := m.selected()
+		count := fmt.Sprintf("%d properties", len(d.Props))
+		if d.PartialProps {
+			count += " (partial)"
+		}
+		subtitle = fmt.Sprintf("%s   ·   %s", count, known(d.DisplayName()))
+		if comment := description(d); comment != "" {
 			subtitle += dim.Render("  · " + report.Text(comment))
 		}
 		key, val := propWidths(m.width - 2)
@@ -227,6 +232,10 @@ func (m *browser) properties(d *model.Dataset, width int) []string {
 }
 
 func ancestry(i *model.Inventory, d *model.Dataset) []string {
+	return ancestryLines(i, d, false, false)
+}
+
+func ancestryLines(i *model.Inventory, d *model.Dataset, loading, failed bool) []string {
 	lines := []string{accent.Render("Origin chain"), report.Text(d.Name)}
 	for _, s := range i.OriginChain(d) {
 		lines = append(lines, "  ← "+report.Text(s.Name))
@@ -247,6 +256,17 @@ func ancestry(i *model.Inventory, d *model.Dataset) []string {
 		lines = append(lines, "  "+known(origin))
 	}
 	lines = append(lines, "", accent.Render("Clones by snapshot"))
+	if d.SnapsPending {
+		switch {
+		case loading:
+			lines = append(lines, "Loading snapshots…")
+		case failed:
+			lines = append(lines, "Snapshot load failed (reopen o to retry)")
+		default:
+			lines = append(lines, "Snapshots not loaded (reopen o to load)")
+		}
+		return lines
+	}
 	if len(d.Snapshots) == 0 {
 		lines = append(lines, "No snapshots")
 	}

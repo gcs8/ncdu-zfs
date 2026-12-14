@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
+	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
@@ -1082,38 +1084,167 @@ func TestMeterARCOverTarget(t *testing.T) {
 	}
 }
 
-type lazyRunner struct{ calls int }
+type lazyRunner struct {
+	mu    sync.Mutex
+	seen  []string
+	drift bool
+}
 
 func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
-	l.calls++
-	if a[1] == "get" {
-		return runner.Result{Stdout: []byte("tank\x09type\x09-\x09filesystem\ntank\x09app:extra\x09local\x09ok\n")}, nil
+	cmd := strings.Join(a, " ")
+	l.mu.Lock()
+	l.seen = append(l.seen, cmd)
+	drift := l.drift
+	l.mu.Unlock()
+	ok := func(s string) (runner.Result, error) { return runner.Result{Stdout: []byte(s)}, nil }
+	switch {
+	case strings.HasPrefix(cmd, "zpool list -Hp"):
+		return ok("tank\x09100\x0950\x0950\x09-\x09-\x090\x0950\x091.00\x09ONLINE\x091\n")
+	case cmd == "zpool list -vp":
+		return ok("NAME SIZE ALLOC FREE CKPOINT EXPANDSZ FRAG CAP DEDUP HEALTH ALTROOT\ntank 100 50 50 - - 0 50 1.00 ONLINE -\n")
+	case strings.HasPrefix(cmd, "zpool get"):
+		return ok("tank\x09size\x09-\x09100\n")
+	case cmd == "zfs version":
+		return ok("zfs-2.2.2\n")
+	case strings.HasPrefix(cmd, "cat "):
+		return ok("size 4 100\n")
+	case strings.HasPrefix(cmd, "zfs list -H -o name -t filesystem,volume"):
+		return ok("tank\ntank/d\ntank/zero\ntank/empty\n")
+	case cmd == "zfs get -Hp -o name,property,source,value -t filesystem,volume all":
+		return ok("tank\x09type\x09-\x09filesystem\ntank/d\x09type\x09-\x09filesystem\ntank/zero\x09type\x09-\x09filesystem\ntank/empty\x09type\x09-\x09filesystem\n")
+	case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot -s createtxg") || strings.HasPrefix(cmd, "zfs list -Hp -t bookmark"):
+		return ok("")
+	case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 all "):
+		ds := a[len(a)-1]
+		if ds == "tank/d" && drift {
+			return ok("tank/d\x09type\x09-\x09volume\ntank/d\x09guid\x09-\x0922\ntank/d\x09used\x09-\x09500\n")
+		}
+		return ok(ds + "\x09type\x09-\x09filesystem\n" + ds + "\x09guid\x09-\x0911\n" + ds + "\x09used\x09-\x09500\n" + ds + "\x09app:extra\x09local\x09ok\n")
+	case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 "):
+		return ok("tank\x09type\x09-\x09filesystem\ntank\x09guid\x09-\x0910\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\n" +
+			"tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x0910\ntank/d\x09usedbydataset\x09-\x0910\ntank/d\x09usedbysnapshots\x09-\x094096\ntank/d\x09origin\x09-\x09tank@orig\n" +
+			"tank/zero\x09type\x09-\x09filesystem\ntank/zero\x09guid\x09-\x0912\ntank/zero\x09used\x09-\x0910\ntank/zero\x09usedbydataset\x09-\x0910\ntank/zero\x09usedbysnapshots\x09-\x090\n" +
+			"tank/empty\x09type\x09-\x09filesystem\ntank/empty\x09guid\x09-\x0913\ntank/empty\x09used\x09-\x0910\ntank/empty\x09usedbydataset\x09-\x0910\ntank/empty\x09usedbysnapshots\x09-\x090\n")
+	case strings.HasPrefix(cmd, "zfs list -Hp -d 0 -o name,type,guid "):
+		var b strings.Builder
+		for _, ds := range a[7:] {
+			guid, kind := map[string]string{"tank": "10", "tank/d": "11", "tank/zero": "12", "tank/empty": "13"}[ds], "filesystem"
+			if ds == "tank/d" && drift {
+				guid, kind = "22", "volume"
+			}
+			fmt.Fprintf(&b, "%s\x09%s\x09%s\n", ds, kind, guid)
+		}
+		return ok(b.String())
+	case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot -d 1"):
+		ds := a[len(a)-1]
+		if ds == "tank/empty" {
+			return ok("")
+		}
+		return ok(ds + "@s1\x091\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n")
 	}
-	return runner.Result{Stdout: []byte("tank@s1\x091\x0910\x091700000000\x094096\x094096\x094096\x094096\x091.00\x090\x09-\x09off\n")}, nil
+	return runner.Result{}, fmt.Errorf("unexpected %q", cmd)
 }
 
 func TestLazyPanelDetailsCache(t *testing.T) {
-	lr := &lazyRunner{}
-	d := &model.Dataset{Name: "tank", Type: "filesystem", Props: model.Properties{"type": {Value: "filesystem"}}, PartialProps: true, SnapsPending: true}
-	m := newBrowser(t.Context(), zfs.Collector{Runner: lr}, "")
-	m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "tank", Root: d}}, Datasets: map[string]*model.Dataset{"tank": d}}
-	m.open("", "tank")
-	run := func(cmd tea.Cmd) {
+	runCmd := func(m *browser, cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
 		for _, sub := range cmd().(tea.BatchMsg) {
 			if msg, ok := sub().(result); ok {
 				m.finish(msg)
 			}
 		}
 	}
-	run(m.key("i"))
-	m.setPanel("")
-	if d.PartialProps || d.Props["app:extra"].Value != "ok" || m.key("i") != nil || lr.calls != 1 {
-		t.Fatalf("props lazy/cache: partial=%v calls=%d", d.PartialProps, lr.calls)
+	// Real TUI start(nil) path through timingRunner must take targeted fast path, not legacy get-all.
+	lr := &lazyRunner{}
+	m := newBrowser(t.Context(), zfs.Collector{Runner: lr}, "")
+	runCmd(m, m.Init())
+	hasD2, hasAll := false, false
+	for _, s := range lr.seen {
+		hasD2 = hasD2 || strings.Contains(s, " -d 2")
+		hasAll = hasAll || s == "zfs get -Hp -o name,property,source,value -t filesystem,volume all"
+	}
+	var d *model.Dataset
+	if m.inv != nil {
+		d = m.inv.Datasets["tank/d"]
+	}
+	if !hasD2 || hasAll || d == nil || !d.PartialProps || !d.SnapsPending {
+		t.Fatalf("start(nil) missed fast path: d2=%v all=%v d=%+v", hasD2, hasAll, d)
+	}
+	// Zero-byte [snapshots] row stays visible while pending, stays if snapshots exist, drops if empty.
+	hasSnapRow := func(rows []datasetRow) bool {
+		for _, r := range rows {
+			if r.part == snapshots {
+				return true
+			}
+		}
+		return false
+	}
+	m.open("tank/zero", "")
+	if !hasSnapRow(m.rows) {
+		t.Fatal("hid zero-byte pending [snapshots] row")
+	}
+	runCmd(m, m.key("t"))
+	if !hasSnapRow(m.rows) || len(m.inv.Datasets["tank/zero"].Snapshots) != 1 {
+		t.Fatal("lost zero-byte [snapshots] row after loading snapshot")
 	}
 	m.setPanel("")
-	run(m.key("t"))
+	m.open("tank/empty", "")
+	runCmd(m, m.key("t"))
+	if hasSnapRow(m.rows) {
+		t.Fatal("kept zero-byte [snapshots] row after confirming 0 snapshots")
+	}
+	// Inspector: clone origin visible before snapshot load; Esc during load keeps Info tab 0.
 	m.setPanel("")
-	if d.SnapsPending || len(d.Snapshots) != 1 || m.key("t") != nil || lr.calls != 2 {
-		t.Fatalf("snaps lazy/cache: pending=%v len=%d calls=%d", d.SnapsPending, len(d.Snapshots), lr.calls)
+	m.open("tank", "tank/d")
+	m.prefs.Advanced, m.prefs.ShowZDB = true, true
+	_ = m.key("i")
+	m.key("esc")
+	if m.inspector == nil || m.inspector.tab != 0 {
+		t.Fatalf("Esc during inspector load broke tab: %+v", m.inspector)
+	}
+	m.inspector.data = &zfs.BlockReport{Summary: &block.Summary{}}
+	m.inspector.tab = 3
+	if !strings.Contains(strings.Join(m.inspectorLines(), "\n"), "Dataset clone of tank@orig") {
+		t.Fatal("missing clone origin line in inspector Placement tab")
+	}
+	m.key("esc")
+	m.prefs.Advanced = false
+	// Identity drift (GUID 22 / volume replacing GUID 11 / filesystem) must be rejected.
+	lr.drift = true
+	runCmd(m, m.key("i"))
+	if !d.PartialProps || d.Props["used"].Value != "10" || !strings.Contains(m.notice, "refresh") {
+		t.Fatalf("accepted drifted props: partial=%v used=%q notice=%q", d.PartialProps, d.Props["used"].Value, m.notice)
+	}
+	m.setPanel("")
+	runCmd(m, m.key("t"))
+	if !d.SnapsPending || len(d.Snapshots) != 0 {
+		t.Fatalf("accepted drifted snapshots: pending=%v len=%d", d.SnapsPending, len(d.Snapshots))
+	}
+	// Valid identity loads extra props while keeping T0 inventory summary value immutable.
+	lr.drift = false
+	m.setPanel("")
+	runCmd(m, m.key("i"))
+	if d.PartialProps || d.Props["app:extra"].Value != "ok" || d.Props["used"].Value != "10" {
+		t.Fatalf("props merge: partial=%v extra=%q used=%q", d.PartialProps, d.Props["app:extra"].Value, d.Props["used"].Value)
+	}
+	// Canceling lazy snapshot load then pressing r must not produce a zero-snapshot curve.
+	m.setPanel("")
+	_ = m.key("t")
+	m.key("esc")
+	if cmd := m.key("r"); cmd != nil || m.curve != nil || strings.Contains(m.View(), "0 snapshots") {
+		t.Fatalf("r ran on unloaded snaps: cmd=%v curve=%v", cmd != nil, m.curve)
+	}
+	// Legacy Replay through start(nil) still uses legacy path.
+	rp, err := runner.NewReplay("../../testdata/lab-zfs-2.2.2/report", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rp.Close()
+	lm := newBrowser(t.Context(), zfs.Collector{Runner: rp}, "")
+	runCmd(lm, lm.Init())
+	if lm.inv.Datasets["tank"].PartialProps || lm.inv.Datasets["tank"].SnapsPending {
+		t.Fatal("legacy replay did not use legacy path")
 	}
 }

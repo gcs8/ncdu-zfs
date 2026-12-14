@@ -149,6 +149,16 @@ func (m *browser) timeline(d *model.Dataset) []string {
 		}
 	}
 	if len(d.Snapshots) == 0 {
+		if d.SnapsPending {
+			switch {
+			case m.loading:
+				return []string{"Loading snapshots…"}
+			case m.loadFailed:
+				return []string{"Snapshot load failed (reopen to retry)"}
+			default:
+				return []string{"Snapshots not loaded (reopen to load)"}
+			}
+		}
 		return []string{"No snapshots in inventory"}
 	}
 	first, last := d.Snapshots[0].Creation, d.Snapshots[len(d.Snapshots)-1].Creation

@@ -76,7 +76,18 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 			note = "HELD = extra bytes freed after all older snapshots are gone."
 		}
 	}
-	summary := fmt.Sprintf("%d snapshots  ·  %s  ·  %s used  ·  %s", len(d.Snapshots), order, m.size(d.Props.Number("usedbysnapshots")), mode)
+	countLabel := fmt.Sprintf("%d snapshots", len(d.Snapshots))
+	if d.SnapsPending {
+		switch {
+		case m.loading:
+			countLabel = "Loading snapshots…"
+		case m.loadFailed:
+			countLabel = "Snapshot load failed"
+		default:
+			countLabel = "Snapshots not loaded"
+		}
+	}
+	summary := fmt.Sprintf("%s  ·  %s  ·  %s used  ·  %s", countLabel, order, m.size(d.Props.Number("usedbysnapshots")), mode)
 	if m.target > 0 && m.curve != nil && m.curve.Target == m.target {
 		if p := m.curve.Minimum; p != nil {
 			label := fmt.Sprintf("Destroy oldest %d", p.N)
@@ -184,9 +195,13 @@ func (m *browser) snapshotsView() string {
 	if len(rows) == 0 {
 		msg := "No snapshots"
 		if d.SnapsPending {
-			msg = "Snapshots not loaded (reopen t)"
-			if m.loading {
+			switch {
+			case m.loading:
 				msg = "Loading snapshots…"
+			case m.loadFailed:
+				msg = "Snapshot load failed (reopen t to retry)"
+			default:
+				msg = "Snapshots not loaded (reopen t)"
 			}
 		}
 		rows = append(rows, msg)

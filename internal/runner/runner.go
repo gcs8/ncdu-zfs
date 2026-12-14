@@ -32,16 +32,57 @@ type Result struct {
 	Duration       time.Duration
 }
 
+// MaxConcurrency caps simultaneous commands per host across every path.
+const MaxConcurrency = 3
+
+var localSlots = make(chan struct{}, MaxConcurrency)
+
+func acquireSlot(ctx context.Context, slots chan struct{}) (func(), error) {
+	if slots == nil {
+		return func() {}, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case slots <- struct{}{}:
+	}
+	if err := ctx.Err(); err != nil {
+		<-slots
+		return nil, err
+	}
+	return func() { <-slots }, nil
+}
+
 type Local struct {
 	Timeout, ZDBTimeout, ScanTimeout time.Duration
 	Sudo                             bool
+	slots                            chan struct{}
+}
+
+func (l Local) slot() chan struct{} {
+	if l.slots != nil {
+		return l.slots
+	}
+	return localSlots
+}
+
+func (l Local) execute(ctx context.Context, timeout time.Duration, a []string, dst io.Writer) (Result, error) {
+	release, err := acquireSlot(ctx, l.slot())
+	if err != nil {
+		return Result{Exit: -1}, err
+	}
+	defer release()
+	return execute(ctx, timeout, a, false, dst)
 }
 
 func (l Local) Run(ctx context.Context, a []string) (Result, error) {
 	if err := checkBuffered(a, l.Sudo); err != nil {
 		return Result{}, err
 	}
-	return execute(ctx, commandTimeout(l.Timeout, l.ZDBTimeout, a), a, false, nil)
+	return l.execute(ctx, commandTimeout(l.Timeout, l.ZDBTimeout, a), a, nil)
 }
 
 var ErrTransport = errors.New("SSH transport error")
@@ -53,6 +94,7 @@ type SSH struct {
 	timeout, zdbTimeout, scanTimeout time.Duration
 	sudo                             bool
 	controlMu                        chan struct{}
+	slots                            chan struct{}
 }
 
 // NewSSH scopes a private multiplexed connection to this invocation.
@@ -72,7 +114,10 @@ func NewSSH(host string, timeout, zdbTimeout, scanTimeout time.Duration, sudo bo
 	}
 	tok := make(chan struct{}, 1)
 	tok <- struct{}{}
-	return &SSH{host: host, dir: dir, timeout: timeout, zdbTimeout: zdbTimeout, scanTimeout: scanTimeout, sudo: sudo, controlMu: tok}, nil
+	return &SSH{
+		host: host, dir: dir, timeout: timeout, zdbTimeout: zdbTimeout, scanTimeout: scanTimeout, sudo: sudo,
+		controlMu: tok, slots: make(chan struct{}, MaxConcurrency),
+	}, nil
 }
 
 // acquireMaster serializes only the first multiplexed command while the
@@ -127,6 +172,11 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 	if s.dir == "" {
 		return Result{}, fmt.Errorf("%w: closed session", ErrTransport)
 	}
+	releaseSlot, err := acquireSlot(ctx, s.slots)
+	if err != nil {
+		return Result{Exit: -1}, fmt.Errorf("%w: %w", ErrTransport, err)
+	}
+	defer releaseSlot()
 	args := s.args()
 	command := remote(a)
 	// Long-running zdb and command history need a watchdog or a cancellation PTY.

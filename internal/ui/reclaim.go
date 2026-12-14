@@ -124,10 +124,7 @@ func (t *timingRunner) Run(ctx context.Context, a []string) (runner.Result, erro
 	return r, err
 }
 
-func (t *timingRunner) Has(a []string) bool {
-	h, ok := t.Runner.(interface{ Has([]string) bool })
-	return ok && h.Has(a)
-}
+func (t *timingRunner) Unwrap() runner.Runner { return t.Runner }
 
 func (t *timingRunner) average() time.Duration {
 	return time.Duration(t.total.Load()) / time.Duration(max(t.count.Load(), 1))

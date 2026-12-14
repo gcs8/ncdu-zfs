@@ -93,6 +93,13 @@ func (m *browser) snapshotKey(k string) tea.Cmd {
 	if m.active != nil {
 		return nil
 	}
+	if d.SnapsPending {
+		switch k {
+		case "r", "T", "x", "enter", "c", "h", " ", "v":
+			m.notice = "Snapshots not loaded; reopen t to load"
+		}
+		return nil
+	}
 	switch k {
 	case "T":
 		m.modal = "target"
@@ -221,6 +228,11 @@ func (m *browser) modalKey(k string) tea.Cmd {
 		switch k {
 		case "enter":
 			d := m.selected()
+			if d == nil || d.SnapsPending {
+				m.modal = ""
+				m.notice = "Snapshots not loaded; reopen t to load"
+				return nil
+			}
 			n, err := parseTarget(m.input, d.Props.Number("usedbysnapshots"))
 			if err != nil {
 				m.notice = err.Error()

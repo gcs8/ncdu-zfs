@@ -23,6 +23,7 @@ type entry struct {
 	Error       string        `json:"error,omitempty"`
 	StderrLines int           `json:"stderr_lines,omitempty"`
 	Transport   bool          `json:"transport,omitempty"`
+	Canceled    bool          `json:"canceled,omitempty"`
 }
 
 // ErrRecord is fatal even when the command being recorded is optional.
@@ -58,6 +59,8 @@ func create(name string, data []byte) error {
 	return errors.Join(err, f.Close())
 }
 
+func (r *Record) Unwrap() Runner { return r.next }
+
 func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
 	if err := checkBuffered(a, r.sudo); err != nil {
 		return Result{}, err
@@ -66,7 +69,8 @@ func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
 	res, err := r.next.Run(ctx, a)
 	if err != nil {
 		e.Error = err.Error()
-		e.Transport = errors.Is(err, ErrTransport)
+		e.Canceled = errors.Is(err, context.Canceled)
+		e.Transport = errors.Is(err, ErrTransport) && !e.Canceled
 	}
 	e.Exit, e.Duration = res.Exit, res.Duration
 	if saveErr := r.save(e, res); saveErr != nil {
@@ -141,6 +145,9 @@ func NewReplay(dir string, sudo bool) (*Replay, error) {
 
 func (r *Replay) Close() { _ = r.root.Close() }
 
+// Replay explicitly identifies a replay backend so callers do not infer it from Has.
+func (r *Replay) Replay() bool { return true }
+
 // Has reports whether an exact argv exists in this recording.
 func (r *Replay) Has(a []string) bool {
 	_, ok := r.entries[strings.Join(a, "\x00")]
@@ -188,6 +195,9 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 }
 
 func (e entry) failure() error {
+	if e.Canceled {
+		return context.Canceled
+	}
 	if e.Transport {
 		return fmt.Errorf("%w: %s", ErrTransport, strings.TrimPrefix(e.Error, ErrTransport.Error()+": "))
 	}
@@ -213,7 +223,8 @@ func (r *Record) stream(ctx context.Context, a []string, dst io.Writer) (Result,
 	err = errors.Join(err, f.Close())
 	if err != nil {
 		e.Error = err.Error()
-		e.Transport = errors.Is(err, ErrTransport)
+		e.Canceled = errors.Is(err, context.Canceled)
+		e.Transport = errors.Is(err, ErrTransport) && !e.Canceled
 	}
 	e.StderrLines = res.StderrLines
 	e.Duration, e.Exit = res.Duration, res.Exit
