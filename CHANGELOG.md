@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.0-rc.2](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.2) (2026-12-14)
+
+- Pool user properties now come from every pool. On OpenZFS 2.2, `zpool get all` without pool names lists user properties for the first pool only. Press `i` in the pool list to see them; `report --json` includes them in `pools[].user_properties` when set. [#54](https://github.com/gcs8/ncdu-zfs/issues/54)
+- On OpenZFS 2.2 and later, a pool exported while it's being read is dropped from the results, as on 2.1, instead of failing the read. [#55](https://github.com/gcs8/ncdu-zfs/issues/55)
+- Release candidates are published as pre-releases.
+
 ## [1.0.0-rc.1](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.1) (2026-12-14)
 
 - The pool browser and text report now say `No ZFS pools found.` when the host has no pools. Over SSH the message identifies the host. [#56](https://github.com/gcs8/ncdu-zfs/pull/56)
