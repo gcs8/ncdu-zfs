@@ -1132,12 +1132,13 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 				return ok("tank/d\x09type\x09-\x09volume\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x09500\n")
 			}
 		}
-		return ok(ds + "\x09type\x09-\x09filesystem\n" + ds + "\x09guid\x09-\x0911\n" + ds + "\x09used\x09-\x09500\n" + ds + "\x09app:extra\x09local\x09ok\n")
+		guids := map[string]string{"tank": "10", "tank/d": "11", "tank/zero": "12", "tank/empty": "13"}
+		return ok(ds + "\x09type\x09-\x09filesystem\n" + ds + "\x09guid\x09-\x09" + guids[ds] + "\n" + ds + "\x09used\x09-\x09500\n" + ds + "\x09app:extra\x09local\x09ok\n")
 	case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 "):
-		// Include T0 placeholder volsize on filesystem tank/d (absent from `get all`).
+		// Include T0 placeholder volsize on filesystem tank/d and explicit origin "-" on non-clone tank/zero (both absent from `get all`).
 		return ok("tank\x09type\x09-\x09filesystem\ntank\x09guid\x09-\x0910\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\n" +
 			"tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x0910\ntank/d\x09usedbydataset\x09-\x0910\ntank/d\x09usedbysnapshots\x09-\x094096\ntank/d\x09origin\x09-\x09tank@orig\ntank/d\x09volsize\x09-\x09-\n" +
-			"tank/zero\x09type\x09-\x09filesystem\ntank/zero\x09guid\x09-\x0912\ntank/zero\x09used\x09-\x0910\ntank/zero\x09usedbydataset\x09-\x0910\ntank/zero\x09usedbysnapshots\x09-\x090\n" +
+			"tank/zero\x09type\x09-\x09filesystem\ntank/zero\x09guid\x09-\x0912\ntank/zero\x09used\x09-\x0910\ntank/zero\x09usedbydataset\x09-\x0910\ntank/zero\x09usedbysnapshots\x09-\x090\ntank/zero\x09origin\x09-\x09-\n" +
 			"tank/empty\x09type\x09-\x09filesystem\ntank/empty\x09guid\x09-\x0913\ntank/empty\x09used\x09-\x0910\ntank/empty\x09usedbydataset\x09-\x0910\ntank/empty\x09usedbysnapshots\x09-\x090\n")
 	case strings.HasPrefix(cmd, "zfs list -Hp -d 0 -o name,type,guid "):
 		var b strings.Builder
@@ -1289,6 +1290,26 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 	if _, hasPlaceholder := d.Props["volsize"]; d.PartialProps || hasPlaceholder || len(d.Props) != 4 || d.Props["app:extra"].Value != "ok" || d.Props["used"].Value != "10" {
 		t.Fatalf("props merge: partial=%v placeholder=%v len=%d extra=%q used=%q", d.PartialProps, hasPlaceholder, len(d.Props), d.Props["app:extra"].Value, d.Props["used"].Value)
 	}
+	// Opening Properties on a stable non-clone must not flip Ancestry from "not a clone" to "?" or add an origin placeholder back.
+	m.setPanel("")
+	m.open("tank", "tank/zero")
+	runCmd(m, m.key("o"))
+	if !strings.Contains(strings.Join(m.lines, "\n"), "not a clone") {
+		t.Fatalf("ancestry before i missing not a clone: %v", m.lines)
+	}
+	m.setPanel("")
+	runCmd(m, m.key("i"))
+	zero := m.inv.Datasets["tank/zero"]
+	if _, hasOrigin := zero.Props["origin"]; zero.PartialProps || hasOrigin || len(zero.Props) != 4 {
+		t.Fatalf("non-clone props merge: partial=%v hasOrigin=%v len=%d", zero.PartialProps, hasOrigin, len(zero.Props))
+	}
+	m.setPanel("")
+	runCmd(m, m.key("o"))
+	if text := strings.Join(m.lines, "\n"); !strings.Contains(text, "not a clone") {
+		t.Fatalf("ancestry after i lost not a clone: %q", text)
+	}
+	m.setPanel("")
+	m.open("tank", "tank/d")
 	// Canceling lazy snapshot load then pressing r must not produce a zero-snapshot curve.
 	m.setPanel("")
 	_ = m.key("t")

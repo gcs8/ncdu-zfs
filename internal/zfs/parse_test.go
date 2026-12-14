@@ -506,14 +506,75 @@ func TestRunBoundedCapAndCancel(t *testing.T) {
 			t.Fatalf("cap violated: peak=%d err=%v", peak.Load(), err)
 		}
 	})
-	// Chronological order: task 1 fails before task 0, so task 1's error wins.
+	// Equal-rank tie-break: task 1 fails before task 0, so lower-index task 0 wins.
 	early, late := &exitError{argv: []string{"b"}, exit: 1}, &exitError{argv: []string{"a"}, exit: 1}
 	started := make(chan struct{})
 	if err := RunBounded(t.Context(), []func(context.Context) error{
 		func(ctx context.Context) error { close(started); <-ctx.Done(); return late },
 		func(ctx context.Context) error { <-started; return early },
-	}); !errors.Is(err, early) {
-		t.Fatalf("expected chronologically first error, got: %v", err)
+	}); !errors.Is(err, late) {
+		t.Fatalf("expected lowest-index error, got: %v", err)
+	}
+	// Live recording and replay give the exact same message for simultaneous exit-1 and user-cancel ties.
+	for _, userCancel := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), fmt.Sprintf("tie-%v", userCancel))
+		ctx, cancel := context.WithCancel(t.Context())
+		var in atomic.Int32
+		lateDone := make(chan struct{})
+		rec, err := runner.NewRecord(dir, runFunc(func(c context.Context, a []string) (runner.Result, error) {
+			ds := a[len(a)-1]
+			if userCancel {
+				if in.Add(1) == 3 {
+					cancel()
+				}
+				<-c.Done()
+				switch ds {
+				case "tank/c":
+					close(lateDone)
+				case "tank/a":
+					<-lateDone
+				}
+				return runner.Result{Exit: -1}, c.Err()
+			}
+			switch ds {
+			case "tank/b":
+				defer close(lateDone)
+				return runner.Result{Exit: 1, Stderr: []byte("two")}, nil
+			case "tank/a":
+				<-lateDone
+				return runner.Result{Exit: 1, Stderr: []byte("one")}, nil
+			}
+			<-c.Done()
+			return runner.Result{Exit: -1}, c.Err()
+		}), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		makeTasks := func(c Collector) []func(context.Context) error {
+			names := []string{"tank/a", "tank/b", "tank/c", "tank/d"}
+			tasks := make([]func(context.Context) error, len(names))
+			for i, name := range names {
+				tasks[i] = func(pctx context.Context) error {
+					_, err := c.DatasetIdentities(pctx, name)
+					return err
+				}
+			}
+			return tasks
+		}
+		liveErr := (Collector{Runner: rec}).runTasks(ctx, makeTasks(Collector{Runner: rec}))
+		cancel()
+		if liveErr == nil || !strings.Contains(liveErr.Error(), "tank/a") {
+			t.Fatalf("userCancel=%v live tie-break: %v", userCancel, liveErr)
+		}
+		rp, err := runner.NewReplay(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repErr := (Collector{Runner: rp}).runTasks(t.Context(), makeTasks(Collector{Runner: rp}))
+		rp.Close()
+		if repErr == nil || repErr.Error() != liveErr.Error() || errors.Is(repErr, runner.ErrNotRecorded) {
+			t.Fatalf("userCancel=%v replay=%v want=%v", userCancel, repErr, liveErr)
+		}
 	}
 	// Fatal ErrRecord/ErrTransport must never be masked by a concurrent exitError.
 	for _, fatalErr := range []error{runner.ErrRecord, fmt.Errorf("%w: reset", runner.ErrTransport)} {

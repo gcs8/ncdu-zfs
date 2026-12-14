@@ -262,7 +262,7 @@ func ancestryLines(i *model.Inventory, d *model.Dataset, loading, failed bool) [
 		}
 	}
 	if d.Origin == nil {
-		origin := d.Props["origin"].Value
+		origin := d.OriginProp()
 		if origin == "-" {
 			origin = "not a clone"
 		}

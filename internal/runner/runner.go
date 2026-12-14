@@ -33,7 +33,8 @@ type Result struct {
 	Duration       time.Duration
 }
 
-// MaxConcurrency caps simultaneous commands per host across every path.
+// MaxConcurrency caps simultaneous commands per process, keyed by the literal
+// --ssh destination string (the CLI creates one SSH runner per process).
 const MaxConcurrency = 3
 
 var (

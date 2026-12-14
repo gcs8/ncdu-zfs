@@ -145,7 +145,7 @@ func stack(space analyze.Space, largest int64, width int) string {
 }
 
 func kind(d *model.Dataset) string {
-	if origin := d.Props["origin"].Value; d.Origin != nil || origin != "" && origin != "-" {
+	if origin := d.OriginProp(); d.Origin != nil || origin != "" && origin != "-" {
 		return "clone"
 	}
 	switch d.Type {

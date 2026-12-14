@@ -704,6 +704,26 @@ func TestHostConcurrencyCap(t *testing.T) {
 	must(os.WriteFile(filepath.Join(s1.dir, "c"), nil, 0600))
 	must(os.WriteFile(filepath.Join(s2.dir, "c"), nil, 0600))
 	checkCap("SSH-shared-host", []Runner{s1, s2})
+
+	// SSH.stream must share the same per-destination host cap.
+	write("find", "exit 0")
+	findArgs, err := Find("Linux", "/mnt/test")
+	must(err)
+	for range MaxConcurrency {
+		s1.slots <- struct{}{}
+	}
+	wctx, wcancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	_, err = Walk(wctx, s2, findArgs, func(r io.Reader) error { _, err := io.Copy(io.Discard, r); return err })
+	wcancel()
+	for range MaxConcurrency {
+		<-s1.slots
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("SSH.stream bypassed host cap: err=%v", err)
+	}
+	if _, err := Walk(t.Context(), s2, findArgs, func(r io.Reader) error { _, err := io.Copy(io.Discard, r); return err }); err != nil {
+		t.Fatalf("SSH.stream failed after slot release: %v", err)
+	}
 }
 
 func TestRecordReplayCanceled(t *testing.T) {

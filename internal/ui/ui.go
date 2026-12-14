@@ -80,7 +80,6 @@ type datasetDetails struct {
 	target *model.Dataset
 	props  model.Properties
 	snaps  map[*model.Dataset][]*model.Snapshot
-	ids    map[*model.Dataset]zfs.DatasetID
 }
 
 type result struct {
@@ -228,7 +227,7 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 		visited := map[*model.Dataset]bool{}
 		for cur != nil && !visited[cur] {
 			visited[cur] = true
-			origin := cur.Props["origin"].Value
+			origin := cur.OriginProp()
 			if origin == "" || origin == "-" {
 				break
 			}
@@ -265,7 +264,6 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 		}
 		if len(snapTargets) > 0 {
 			det.snaps = make(map[*model.Dataset][]*model.Snapshot, len(snapTargets))
-			det.ids = make(map[*model.Dataset]zfs.DatasetID, len(snapTargets))
 			snapNames := make([]string, len(snapTargets))
 			for i, target := range snapTargets {
 				snapNames[i] = target.Name
@@ -291,11 +289,9 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 				return result{job: ctx, details: det, err: idErr}
 			}
 			for _, target := range snapTargets {
-				id, ok := after[target.Name]
-				if !ok || id != before[target.Name] {
+				if id, ok := after[target.Name]; !ok || id != before[target.Name] {
 					return result{job: ctx, details: det, err: errDatasetChanged}
 				}
-				det.ids[target] = id
 			}
 		}
 		return result{job: ctx, details: det}
@@ -381,16 +377,14 @@ func (m *browser) finish(r result) tea.Cmd {
 		if r.details.props != nil && !identityMatches(r.details.target, r.details.props["type"].Value, r.details.props["guid"].Value) {
 			return fail(datasetChangedNotice)
 		}
-		for ds := range r.details.snaps {
-			if id, ok := r.details.ids[ds]; !ok || !identityMatches(ds, id.Type, id.GUID) {
-				return fail(datasetChangedNotice)
-			}
-		}
 		if r.details.props != nil {
 			// Keep T0 inventory summary properties immutable so directory rows,
 			// graphs and parent totals stay mutually consistent until R refresh,
 			// without carrying over absent T0 placeholders (e.g. volsize on a
 			// filesystem, mountpoint on a volume, or unset user properties).
+			if orig := r.details.target.Props["origin"].Value; orig != "" {
+				r.details.target.SummaryOrigin = orig
+			}
 			merged := maps.Clone(r.details.props)
 			for k, v := range r.details.target.Props {
 				if _, ok := merged[k]; ok {
@@ -410,7 +404,7 @@ func (m *browser) finish(r result) tea.Cmd {
 				}
 			}
 			for _, ds := range m.inv.Datasets {
-				if orig := byName[ds.Props["origin"].Value]; orig != nil {
+				if orig := byName[ds.OriginProp()]; orig != nil {
 					ds.Origin = orig
 					if !slices.Contains(orig.Clones, ds.Name) {
 						orig.Clones = append(orig.Clones, ds.Name)

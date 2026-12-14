@@ -149,12 +149,13 @@ func ErrorRank(err error) int {
 type rankedError struct {
 	err  error
 	rank int
+	idx  int
 }
 
-func (e *rankedError) add(err error) bool {
+func (e *rankedError) add(idx int, err error) bool {
 	r := ErrorRank(err)
-	if r > e.rank {
-		e.err, e.rank = err, r
+	if r > e.rank || r == e.rank && r > 0 && idx < e.idx {
+		e.err, e.rank, e.idx = err, r, idx
 	}
 	return r >= 3
 }
@@ -168,7 +169,7 @@ func (e *rankedError) result(ctx context.Context) error {
 
 // RunBounded executes tasks with at most maxConcurrency simultaneous workers.
 // The first material error cancels sibling workers; all workers finish before
-// return, and higher-ranked errors take priority with earliest-in-time ties.
+// return, and higher-ranked errors take priority with lowest-index ties.
 func RunBounded(ctx context.Context, tasks []func(context.Context) error) error {
 	if len(tasks) <= 1 {
 		if len(tasks) == 1 {
@@ -185,7 +186,7 @@ func RunBounded(ctx context.Context, tasks []func(context.Context) error) error 
 	var best rankedError
 	sem := make(chan struct{}, maxConcurrency)
 	var wg sync.WaitGroup
-	for _, task := range tasks {
+	for i, task := range tasks {
 		select {
 		case <-bctx.Done():
 			continue
@@ -196,18 +197,18 @@ func RunBounded(ctx context.Context, tasks []func(context.Context) error) error 
 			continue
 		}
 		wg.Add(1)
-		go func(fn func(context.Context) error) {
+		go func(idx int, fn func(context.Context) error) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			if err := fn(bctx); err != nil {
 				mu.Lock()
-				stop := best.add(err)
+				stop := best.add(idx, err)
 				mu.Unlock()
 				if stop {
 					cancel()
 				}
 			}
-		}(task)
+		}(i, task)
 	}
 	wg.Wait()
 	return best.result(ctx)
@@ -220,7 +221,7 @@ func RunTasks(ctx context.Context, sequential bool, tasks []func(context.Context
 		return RunBounded(ctx, tasks)
 	}
 	var best rankedError
-	for _, task := range tasks {
+	for i, task := range tasks {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -229,7 +230,7 @@ func RunTasks(ctx context.Context, sequential bool, tasks []func(context.Context
 				// Later tasks were never started after an earlier task canceled the batch.
 				break
 			}
-			best.add(err)
+			best.add(i, err)
 		}
 	}
 	return best.result(ctx)

@@ -396,7 +396,7 @@ func (m *browser) blockRows(p *inspector) []string {
 		origin := ""
 		if p.d.Origin != nil {
 			origin = p.d.Origin.Name
-		} else if v := p.d.Props["origin"].Value; v != "" && v != "-" {
+		} else if v := p.d.OriginProp(); v != "" && v != "-" {
 			origin = v
 		}
 		if origin != "" {
