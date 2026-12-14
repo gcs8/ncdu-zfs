@@ -95,6 +95,8 @@ Here `s1` and `s2` each show just **56 KiB** of unique data. Together they would
 
 [Try this example without ZFS](docs/REFERENCE.md#try-the-screenshots) · [All keys](docs/REFERENCE.md#browser) · [CLI and JSON](docs/REFERENCE.md#command-line) · [Metadata and special vdevs](docs/INSPECTION.md#pool-metadata)
 
+From the pool list, press `i` to see the selected pool's user properties above the root dataset's properties. `report --json` includes them in `pools[].user_properties` when set. Values are strings and can contain private information.
+
 ### Live meters (L)
 
 For a live view instead of a one-time report, open **F2** from a list. Turn on **Advanced views** and **Live meters** with Space, apply with Enter, then press **`L`**. Use Tab to switch feeds and `q` to stop. [Meter keys and polling limits](docs/REFERENCE.md#meters)
@@ -112,6 +114,5 @@ By default, on the machine running ncdu-zfs, saved preferences go in `~/.config/
 - Tested on TrueNAS CORE (OpenZFS 2.1.14), Ubuntu (2.2.2), TrueNAS SCALE 25.10 (2.3.9) and QuantaStor. OpenZFS versions before 2.1 are untested.
 - Proxmox VE 9.3 with OpenZFS 2.4.4 was checked **only on a host without pools**. Linux arm64 builds are available but untested on hardware.
 - A precisely timed rename or clone promotion during a read can show another dataset's snapshots until you press `R`; recheck any range with `zfs destroy -nvp` before acting. [#46](https://github.com/gcs8/ncdu-zfs/issues/46)
-- On OpenZFS 2.2.2, `zpool get all` across multiple pools can omit user-defined properties that aren't on the alphabetically first pool. Check the specific pool with `zpool get all tank`. [#54](https://github.com/gcs8/ncdu-zfs/issues/54)
 
 [Report a bug](https://github.com/gcs8/ncdu-zfs/issues) · [Report a vulnerability privately](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

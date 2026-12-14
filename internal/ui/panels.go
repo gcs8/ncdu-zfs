@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -111,6 +112,11 @@ func (m *browser) textView() string {
 			note = warning.Render(zfs.TextWarning)
 		}
 		count := fmt.Sprintf("%d properties", len(d.Props))
+		if m.dir == "" {
+			if n := len(m.selectedPool().UserProperties()); n > 0 {
+				count = fmt.Sprintf("%d pool + %d dataset properties", n, len(d.Props))
+			}
+		}
 		if d.PartialProps {
 			count += " (partial)"
 		}
@@ -202,8 +208,14 @@ func (m *browser) properties(d *model.Dataset, width int) []string {
 		}
 		sections[section] = append(sections[section], key)
 	}
-	keyWidth, valWidth := propWidths(width)
 	var lines []string
+	if m.dir == "" && m.inv != nil && len(m.inv.Pools) > 0 {
+		p := m.selectedPool()
+		if props := p.UserProperties(); len(props) > 0 {
+			lines = append(lines, accent.Render("Pool user properties"))
+			lines = append(lines, m.propertyRows(props, slices.Sorted(maps.Keys(props)), width)...)
+		}
+	}
 	for i, keys := range sections {
 		if len(keys) == 0 {
 			continue
@@ -215,21 +227,28 @@ func (m *browser) properties(d *model.Dataset, width int) []string {
 		} else {
 			slices.Sort(keys)
 		}
-		for _, key := range keys {
-			p := d.Props[key]
-			value := m.propertyValue(d.Props, key)
-			// Preserve complete long values and sources on continuation lines.
-			wrap := func(s string, w int) []string { return strings.Split(lipgloss.NewStyle().Width(w-1).Render(s), "\n") }
-			names, vals, sources := wrap(report.Text(key), keyWidth), wrap(value, valWidth), wrap(propText(p.Source), width-keyWidth-valWidth)
-			part := func(xs []string, j int) string {
-				if j >= len(xs) {
-					return ""
-				}
-				return xs[j]
+		lines = append(lines, m.propertyRows(d.Props, keys, width)...)
+	}
+	return lines
+}
+
+func (m *browser) propertyRows(props model.Properties, keys []string, width int) []string {
+	keyWidth, valWidth := propWidths(width)
+	var lines []string
+	for _, key := range keys {
+		p := props[key]
+		value := m.propertyValue(props, key)
+		// Preserve complete long values and sources on continuation lines.
+		wrap := func(s string, w int) []string { return strings.Split(lipgloss.NewStyle().Width(w-1).Render(s), "\n") }
+		names, vals, sources := wrap(report.Text(key), keyWidth), wrap(value, valWidth), wrap(propText(p.Source), width-keyWidth-valWidth)
+		part := func(xs []string, j int) string {
+			if j >= len(xs) {
+				return ""
 			}
-			for j := range max(len(names), len(vals), len(sources)) {
-				lines = append(lines, pad(part(names, j), keyWidth)+pad(part(vals, j), valWidth)+dim.Render(part(sources, j)))
-			}
+			return xs[j]
+		}
+		for j := range max(len(names), len(vals), len(sources)) {
+			lines = append(lines, pad(part(names, j), keyWidth)+pad(part(vals, j), valWidth)+dim.Render(part(sources, j)))
 		}
 	}
 	return lines

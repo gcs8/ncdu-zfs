@@ -24,6 +24,11 @@ type Property struct{ Value, Source string }
 
 type Properties map[string]Property
 
+// IsUserProperty excludes feature GUIDs, which can also contain a colon.
+func IsUserProperty(key string) bool {
+	return strings.Contains(key, ":") && !strings.Contains(key, "@")
+}
+
 // Nil means no usable numeric reading. The raw property still distinguishes
 // an explicit dash from a property the command did not report.
 func Number(s string) *int64 { return NumberInto(new(int64), s) }
@@ -168,6 +173,21 @@ type Pool struct {
 	Props                                                                  Properties
 	Vdevs                                                                  []*Vdev
 	Root                                                                   *Dataset
+}
+
+// UserProperties returns locally set keys, not feature GUIDs or the
+// placeholders zpool emits for keys set only on another pool.
+func (p *Pool) UserProperties() Properties {
+	var props Properties
+	for k, v := range p.Props {
+		if IsUserProperty(k) && v.Source == "local" {
+			if props == nil {
+				props = make(Properties)
+			}
+			props[k] = v
+		}
+	}
+	return props
 }
 
 type Vdev struct {

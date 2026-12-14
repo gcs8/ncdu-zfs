@@ -587,7 +587,7 @@ snapshot candidates needed for ranking. Legacy replays can use full listings.
 | ZFS version | `zfs version` (fallback: `modinfo`-free; tolerate failure) |
 | Pools | `zpool list -Hp -o name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid` |
 | Vdev tree + allocation per class | `zpool list -vp` **without** `-H` and `-o` (see quirks below) |
-| Pool properties/features | `zpool get -Hp -o name,property all`, then two explicit value lists |
+| Pool properties/features | `zpool get -Hp -o name,property all [pool]`, then two explicit value lists |
 | Dataset names | `zfs list -H -o name -t filesystem,volume -d 2` for batched discovery |
 | Datasets (fs + volumes), all props incl. user props | `zfs get -Hp -o name,property -t filesystem,volume all`, then explicit value lists |
 | Snapshots | `zfs list -Hp -t snapshot -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy` |
@@ -625,6 +625,14 @@ for unresolved batches, warn with a count and sample names, and keep the
 verified numbers. After a failed dataset batch, re-list within the original
 scope. If a named operand vanishes again, validate all surviving blocks.
 Intersect the native pool read with the listed pools to tolerate exports.
+
+For more than one pool, discover keys one pool at a time in the pool worker.
+OpenZFS 2.2.2 expands `all` using the first pool's user keys only. Append the
+sorted union of user keys to each native schema, and discard unset placeholders
+from the text results. The pool list's `i` panel and JSON reports use these
+properties. Plain reports skip pool property reads. For explicit `zpool get`
+operands, 2.2 can report an export as a usage error. Re-list pool names and
+require the diagnostic to match the missing operands before retrying survivors.
 
 Old recordings cannot be re-queried. Check the original explicit positions,
 including every block in an unscoped fallback. For older `get all` captures,

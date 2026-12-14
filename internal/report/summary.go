@@ -20,15 +20,16 @@ type summary struct {
 }
 
 type pool struct {
-	Name      string            `json:"name"`
-	Display   string            `json:"display"`
-	Health    string            `json:"health"`
-	Size      *int64            `json:"size"`
-	Allocated *int64            `json:"allocated"`
-	Free      *int64            `json:"free"`
-	Gap       *int64            `json:"gap"`
-	Classes   map[string]*int64 `json:"allocated_by_class"`
-	Devices   auxiliaryDevices  `json:"auxiliary_devices,omitempty"`
+	Name           string            `json:"name"`
+	Display        string            `json:"display"`
+	Health         string            `json:"health"`
+	Size           *int64            `json:"size"`
+	Allocated      *int64            `json:"allocated"`
+	Free           *int64            `json:"free"`
+	Gap            *int64            `json:"gap"`
+	Classes        map[string]*int64 `json:"allocated_by_class"`
+	Devices        auxiliaryDevices  `json:"auxiliary_devices,omitempty"`
+	UserProperties map[string]string `json:"user_properties,omitempty"`
 }
 
 type dataset struct {
@@ -88,6 +89,12 @@ func poolSummary(p *model.Pool) pool {
 		Gap:       analyze.PoolGap(p),
 		Classes:   Allocations(p),
 		Devices:   Auxiliary(p),
+	}
+	if props := p.UserProperties(); len(props) > 0 {
+		out.UserProperties = make(map[string]string, len(props))
+		for k, v := range props {
+			out.UserProperties[k] = v.Value
+		}
 	}
 	if p.Root != nil {
 		out.Display = p.Root.DisplayName()
