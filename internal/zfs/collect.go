@@ -374,7 +374,7 @@ func (c Collector) DatasetSnapshots(ctx context.Context, name string) ([]*model.
 
 // CheckSnapshotIdentities rechecks a batch after the dataset post-check.
 // An entire rename-and-restore can fit between the two dataset reads.
-func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*model.Dataset][]*model.Snapshot) error {
+func (c Collector) CheckSnapshotIdentities(ctx context.Context, ids map[string]DatasetID, listed map[*model.Dataset][]*model.Snapshot) error {
 	if len(listed) == 0 {
 		return nil
 	}
@@ -382,6 +382,7 @@ func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*mode
 		byName  map[string]*model.Snapshot
 		maxTXG  int64
 		matched bool
+		seen    bool
 	}
 	sets := make(map[string]*snapshotSet, len(listed))
 	for ds, snaps := range listed {
@@ -400,7 +401,7 @@ func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*mode
 	}
 	names := slices.Sorted(maps.Keys(sets)) // stable argv for record/replay
 	for _, batch := range chunkOperands(names, 1) {
-		argv := append([]string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,guid,createtxg"}, batch...)
+		argv := append([]string{"zfs", "list", "-Hp", "-t", "filesystem,volume,snapshot", "-d", "1", "-o", "name,guid,createtxg,origin"}, batch...)
 		if useLegacy(c.Runner, argv) {
 			continue // older recordings have no independent second listing
 		}
@@ -408,11 +409,24 @@ func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*mode
 		if err != nil {
 			return err
 		}
-		err = rows(r.Stdout, 3, func(f []string) error {
+		err = rows(r.Stdout, 4, func(f []string) error {
 			ds, _, ok := strings.Cut(f[0], "@")
 			set := sets[ds]
+			if !ok {
+				// Depth 1 also lists children. Ignore them unless requested here.
+				if _, wanted := slices.BinarySearch(batch, ds); !wanted {
+					return nil
+				}
+				// Promotion transfers snapshots intact but changes origin.
+				id, found := ids[ds]
+				if !found || set.seen || f[1] != id.GUID || f[3] != id.Origin {
+					return ErrDatasetChanged
+				}
+				set.seen = true
+				return nil
+			}
 			txg, err := strconv.ParseInt(f[2], 10, 64)
-			if !ok || set == nil || len(set.byName) == 0 || err != nil || f[1] == "" || f[1] == "-" {
+			if set == nil || len(set.byName) == 0 || err != nil || f[1] == "" || f[1] == "-" {
 				return ErrDatasetChanged
 			}
 			if s, listed := set.byName[f[0]]; listed {
@@ -432,7 +446,7 @@ func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*mode
 		// Pruning is fine as long as one unique snapshot still ties each
 		// nonempty listing to the dataset seen after the identity check.
 		for _, name := range batch {
-			if set := sets[name]; len(set.byName) != 0 && !set.matched {
+			if set := sets[name]; !set.seen || (len(set.byName) != 0 && !set.matched) {
 				return ErrDatasetChanged
 			}
 		}
