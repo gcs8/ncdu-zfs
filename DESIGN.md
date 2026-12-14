@@ -616,7 +616,10 @@ must then return exactly the requested keys in order, including placeholders,
 for every operand. An invalid source continues a text value. On ambiguity,
 bisect only the text batch. Pool and dataset reads share at most eight extra
 text commands per collection, including the explicit-name fallback. Spend
-that budget in batch order so replay makes the same choices. Withhold text
+that budget in batch order so replay makes the same choices. If an already
+invalid text batch differs by eight or more lines from the expected count,
+skip bisection to avoid re-reading large subtrees. Valid multiline values
+never go through this check. Withhold text
 for unresolved batches, warn with a count and sample names, and keep the
 verified numbers. After a failed dataset batch, re-list within the original
 scope. If a named operand vanishes again, validate all surviving blocks.

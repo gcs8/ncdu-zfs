@@ -176,8 +176,18 @@ func (c Collector) properties(ctx context.Context, cmd, list string, targets []s
 			delete(names, n)
 		}
 	}
-	props, err := ParseProperties(r.Stdout, names, strings.Split(list, ","))
+	keys := strings.Split(list, ",")
+	props, err := ParseProperties(r.Stdout, names, keys)
 	if err != nil {
+		// Even a few retries can re-read thousands of datasets. Don't bisect
+		// a failed text batch with a large line surplus or shortfall. This
+		// heuristic can only withhold text, never accept or reject valid rows.
+		if textProperty(keys[0]) {
+			delta := bytes.Count(r.Stdout, []byte("\n")) - len(names)*len(keys)
+			if delta >= maxTextRetries || delta <= -maxTextRetries {
+				return nil, ctx.Err()
+			}
+		}
 		return nil, fmt.Errorf("parse %s%s: %w", cmd, list, err)
 	}
 	return props, nil

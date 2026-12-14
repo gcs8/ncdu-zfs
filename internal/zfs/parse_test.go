@@ -265,10 +265,12 @@ func TestTextRetryBudget(t *testing.T) {
 		keys[n] = fmt.Sprintf("type,used,app:label%d", j%2)
 	}
 	var calls atomic.Int32
+	var skew int
 	c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
 		if strings.HasPrefix(a[7], "app:") {
 			calls.Add(1)
-			return runner.Result{}, nil
+			// Invalid text at, above and below the expected line count.
+			return runner.Result{Stdout: bytes.Repeat([]byte("?\n"), (1+skew)*len(a[8:]))}, nil
 		}
 		var b strings.Builder
 		for _, n := range a[8:] {
@@ -285,6 +287,13 @@ func TestTextRetryBudget(t *testing.T) {
 	for n := range names {
 		if !r.withheld[n] || r.props[n]["used"].Value != "42" {
 			t.Fatalf("lost counters or trusted text: %s", n)
+		}
+	}
+	for _, skew = range []int{-1, 1} {
+		calls.Store(0)
+		r, err = c.splitProperties(t.Context(), targetCmd, names, keys, "")
+		if err != nil || calls.Load() != 2 || len(r.withheld) != len(names) || len(r.props) != len(names) {
+			t.Fatalf("line skew %d: calls=%d, err=%v", skew, calls.Load(), err)
 		}
 	}
 }
