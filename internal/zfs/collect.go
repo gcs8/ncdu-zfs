@@ -302,6 +302,14 @@ type DatasetID struct {
 	Type, GUID, Origin string
 }
 
+func (c Collector) identityList(ctx context.Context, argv []string) (runner.Result, error) {
+	r, err := c.run(ctx, argv)
+	if canFallback(ctx, err) && bytes.HasSuffix(bytes.TrimSpace(r.Stderr), []byte(": dataset does not exist")) {
+		return r, ErrDatasetChanged
+	}
+	return r, err
+}
+
 // DatasetIdentities reads the current type, GUID, and origin for one or more datasets.
 func (c Collector) DatasetIdentities(ctx context.Context, names ...string) (map[string]DatasetID, error) {
 	if len(names) == 0 {
@@ -315,11 +323,8 @@ func (c Collector) DatasetIdentities(ctx context.Context, names ...string) (map[
 	ids := make(map[string]DatasetID, len(names))
 	// A cached source may have more dependent clones than fit in one argv.
 	for _, batch := range chunkOperands(names, 1) {
-		r, err := c.run(ctx, append([]string{"zfs", "list", "-Hp", "-d", "0", "-o", "name,type,guid,origin"}, batch...))
+		r, err := c.identityList(ctx, append([]string{"zfs", "list", "-Hp", "-d", "0", "-o", "name,type,guid,origin"}, batch...))
 		if err != nil {
-			if canFallback(ctx, err) && bytes.HasSuffix(bytes.TrimSpace(r.Stderr), []byte(": dataset does not exist")) {
-				return nil, ErrDatasetChanged
-			}
 			return nil, err
 		}
 		err = rows(r.Stdout, 4, func(f []string) error {
@@ -373,41 +378,66 @@ func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*mode
 	if len(listed) == 0 {
 		return nil
 	}
-	names := make([]string, 0, len(listed))
-	want := make(map[string]*model.Snapshot)
+	type snapshotSet struct {
+		byName  map[string]*model.Snapshot
+		maxTXG  int64
+		matched bool
+	}
+	sets := make(map[string]*snapshotSet, len(listed))
 	for ds, snaps := range listed {
 		if !runner.ValidDataset(ds.Name) {
 			return fmt.Errorf("invalid dataset %q", ds.Name)
 		}
-		names = append(names, ds.Name)
+		set := &snapshotSet{byName: make(map[string]*model.Snapshot, len(snaps))}
+		sets[ds.Name] = set
 		for _, s := range snaps {
-			if want[s.Name] != nil || s.GUID == "" || s.GUID == "-" || s.CreateTXG == nil {
+			if set.byName[s.Name] != nil || s.GUID == "" || s.GUID == "-" || s.CreateTXG == nil {
 				return ErrDatasetChanged
 			}
-			want[s.Name] = s
+			set.byName[s.Name] = s
+			set.maxTXG = max(set.maxTXG, *s.CreateTXG)
 		}
 	}
-	slices.Sort(names) // stable argv for record/replay
-	argv := append([]string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,guid,createtxg"}, names...)
-	if useLegacy(c.Runner, argv) {
-		return nil // older recordings have no independent second listing
-	}
-	r, err := c.run(ctx, argv)
-	if err != nil {
-		return err
-	}
-	err = rows(r.Stdout, 3, func(f []string) error {
-		s := want[f[0]]
-		if s == nil || s.GUID != f[1] || f[2] != strconv.FormatInt(*s.CreateTXG, 10) {
-			return ErrDatasetChanged
+	names := slices.Sorted(maps.Keys(sets)) // stable argv for record/replay
+	for _, batch := range chunkOperands(names, 1) {
+		argv := append([]string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,guid,createtxg"}, batch...)
+		if useLegacy(c.Runner, argv) {
+			continue // older recordings have no independent second listing
 		}
-		delete(want, f[0])
-		return nil
-	})
-	if err == nil && len(want) != 0 {
-		return ErrDatasetChanged
+		r, err := c.identityList(ctx, argv)
+		if err != nil {
+			return err
+		}
+		err = rows(r.Stdout, 3, func(f []string) error {
+			ds, _, ok := strings.Cut(f[0], "@")
+			set := sets[ds]
+			txg, err := strconv.ParseInt(f[2], 10, 64)
+			if !ok || set == nil || len(set.byName) == 0 || err != nil || f[1] == "" || f[1] == "-" {
+				return ErrDatasetChanged
+			}
+			if s, listed := set.byName[f[0]]; listed {
+				if s == nil || s.GUID != f[1] || *s.CreateTXG != txg {
+					return ErrDatasetChanged
+				}
+				set.matched = true
+			} else if txg <= set.maxTXG {
+				return ErrDatasetChanged
+			}
+			set.byName[f[0]] = nil // reject duplicate rows
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		// Pruning is fine as long as one unique snapshot still ties each
+		// nonempty listing to the dataset seen after the identity check.
+		for _, name := range batch {
+			if set := sets[name]; len(set.byName) != 0 && !set.matched {
+				return ErrDatasetChanged
+			}
+		}
 	}
-	return err
+	return nil
 }
 
 // Dataset reads only the requested dataset and its immediate snapshots.
