@@ -608,9 +608,14 @@ values, numbers are exact bytes, `-` is not-applicable.
 
 `zfs get all` is used for datasets because unknown property names in a
 `-o` list abort on older releases; `all` is version-robust and also returns
-user properties. Put the value last so embedded tabs and newlines survive;
-identify rows by name, property and source. A new dataset or pool appearing
-between listings must start with its `type` or `size` row, respectively.
+user properties. Values come last to preserve tabs and unambiguous multiline
+text. Reject ambiguous reads instead of returning partial data: one block per
+name, one row per property, valid sources. `get all` prints native properties
+before user properties. Targeted lists can interleave them but must keep the
+requested positions from the first user property onward, including unset keys.
+A new dataset or pool appearing between listings must start with its `type`
+or `size` row. After user text the next name must also be independently
+listed and in order. Refresh if the inventory changed during collection.
 For `snapshots`, use the requested dataset name directly without a name scan.
 Missing properties are **unknown**, never zero. The model
 keeps value + source and distinguishes `-` (not applicable) from absent.

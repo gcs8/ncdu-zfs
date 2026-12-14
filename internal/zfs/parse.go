@@ -3,6 +3,7 @@ package zfs
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -150,6 +151,8 @@ func validSourceBytes(name, s []byte) bool {
 	switch len(s) {
 	case 1:
 		return s[0] == '-'
+	case 4:
+		return string(s) == "none"
 	case 5:
 		return string(s) == "local"
 	case 7:
@@ -222,13 +225,16 @@ func (d dictionary) lookupValue(b []byte) (string, bool) {
 	return "", false
 }
 
-// ParseProperties reads name,property,source,value. A value deliberately
-// embedding a complete row prefix or block start is indistinguishable from
-// real output in the unescaped CLI format.
+var errAmbiguousProperties = errors.New("ambiguous ZFS property rows: multiline value or inventory change")
+
+// ParseProperties reads name,property,source,value from get all.
 func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
+	return parseProperties(data, names, start, nil)
+}
+
+func parseProperties(data []byte, names map[string]bool, start propertyStart, requested []string) (map[string]model.Properties, error) {
 	result := make(map[string]model.Properties, len(names))
 	keys, sources, values := dictionary{}, dictionary{}, dictionary{}
-	var admitted map[string]bool // unlisted blocks admitted via start
 
 	// Batch non-interned values and dataset names into 64 KiB slabs before
 	// populating each dataset's map with its exact observed property count.
@@ -251,29 +257,44 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 	var curName, lastSrc, lastVal []byte
 	var lastSrcStr string
 	var lastValOff, lastValLen int
-	var key, source string
+	var firstKey, key, source string
 	var value []byte
 	var multi strings.Builder
 
-	flushBlocks := func() {
+	flushBlocks := func() error {
 		if len(blocks) == 0 {
-			return
+			return nil
 		}
 		nblob := string(nameSlab)
 		vblob := string(valSlab)
 		for _, b := range blocks {
 			bName := nblob[b.nameOff : b.nameOff+b.nameLen]
-			props := result[bName]
-			if props == nil {
-				props = make(model.Properties, b.rowEnd-b.rowStart)
-				result[bName] = props
+			if result[bName] != nil { // get never reopens a block, even across slabs
+				return errAmbiguousProperties
 			}
-			for _, r := range pRows[b.rowStart:b.rowEnd] {
+			rows := pRows[b.rowStart:b.rowEnd]
+			props := make(model.Properties, len(rows))
+			result[bName] = props
+			user := false
+			for i, r := range rows {
+				// get all prints native properties before any user text. Explicit
+				// lists can interleave them, but print even unset keys as "-".
+				if strings.Contains(r.key, ":") && !strings.Contains(r.key, "@") {
+					user = true
+				} else if user && requested == nil {
+					return errAmbiguousProperties
+				}
+				if user && requested != nil && (len(rows) != len(requested) || r.key != requested[i]) {
+					return errAmbiguousProperties
+				}
 				v := r.val
 				if r.valLen >= 0 {
 					v = vblob[r.valOff : r.valOff+r.valLen]
 				}
 				props[r.key] = model.Property{Value: v, Source: r.source}
+			}
+			if len(props) != len(rows) { // duplicate key
+				return errAmbiguousProperties
 			}
 		}
 		nameSlab = nameSlab[:0]
@@ -282,6 +303,7 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 		pRows = pRows[:0]
 		lastVal = nil
 		lastValLen = -1
+		return nil
 	}
 
 	flushRow := func() {
@@ -334,19 +356,25 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 					internedSrc = lastSrcStr
 				} else if validSourceBytes(n, s) {
 					row = true
+				} else {
+					return nil, errAmbiguousProperties
 				}
 			}
 		}
-		if row && !same && !names[string(n)] && !admitted[string(n)] {
-			row = start != nil && len(s) == 1 && s[0] == '-' && start(string(n), string(k), string(v))
-			if !row && len(s) == 1 && s[0] == '-' && (string(k) == "type" || string(k) == "size") {
-				return nil, fmt.Errorf("unexpected %s block for %q", k, n)
+		if row && !same {
+			// Each get starts every block with the same native property.
+			if hasBlock && (string(s) != "-" || string(k) != firstKey) {
+				return nil, errAmbiguousProperties
 			}
-			if row {
-				if admitted == nil {
-					admitted = map[string]bool{}
-				}
-				admitted[string(n)] = true
+			listed := names[string(n)]
+			// After user text even a complete header could be a continuation.
+			// Require independent name evidence and forward enumeration order.
+			placeholder := requested != nil && source == "-" && string(value) == "-" && multi.Len() == 0
+			if strings.Contains(key, ":") && !placeholder && (!listed || bytes.Compare(curName, n) >= 0) {
+				return nil, errAmbiguousProperties
+			}
+			if !listed && (start == nil || string(s) != "-" || !start(string(n), string(k), string(v))) {
+				return nil, errAmbiguousProperties
 			}
 		}
 		if !row {
@@ -363,7 +391,9 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 		flushRow()
 		if !same {
 			if len(valSlab) >= slabFlushBytes || len(pRows) >= maxPendingRows {
-				flushBlocks()
+				if err := flushBlocks(); err != nil {
+					return nil, err
+				}
 			}
 			off := len(nameSlab)
 			nameSlab = append(nameSlab, n...)
@@ -379,10 +409,15 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 			internedSrc = sources.intern(s)
 			lastSrc, lastSrcStr = s, internedSrc
 		}
+		if firstKey == "" {
+			firstKey = internedKey
+		}
 		key, source, value = internedKey, internedSrc, v
 	}
 	flushRow()
-	flushBlocks()
+	if err := flushBlocks(); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 

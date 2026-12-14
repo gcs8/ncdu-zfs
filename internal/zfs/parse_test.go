@@ -113,8 +113,7 @@ func TestPropertySources(t *testing.T) {
 }
 
 func TestNewPropertyBlocks(t *testing.T) {
-	const note = "keep\ntank/new\ttype\tlocal\tvolume"
-	const known = "tank\tapp:note\tlocal\t" + note + "\n"
+	const known = "tank\ttype\t-\tfilesystem\ntank\tguid\t-\t1\n"
 	dataset := datasetStart(map[string]bool{"tank": true, "lab  pool": true})
 	for _, tc := range []struct {
 		name, first string
@@ -128,9 +127,13 @@ func TestNewPropertyBlocks(t *testing.T) {
 		{"tank/ lead", "type\t-\tfilesystem", dataset},
 	} {
 		block := tc.name + "\t" + tc.first + "\n" + tc.name + "\tguid\t-\t42\n"
-		for _, data := range []string{block + known, known + block} {
+		base := known
+		if strings.HasPrefix(tc.first, "size") {
+			base = "tank\tsize\t-\t1024\ntank\tguid\t-\t1\n"
+		}
+		for _, data := range []string{block + base, base + block} {
 			p, err := ParseProperties([]byte(data), map[string]bool{"tank": true}, tc.start)
-			if err != nil || p[tc.name]["guid"].Value != "42" || p["tank"]["app:note"].Value != note {
+			if err != nil || p[tc.name]["guid"].Value != "42" || p["tank"]["guid"].Value != "1" {
 				t.Errorf("%q: %v, %v", data, p, err)
 			}
 		}
@@ -152,13 +155,38 @@ func TestNewPropertyBlocks(t *testing.T) {
 	}
 }
 
+func TestAmbiguousPropertyRows(t *testing.T) {
+	const first = "tank/aa a\ttype\t-\tfilesystem\ntank/aa a\tused\t-\t12\n"
+	const last = "tank/zzz\ttype\t-\tfilesystem\ntank/zzz\tused\t-\t34\n"
+	const note = "tank/zzz\tquantastor:sharename\tlocal\tShare\tName\n"
+	names := map[string]bool{"tank/aa a": true, "tank/zzz": true}
+	for label, data := range map[string]string{
+		"earlier":        first + last + note + "tank/aa a\tused\t-\t999999999999999\n",
+		"later":          first + "tank/aa a	org.truenas:description	local	Share\ntank/zzz	used	-	999999999999999\n" + last,
+		"same":           last + note + "tank/zzz\tused\tlocal\t999999999999999\n",
+		"invalid source": last + note + "tank/zzz\tused\tinvalid\t999999999999999\n",
+		"absent native":  last + note + "tank/zzz\tvolsize\t-\t999999999999999\n",
+		"reopened":       first + last + first,
+		"out of order":   last + note + first,
+		"unlisted":       last + note + "tank/new\ttype\t-\tvolume\ntank/new\tused\t-\t42\n",
+	} {
+		if p, err := ParseProperties([]byte(data), names, datasetStart(map[string]bool{"tank": true})); err == nil || p != nil {
+			t.Errorf("%s: accepted ambiguous properties", label)
+		}
+	}
+	p, err := ParseProperties([]byte(first+last+note), names, nil)
+	if err != nil || p["tank/zzz"]["quantastor:sharename"].Value != "Share\tName" || p["tank/aa a"]["used"].Value != "12" {
+		t.Fatalf("valid properties: %v, %v", p, err)
+	}
+}
+
 func TestSnapshotGraph(t *testing.T) {
 	const note = "first\tlocal\nsecond\tline\n" +
-		"other\tused\tlocal\t1\ntank/a\tbad prop\tlocal\t2\ntank/a\tused\tinherited from other\t3"
+		"tank/a\tbad prop\tlocal\t2"
 	props, err := ParseProperties([]byte("tank/a\torigin\t-\ttank@base\n"+
+		"tank/a\tused\t-\t-\r\n"+
 		"tank/a\tquantastor:name\tinherited from tank\tpool\n"+
-		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"+
-		"tank/a\tused\t-\t-\r\n"), map[string]bool{"tank": true, "tank/a": true}, nil)
+		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"), map[string]bool{"tank": true, "tank/a": true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -987,11 +1015,11 @@ func TestFastParsersEdgeCases(t *testing.T) {
 			t.Errorf("validPropertyNameBytes(%q)=%v want %v", k, got, want)
 		}
 	}
-	// Duplicate property keys in one block must keep the last value across slabs.
+	// Duplicate keys are ambiguous, including user keys.
 	raw := "tank\x09app:k\x09local\x09" + strings.Repeat("a", 40) + "\ntank\x09app:k\x09local\x09short\n"
 	p, err := ParseProperties([]byte(raw), map[string]bool{"tank": true}, nil)
-	if err != nil || p["tank"]["app:k"].Value != "short" {
-		t.Fatalf("duplicate key order: %+v %v", p, err)
+	if err == nil || p != nil {
+		t.Fatalf("accepted duplicate property: %+v %v", p, err)
 	}
 	// Error paths return nil slices/maps rather than unnamed partial rows.
 	if got, err := ParseSnapshots([]byte("tank@a\x091\x091\x091\x091\x091\x091\x091\x091.00\x090\x09-\x09off\nbad\n")); err == nil || got != nil {

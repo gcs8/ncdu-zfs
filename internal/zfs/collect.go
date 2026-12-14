@@ -118,9 +118,17 @@ func canFallback(ctx context.Context, err error) bool {
 }
 
 func (c Collector) properties(ctx context.Context, cmd string, names map[string]bool, start propertyStart, target ...string) (map[string]model.Properties, error) {
-	return collect(ctx, c, cmd, func(data []byte) (map[string]model.Properties, error) {
-		return ParseProperties(data, names, start)
-	}, target...)
+	args := strings.Fields(cmd)
+	r, err := c.run(ctx, append(args, target...))
+	if err != nil {
+		return nil, err
+	}
+	// Keep parse errors visible in the TUI, not behind a long property list.
+	list := args[len(args)-1]
+	if list == "all" {
+		return ParseProperties(r.Stdout, names, start)
+	}
+	return parseProperties(r.Stdout, names, start, strings.Split(list, ","))
 }
 
 // ErrorRank ranks concurrent task failures: genuine fatal (5) > non-fallback
@@ -843,7 +851,7 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 	attachPools(i, trees, pools, poolNames, names)
 	props, err := ParseProperties(dsPropsRaw.Stdout, names, datasetStart(poolNames))
 	if err != nil {
-		return nil, fmt.Errorf("parse %s: %w", datasetGet, err)
+		return nil, err
 	}
 	i.Datasets = buildDatasets(props, false)
 	i.Link(snaps, marks)
