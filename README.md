@@ -23,6 +23,26 @@ Builds are available for **Linux amd64/arm64 and FreeBSD amd64 only**. There are
 
 ## Install
 
+Run this on the machine that will run ncdu-zfs. Run it again later to update.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh
+```
+
+On FreeBSD or TrueNAS CORE without `curl`, use `fetch -qo - https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh`. For release candidates, end the command with `sh -s -- --pre` instead of `sh`. Once a release candidate is installed, updates follow newer release candidates.
+
+The script picks the build for `uname -sm` and checks the archive against the release's `SHA256SUMS` before running anything from it. It replaces the binary in one step and installs to:
+
+| Run as | Directory |
+| --- | --- |
+| A normal user | `~/.local/bin` |
+| root on TrueNAS | `/root/bin`. TrueNAS keeps it across upgrades, and it doesn't depend on a data pool being unlocked. CORE already has it in root's PATH. On SCALE, add `path+=(/root/bin)` to `/root/.zshrc`. |
+| root elsewhere | `/usr/local/bin` |
+
+Add `--dir DIR` to use another directory, or `--version 1.0.0-rc.2` to install an exact release.
+
+### Install by hand
+
 Choose the build for the machine **running ncdu-zfs**, not necessarily the storage host. Check with `uname -sm`: Linux `x86_64` means `linux_amd64`, Linux `aarch64` means `linux_arm64`, and FreeBSD `amd64` means `freebsd_amd64`.
 
 Start in an **empty directory**. The archive has **no top-level folder**: it extracts `ncdu-zfs`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md` here. Use `sh` or `bash`. On CORE with `csh` or `tcsh`, type `sh` first.
@@ -70,10 +90,12 @@ Check that the version matches the release. On failure, stop and retry in a new 
 Use a terminal at least **68 columns × 10 rows**. Pick one command. For SSH, replace `user@storage`, verify and accept the host key first, and set up key-based login. Check that `ssh -o BatchMode=yes user@storage true` returns without prompting. (A plain `zpool list` over SSH may say `command not found` on TrueNAS SCALE; ncdu-zfs adds the `sbin` directories itself.)
 
 ```sh
-./ncdu-zfs                         # Browse local pools
-./ncdu-zfs --ssh user@storage      # Browse remote pools
-./ncdu-zfs report                  # Print a summary and exit
+ncdu-zfs                           # Browse local pools
+ncdu-zfs --ssh user@storage        # Browse remote pools
+ncdu-zfs report                    # Print a summary and exit
 ```
+
+After an install by hand, use `./ncdu-zfs` from its directory.
 
 ![Pools screen with three online pools and details for the selected pool](docs/images/pools.png)
 
