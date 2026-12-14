@@ -23,7 +23,7 @@ concurrency:
 jobs:
   build:
     if: ${{ !github.event.deleted }}
-    runs-on: ncdu-zfs-native
+    runs-on: ${{ github.event.repository.private && 'ncdu-zfs-native' || 'ubuntu-latest' }}
     timeout-minutes: 30
     outputs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
@@ -104,8 +104,10 @@ jobs:
 
   publish:
     needs: build
-    if: github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
-    runs-on: ncdu-zfs-native
+    if: >-
+      github.repository == 'gcs8/ncdu-zfs' && github.event_name == 'push' &&
+      github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && !github.event.deleted
+    runs-on: ${{ github.event.repository.private && 'ncdu-zfs-native' || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       actions: read

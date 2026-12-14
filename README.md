@@ -513,7 +513,7 @@ for the smallest oldest-first range that reaches it. The suggested destroy
 command is **not executed**. Recheck the dataset and range before acting:
 recordings and live measurements can go stale.
 
-Developer note: run `go test -race -count=1 ./...` locally with cgo; the CI runner lacks a C compiler.
+Public CI runs `go test -race -count=1 ./...` with cgo. For private builds, run it locally because the private runner lacks a C compiler.
 
 ## License
 
