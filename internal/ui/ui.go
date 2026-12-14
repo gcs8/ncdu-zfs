@@ -411,11 +411,8 @@ func (m *browser) finish(r result) tea.Cmd {
 				}
 			}
 			for _, ds := range m.inv.Datasets {
-				if orig := byName[ds.OriginProp()]; orig != nil {
+				if orig := byName[ds.OriginProp()]; orig != nil && slices.Contains(orig.Clones, ds.Name) {
 					ds.Origin = orig
-					if !slices.Contains(orig.Clones, ds.Name) {
-						orig.Clones = append(orig.Clones, ds.Name)
-					}
 				}
 			}
 			if m.dir != "" {

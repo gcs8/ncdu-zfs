@@ -1090,6 +1090,7 @@ type lazyRunner struct {
 	drift        string // "", "guid", "type", "origin", "promote", "pre-restore", "post-drift"
 	idCalls      int
 	snapsPayload string
+	snapsByDS    map[string]string
 }
 
 func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
@@ -1098,6 +1099,11 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 	l.seen = append(l.seen, cmd)
 	drift := l.drift
 	snapOut := l.snapsPayload
+	var dsSnapOut string
+	var hasDSSnap bool
+	if strings.HasPrefix(cmd, "zfs list -Hp -t snapshot -d 1") && l.snapsByDS != nil {
+		dsSnapOut, hasDSSnap = l.snapsByDS[a[len(a)-1]]
+	}
 	var idCall int
 	if strings.HasPrefix(cmd, "zfs list -Hp -d 0 -o name,type,guid,origin ") {
 		l.idCalls++
@@ -1146,7 +1152,7 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 		return ok(ds + "\x09type\x09-\x09filesystem\n" + ds + "\x09guid\x09-\x09" + guids[ds] + "\n" + originLine + ds + "\x09used\x09-\x09500\n" + ds + "\x09app:extra\x09local\x09ok\n")
 	case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 "):
 		// Include T0 placeholder volsize on filesystem tank/d and explicit origin "-" on non-clone tank/zero (both absent from `get all`).
-		return ok("tank\x09type\x09-\x09filesystem\ntank\x09guid\x09-\x0910\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\n" +
+		return ok("tank\x09type\x09-\x09filesystem\ntank\x09guid\x09-\x0910\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\ntank\x09origin\x09-\x09-\n" +
 			"tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x0910\ntank/d\x09usedbydataset\x09-\x0910\ntank/d\x09usedbysnapshots\x09-\x094096\ntank/d\x09origin\x09-\x09tank@orig\ntank/d\x09volsize\x09-\x09-\n" +
 			"tank/zero\x09type\x09-\x09filesystem\ntank/zero\x09guid\x09-\x0912\ntank/zero\x09used\x09-\x0910\ntank/zero\x09usedbydataset\x09-\x0910\ntank/zero\x09usedbysnapshots\x09-\x090\ntank/zero\x09origin\x09-\x09-\n" +
 			"tank/empty\x09type\x09-\x09filesystem\ntank/empty\x09guid\x09-\x0913\ntank/empty\x09used\x09-\x0910\ntank/empty\x09usedbydataset\x09-\x0910\ntank/empty\x09usedbysnapshots\x09-\x090\n")
@@ -1182,6 +1188,9 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 		return ok(b.String())
 	case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot -d 1"):
 		ds := a[len(a)-1]
+		if hasDSSnap {
+			return ok(dsSnapOut)
+		}
 		if ds == "tank/empty" {
 			return ok("")
 		}
@@ -1195,6 +1204,8 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 			return ok("tank/d@orig\x091\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09tank\x09off\n")
 		}
 		return ok(ds + "@s1\x091\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n")
+	case strings.HasPrefix(cmd, "zfs destroy -nvp "):
+		return ok("reclaim\x094096\n")
 	}
 	return runner.Result{}, fmt.Errorf("unexpected %q", cmd)
 }
@@ -1374,6 +1385,94 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 	if cmd := m.key("r"); cmd != nil || m.curve != nil || strings.Contains(m.View(), "0 snapshots") {
 		t.Fatalf("r ran on unloaded snaps: cmd=%v curve=%v", cmd != nil, m.curve)
 	}
+	// Lazy snapshot merge must trust ZFS's clones column, never synthesize clones from stale T0 origin names.
+	t.Run("opus_rename", func(t *testing.T) {
+		r := &lazyRunner{snapsByDS: map[string]string{
+			"tank": "tank@old\x091\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09tank/d\x09off\n" +
+				"tank@orig\x0999\x0920\x091700000001\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n",
+		}}
+		b := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
+		runCmd(b, b.Init())
+		b.open("", "tank")
+		runCmd(b, b.key("t"))
+		snaps := b.inv.Datasets["tank"].Snapshots
+		if b.notice != "" || len(snaps) != 2 || !reflect.DeepEqual(snaps[0].Clones, []string{"tank/d"}) ||
+			len(snaps[1].Clones) != 0 || analyze.Blocker(snaps[1]) != "" || b.inv.Datasets["tank/d"].Origin != nil {
+			t.Fatalf("opus rename fabricated clone: notice=%q old=%v repl=%v blocker=%q origin=%v",
+				b.notice, snaps[0].Clones, snaps[1].Clones, analyze.Blocker(snaps[1]), b.inv.Datasets["tank/d"].Origin)
+		}
+		// Marked dry run on the uncloned replacement @orig must succeed; prefix r still blocks on @old.
+		b.key("j")
+		b.key(" ")
+		runCmd(b, b.key("enter"))
+		if b.freed == nil || *b.freed != 4096 || b.notice != "" {
+			t.Fatalf("marked replacement @orig blocked: freed=%v notice=%q", b.freed, b.notice)
+		}
+		b.key("u")
+		runCmd(b, b.key("r"))
+		if b.curve == nil || len(b.curve.Points) != 0 || b.curve.Blocker != "tank@old: clones: tank/d" {
+			t.Fatalf("unexpected prefix curve on renamed origin: %+v", b.curve)
+		}
+	})
+	t.Run("astra_rename_swap", func(t *testing.T) {
+		r := &lazyRunner{snapsByDS: map[string]string{
+			"tank": "tank@orig\x095\x095\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n" +
+				"tank@kept\x091\x0910\x091700000001\x090\x094096\x090\x094096\x091.00\x090\x09tank/d\x09off\n",
+		}}
+		b := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
+		runCmd(b, b.Init())
+		b.open("", "tank")
+		runCmd(b, b.key("t"))
+		runCmd(b, b.key("r"))
+		snaps := b.inv.Datasets["tank"].Snapshots
+		if b.notice != "" || len(snaps) != 2 || len(snaps[0].Clones) != 0 || !reflect.DeepEqual(snaps[1].Clones, []string{"tank/d"}) ||
+			b.inv.Datasets["tank/d"].Origin != nil || b.curve == nil || len(b.curve.Points) != 1 ||
+			b.curve.Points[0].Snapshot != "tank@orig" || b.curve.Blocker != "tank@kept: clones: tank/d" {
+			t.Fatalf("astra swap fabricated clone: notice=%q snaps=%v/%v origin=%v curve=%+v",
+				b.notice, snaps[0].Clones, snaps[1].Clones, b.inv.Datasets["tank/d"].Origin, b.curve)
+		}
+	})
+	t.Run("destroy_recreate", func(t *testing.T) {
+		r := &lazyRunner{snapsByDS: map[string]string{
+			"tank": "tank@orig\x0999\x0920\x091700000001\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n",
+		}}
+		b := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
+		runCmd(b, b.Init())
+		b.open("", "tank")
+		runCmd(b, b.key("t"))
+		runCmd(b, b.key("r"))
+		snaps := b.inv.Datasets["tank"].Snapshots
+		if b.notice != "" || len(snaps) != 1 || len(snaps[0].Clones) != 0 || b.inv.Datasets["tank/d"].Origin != nil ||
+			b.curve == nil || len(b.curve.Points) != 1 || b.curve.Blocker != "" {
+			t.Fatalf("destroy/recreate fabricated clone: notice=%q clones=%v origin=%v curve=%+v",
+				b.notice, snaps[0].Clones, b.inv.Datasets["tank/d"].Origin, b.curve)
+		}
+	})
+	t.Run("stable_clone", func(t *testing.T) {
+		r := &lazyRunner{snapsByDS: map[string]string{
+			"tank":   "tank@orig\x091\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09tank/d\x09off\n",
+			"tank/d": "",
+		}}
+		b := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
+		runCmd(b, b.Init())
+		b.open("tank", "tank/d")
+		runCmd(b, b.key("o"))
+		if got := b.inv.Datasets["tank/d"].Origin; got == nil || got.Name != "tank@orig" || !strings.Contains(strings.Join(b.lines, "\n"), "tank@orig") {
+			t.Fatalf("stable clone lost origin link: origin=%v lines=%v", got, b.lines)
+		}
+		b.setPanel("")
+		b.open("", "tank")
+		runCmd(b, b.key("o"))
+		if text := strings.Join(b.lines, "\n"); !strings.Contains(text, "not a clone") || !strings.Contains(text, "tank/d") {
+			t.Fatalf("stable parent ancestry missing label or clone: %q", text)
+		}
+		b.setPanel("")
+		runCmd(b, b.key("t"))
+		runCmd(b, b.key("r"))
+		if b.curve == nil || len(b.curve.Points) != 0 || b.curve.Blocker != "tank@orig: clones: tank/d" {
+			t.Fatalf("stable clone missing real reclaim blocker: %+v", b.curve)
+		}
+	})
 	// Legacy Replay through start(nil) still uses legacy path.
 	rp, err := runner.NewReplay("../../testdata/lab-zfs-2.2.2/report", false)
 	if err != nil {
