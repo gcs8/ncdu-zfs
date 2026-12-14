@@ -272,7 +272,7 @@ func TestChangingLayout(t *testing.T) {
 	}
 }
 
-// Neon re-review of 1c823fe: an evacuating vdev and a suspended pool both
+// Review regression: an evacuating vdev and a suspended pool both
 // print ONLINE rows, so the header and annotations must block selection.
 func TestRemovalAndSuspended(t *testing.T) {
 	table := "config:\n\ttank ONLINE 0 0 0\n\t  mirror-0 ONLINE 0 0 0\n\t    /dev/sda ONLINE 0 0 0\n\t    /dev/sdb ONLINE 0 0 0\n"

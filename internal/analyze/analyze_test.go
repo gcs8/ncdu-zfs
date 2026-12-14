@@ -259,7 +259,7 @@ func TestReclaimConcurrencyCapAndCancel(t *testing.T) {
 	if !sibCanceled.Load() || !errors.Is(err, boom) {
 		t.Fatalf("cancel=%v err=%v", sibCanceled.Load(), err)
 	}
-	// Sampled adaptive selection must match base's sequential walk (Astra 458-snap curve:
+	// Sampled adaptive selection must match base's sequential walk (458-snapshot curve:
 	// resolves point 455 and does not select 122).
 	curve458 := history(458)
 	got458, err := Reclaim(t.Context(), curve458, func(_ context.Context, _, _, last string) (int64, error) {

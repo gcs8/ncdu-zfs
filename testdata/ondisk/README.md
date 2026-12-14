@@ -1,8 +1,8 @@
-# Installed zdb on imported LAB pools
+# Installed zdb on imported test pools
 
 [Design and safety boundaries](../../docs/ONDISK.md) · [object inspector and meter probes](inspector.md) · observed formats, **not a command allowlist**.
 
-These are serial observations, not simultaneous snapshots or estimates for a customer's pool. Only the two disposable VMs were contacted. No appliance build was inferred from its marketing version. T, L and Q used Linux `zfs version` = `zfs-2.2.2-0ubuntu9.5` (`zfs-kmod-2.2.2-0ubuntu9.4`), `sudo -n` and the default cache. F used FreeBSD `zfs-2.1.14-1` (`zfs-kmod-v2023120100-zfs_f4871096b`), root and `-U /data/zfs/zpool.cache` before pool/dataset flags. Both used the installed `zdb`, **not** binaries from the source checkout. All four reported ONLINE, no checkpoint and multihost off before the run. `P` and `D` are single argv elements, including spaces.
+These measurements come from sequential reads on two test VMs. They are not a consistent snapshot or performance estimates for other systems. T, L and Q used Linux `zfs version` = `zfs-2.2.2-0ubuntu9.5` (`zfs-kmod-2.2.2-0ubuntu9.4`), `sudo -n` and the default cache. F used FreeBSD `zfs-2.1.14-1` (`zfs-kmod-v2023120100-zfs_f4871096b`), root and `-U /data/zfs/zpool.cache` before pool/dataset flags. Both used the installed `zdb`, **not** binaries from the source checkout. All four reported ONLINE, no checkpoint and multihost off before the run. `P` and `D` are single argv elements, including spaces.
 
 |Key|P|D|LEAF for label reads|
 |---|---|---|---|
@@ -11,7 +11,7 @@ These are serial observations, not simultaneous snapshots or estimates for a cus
 |Q|synthetic QS-style file pool|its single child filesystem|single file leaf; not a QS appliance|
 |F|`Dev-Pool`|`Dev-Pool/ncdu-zfs-lab`|first online mirror leaf|
 
-LEAF came from `zpool status -P P`, never an arbitrary path. No `-U` for label reads. READ and WRITE were **51 and 52 on these pools**, looked up independently in MOS object 1; never bake them into a parser. T object 100 was selected from `-m`. The time is elapsed milliseconds from a monotonic clock on the VM around `timeout -k 2 25 zdb …` including Linux sudo startup, not network time. C locale, separate pipes. No writes to the targets by the harness. Cells: **ms / stdout bytes / stderr bytes / exit** before filtering. `—` = not attempted. Output excerpts below are not full captures.
+LEAF came from `zpool status -P P`, never an arbitrary path. These historical label probes omitted `-U`. The current application requires it. READ and WRITE were **51 and 52 on these pools**, looked up independently in MOS object 1; parsers must resolve them per pool. T object 100 was selected from `-m`. The time is elapsed milliseconds from a monotonic clock on the VM around `timeout -k 2 25 zdb …` including Linux sudo startup, not network time. C locale, separate pipes. No writes to the targets by the harness. Cells: **ms / stdout bytes / stderr bytes / exit** before filtering. `—` = not attempted. Output excerpts below are not full captures.
 
 |ID|Arguments following zdb and any cache option|T|L|Q|F|
 |---|---|---:|---:|---:|---:|
@@ -56,7 +56,7 @@ LEAF came from `zpool status -P P`, never an arbitrary path. No `-U` for label r
 
 - `-ku` returned 1 and internal error 1026 on every pool without a checkpoint. This is a failed historical-state open, not evidence of damage. No checkpoint was created or reverted. No trial timed out. `-Lbbbs` on T wrote progress to stderr and completed successfully.
 - `-P -Lbbb D` returned 0 and a dataset header, **not** a dataset BP census, on all four. `-P -dddd P 100` identified a space-map object and bonus, not an allocation ledger. `-mmmm P 0 0` still dumped pool log maps, including 930,994 stdout bytes on F. `-MM` on T added special, not log. Empty DDT and BRT are not positive-format fixtures. No populated BRT/DDT, nonempty replay log, active removal, checkpoint or RAIDZ expansion was manufactured.
-- [Linux](linux.txt) and [CORE](core.txt) are deliberately discontinuous **line excerpts**, each section marked with its row ID. Omitted rows are not zeros. Line ends normalized and trailing blanks stripped; no history commands from other operators, device IDs, keys, DVA checksums, hostnames or inventory dumps. Only harmless Linux creation-history lines are retained. [Discovery controls](discovery.md) used a separate, newly created file pool.
+- [Linux](linux.txt) and [CORE](core.txt) are deliberately discontinuous **line excerpts**, each section marked with its row ID. Omitted rows are not zeros. Line ends normalized and trailing blanks stripped; device IDs, keys, DVA checksums, hostnames and inventory dumps omitted. Only harmless Linux creation-history lines are retained. [Discovery controls](discovery.md) used a separate, newly created file pool.
 
 ## Kernel cross-check
 

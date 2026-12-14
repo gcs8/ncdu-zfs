@@ -1,0 +1,128 @@
+# Inspecting ZFS on disk
+
+[Quick start](../README.md) · [All browser keys](REFERENCE.md#browser) · [Pool metadata](#pool-metadata) · [Block inspector](#block-inspector) · [Pool evidence](#pool-evidence)
+
+Use `zdb` when the inventory can't answer a question about physical layout. For **how much space snapshots would free**, use [Snapshots](REFERENCE.md#snapshots) instead. Block counts, retained lists and the pool histogram can't answer that question.
+
+**A full traversal can cause heavy I/O for hours.** Even a short inspection can use GiB of RAM on the storage host. Output and time limits don't bound peak memory. Plan around other work. An active pool can change during a read. An incomplete or rejected read is not a finding of corruption.
+
+## Before a read
+
+- Start without `--sudo`. In F2, **Show opt-in zdb** makes `M` available. Enable **Advanced views** too for `B`, `E` and the extended `i`. On a treemap, Tab returns to the list.
+- A panel can open a timestamped local result instead of a plan. Check the age. `r` requests a fresh plan. Read the displayed target, command and cost. **Enter twice** confirms the displayed step only. Esc cancels. If the plan doesn't fit, enlarge the terminal.
+- `--record` and `--replay` disable streaming inspections and history. The `M` traversal uses filtered tables and is separate. Replay doesn't consult live pool captures.
+
+### Cache and access checks
+
+There are two different caches. `zdb` needs the **storage host's pool configuration**. ncdu-zfs separately saves **results on the client** in its [private cache](../SECURITY.md#local-data).
+
+On the storage host, run `zpool get cachefile tank` (substitute your pool). ncdu-zfs uses the reported path. For `-` or an empty value it uses `/etc/zfs/zpool.cache`, even on FreeBSD. It doesn't fall back to `/boot/zfs/zpool.cache`. It checks for a nonempty regular file before passing the path to `zdb -U`. With `cachefile=none`, use the kernel views instead. `E` → `s` and command history don't need a pool cache.
+
+| Storage host | Typical `zdb` | External `test` | Pool cache |
+| --- | --- | --- | --- |
+| TrueNAS SCALE | `/usr/sbin/zdb` | `/usr/bin/test` | Usually `/data/zfs/zpool.cache` |
+| Linux, including Proxmox | `/usr/sbin/zdb` or `/sbin/zdb` | `/usr/bin/test` | Often `/etc/zfs/zpool.cache` |
+| FreeBSD | `/usr/sbin/zdb` in base | `/bin/test` | `/etc/zfs/zpool.cache` if unset |
+| TrueNAS CORE | Check `/usr/sbin/zdb` | `/bin/test` | Per `zpool get cachefile POOL` |
+
+Check the actual executable paths on the host. `test` may also be a shell builtin. On CORE, updates create new boot environments. Keep the binary on a persistent dataset or use SSH. Don't rely on changes to system files surviving an upgrade or rollback.
+
+### Passwordless sudo
+
+If device or cache access requires elevation, use `./ncdu-zfs --sudo tank` or `./ncdu-zfs --ssh user@storage --sudo tank`. The program uses `sudo -n`, which won't prompt for a password. It runs both cache tests **even for previews**. Over SSH the tests use a non-PTY connection. Privileged tests under `/etc` must stay within `/etc/zfs/`.
+
+**TrueNAS SCALE:** Go to **Credentials → Users**, select the account with shell access, then choose **Edit → Allowed sudo commands with no password**. For the `M` traversal on `tank`, add these three entries separately and save:
+
+```text
+/usr/bin/test -f /data/zfs/zpool.cache
+/usr/bin/test -s /data/zfs/zpool.cache
+/usr/sbin/zdb -U /data/zfs/zpool.cache -P -Lbbbs tank
+```
+
+**Unrestricted `zdb` lets the account read any block**, including data it can't access through filesystem permissions. Don't grant the bare executable or allow all sudo commands. If your appliance can't restrict the arguments, leave the feature off rather than broadening the grant.
+
+**Other Linux or FreeBSD hosts:** Use `visudo` to grant just the commands needed. This Linux example allows the same traversal for `zfsaudit` on `tank`. Substitute the account, actual paths and pool. On FreeBSD, use `/bin/test` for both checks.
+
+```sudoers
+zfsaudit ALL=(root) NOPASSWD: /usr/bin/test -f /etc/zfs/zpool.cache
+zfsaudit ALL=(root) NOPASSWD: /usr/bin/test -s /etc/zfs/zpool.cache
+zfsaudit ALL=(root) NOPASSWD: /usr/sbin/zdb -U /etc/zfs/zpool.cache -P -Lbbbs tank
+```
+
+Other actions need their own exact commands. For example, `E` → `c` uses `/usr/sbin/zdb -U /etc/zfs/zpool.cache -P -C tank` with these paths. `E` → `H` uses `zpool history tank` separately. Neither is required for `M`. Avoid wildcards.
+
+Privileged `zdb` and history reads require a pseudo-terminal. SSH uses dedicated connections for these long reads. If cancellation reports a local privileged PID, check that the read has stopped before starting another. See [troubleshooting](REFERENCE.md#troubleshooting) and [read limits](REFERENCE.md#inspection-limits).
+
+## Pool metadata
+
+Use `M` from a pool or dataset to inspect the **whole pool**. Press `r` for a new preview, `?` or `h` on results for calculation details, and `M`, `q`, ← or Backspace to close. Advanced mode separates **Observed** from **Size a special mirror**. Switch with Tab.
+
+```sh
+./ncdu-zfs metadata tank                 # Check availability or show a capture
+./ncdu-zfs metadata --from testdata/zdb/2.2.2.txt tank
+```
+
+The second example runs offline from a source checkout. `--from` needs unscaled traversal output, assumes `ashift=12` and `copies=1`, and excludes `--run`, `--ssh`, `--record` and `--replay`.
+
+**Only when ready for the full read:** `./ncdu-zfs metadata --run tank` starts immediately. It collects `ashift`, filesystem `copies` settings and `zpool list -vp` class allocations, then runs `zdb -U CACHE -P -Lbbbs POOL`. The class totals are from before the walk, not its completion time.
+
+| Question | Read this |
+| --- | --- |
+| How much metadata did the walk find? | Prefer `Metadata Total` when present. The fallback, including on 2.1 output without that total, is computed from allocated bytes by type and level. Don't add level rows to type totals. |
+| How large a special mirror might I need? | Compare low and high estimates at a threshold of zero for metadata alone, then 4, 8, 16, 32, 64 or 128 KiB for small blocks. The model divides projected use by 0.75 and rounds up for usable capacity. Raw two- and three-way sizes include the mirror copies. These are estimates, not current placement. |
+| How many blocks are small? | `B` reads an existing local capture only. Tab cycles bytes, counts and cumulative bytes. LSIZE is logical, PSIZE physical and ASIZE allocated. The marker is the selected dataset's `special_small_blocks` policy on a **pool-wide** distribution. |
+
+## Block inspector
+
+Select a filesystem, zvol, snapshot or scanned file or folder and press `i`. Use Tab / Shift+Tab, → / ← or a numbered tab. Scroll with [movement keys](REFERENCE.md#browser). Esc, `q` or `i` cancels an active read or closes the inspector. Use at least 18 terminal rows to confirm a plan.
+
+| Key | Tab | Interpretation |
+| --- | --- | --- |
+| `1` | Info | Selection and current dataset properties, not saved snapshot settings. No `zdb` read. |
+| `2` | Blocks | Payload, indirect blocks and metadata. Current record or volume block size is a comparison, not the observed layout. |
+| `3` | Encoding | Block pointer codecs and logical to physical size ratios. |
+| `4` | Placement | Top-level vdev classes for data versus metadata. Extra copies are not mirror members. |
+| `5` | Age | Birth transaction groups (TXGs), not wall-clock age. Old blocks aren't necessarily shared. |
+| `6` | Objects | [Object count and retained lists](#objects). Not available on Files rows. |
+
+For a new block inspection, open `2`. If cached, `r` requests a new sizing plan. Page Down through **all** commands, then press Enter twice. This checks the topology (`-C`) and sizes objects (`-dd`). Review the selected object IDs and pointer estimate. Press Enter twice again to read the listed pointer batches (`-dddddbbbbbb`).
+
+Files and folders need a complete file scan. A zvol uses payload object 1. Large selections can be sampled by size, up to 1,024 objects. Check the displayed coverage. Results count references in that selection, not exclusive bytes, and aren't extrapolated. Limits include 250,000 pointers and 64 MiB of pointer output. Ambiguous numeric dataset names or a changed identity can also prevent a read. Try a smaller folder or file.
+
+### Objects
+
+Use `i` → `6` on a filesystem, zvol or snapshot. A cached result is for viewing only. Press `r` for a new count plan (`-d`), then Enter twice. Within five minutes, choose `o` for an object table (`-dd`) or `l` for a table with retained-list summaries (`-ddd`). Each step needs separate confirmation. Detailed tables are limited to 65,536 objects, 12 MiB of output and 30 seconds.
+
+The ranking is reported disk size by object type, including payloads. Large objects can use multiple dnode slots. A snapshot deadlist covers the interval from its predecessor. A head's interval starts at its latest snapshot or clone origin. A clone livelist covers the head, not one snapshot interval. Don't sum the lists. A missing summary is not a zero.
+
+## Pool evidence
+
+Press `E` on a pool, dataset or `V` topology. The first page uses kernel inventory for features and checkpoint allocation, without `zdb`. The keys below apply **inside `E`**. Where a flag is listed, the command starts with `zdb -U CACHE -P`. Use `r` for a new plan, Enter twice to run, and Esc, `q` or `E` to cancel or close.
+
+| Key | Read | Scope |
+| --- | --- | --- |
+| `s` | `zpool status -t POOL` | Immediate kernel status, including reported scans, removal and device health. No `zdb`. |
+| `c` | `-C POOL` | On-disk configuration from the meta object set (MOS). `V` also shows the separately timed tree after viewing it. |
+| `u` | `-u POOL` | Selected uberblock, TXG and checkpoint fields. A historical TXG alone doesn't prove an active checkpoint. |
+| `l` / `b` | `-l DEVICE` / `-lu DEVICE` | Label groups or uberblock ring for a verified data member. `[` and `]` change member. Ring entries are candidates, not the selected uberblock. |
+| `f` | `-dddd POOL 1`, then resolved IDs | Resolve MOS feature objects. Reading their reference counts requires another confirmation. Counts are not bytes. |
+| `1` / `2` / `3` | `-m` / `-mm` / `-mmm` | [Metaslabs](#metaslabs), stored histograms or one-vdev reconstruction. |
+| `d` / `D` | `-D` / `-DD` | Pool deduplication table (DDT) summary, then reference histogram. |
+| `t` / `T` | `-T` / `-TT` | Block cloning totals or per-vdev block reference table (BRT) statistics. |
+| `z` / `Z` | `-i` / `-ii` | Selected dataset's intent-log header, then surviving record counts. A missing chain doesn't rule out synchronous writes. |
+| `H` | `zpool history POOL` | Command categories and host times. No `zdb`. Requires confirmation. |
+| `I` | `-h POOL` | From `H`, plan a separate read of internal events, with TXGs where printed. |
+
+### Metaslabs
+
+Select a top-level vdev with `[` / `]` or ← / →. Use Tab / Shift+Tab for slabs, vdev and pool histograms, log maps and removal summaries. Move through slabs with ↑ ↓, Page Up / Down or Home / End. Each cell is a slab in address order. Occupancy and fragmentation are separate. `·` is zero; `?` is unknown. With pending changes, `F` is flushed only; `U` includes unflushed changes.
+
+For `3`, choose a vdev in a `1` or `2` summary taken since the last inventory refresh and no more than five minutes old. Use `r` and reconfirm if necessary. Reconstruction is limited to one nonempty vdev, at most 4,096 slabs and 512 MiB of map streams. It still reads pool-wide log maps. Return to `1` or `2` for a pool histogram or another vdev.
+
+### Sharing and history limits
+
+- **Sharing:** DDT and BRT numbers apply to the whole pool, not the selected dataset. `D` needs a live `d` summary at most five minutes old, at most 65,536 entries and at most 32 MiB each of disk including log length and fill. `fill` isn't RAM use. Sharing reads require recognized OpenZFS 2.1, 2.2 or 2.3 builds. BRT requires 2.2 or 2.3. On 2.3 the reported dedup table size must be available and no more than 32 MiB.
+- **Intent and history:** These readers recognize OpenZFS 2.1.14, 2.2.2 and 2.3.9. `Z` requires a live `z` header no more than five minutes old. On a cache hit, `r` prepares a fresh read.
+- **History:** Both views summarize categories and retain the newest 16,384 events. Limits are 64 MiB, 4 KiB per line and 60 seconds, with a shorter `--timeout` for `H` or `--zdb-timeout` for `I` taking precedence. `H` also stops above one million lines. If `I` exceeds its budget, try `H`. A category doesn't prove an operation succeeded.
+
+[Privileges and commands](REFERENCE.md#privileges-and-commands) · [Local data](../SECURITY.md#local-data) · [Implementation notes](../DESIGN.md)

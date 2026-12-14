@@ -1431,7 +1431,7 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 		t.Fatalf("r ran on unloaded snaps: cmd=%v curve=%v", cmd != nil, m.curve)
 	}
 	// Lazy snapshot merge must trust ZFS's clones column, never synthesize clones from stale T0 origin names.
-	t.Run("opus_rename", func(t *testing.T) {
+	t.Run("rename_recreate", func(t *testing.T) {
 		r := &lazyRunner{snapsByDS: map[string]string{
 			"tank": "tank@old\x091\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09tank/d\x09off\n" +
 				"tank@orig\x0999\x0920\x091700000001\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n",
@@ -1443,7 +1443,7 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 		snaps := b.inv.Datasets["tank"].Snapshots
 		if b.notice != "" || len(snaps) != 2 || !reflect.DeepEqual(snaps[0].Clones, []string{"tank/d"}) ||
 			len(snaps[1].Clones) != 0 || analyze.Blocker(snaps[1]) != "" || b.inv.Datasets["tank/d"].Origin != nil {
-			t.Fatalf("opus rename fabricated clone: notice=%q old=%v repl=%v blocker=%q origin=%v",
+			t.Fatalf("rename fabricated clone: notice=%q old=%v repl=%v blocker=%q origin=%v",
 				b.notice, snaps[0].Clones, snaps[1].Clones, analyze.Blocker(snaps[1]), b.inv.Datasets["tank/d"].Origin)
 		}
 		// Marked dry run on the uncloned replacement @orig must succeed; prefix r still blocks on @old.
@@ -1459,7 +1459,7 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 			t.Fatalf("unexpected prefix curve on renamed origin: %+v", b.curve)
 		}
 	})
-	t.Run("astra_rename_swap", func(t *testing.T) {
+	t.Run("rename_swap", func(t *testing.T) {
 		r := &lazyRunner{snapsByDS: map[string]string{
 			"tank": "tank@orig\x095\x095\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n" +
 				"tank@kept\x091\x0910\x091700000001\x090\x094096\x090\x094096\x091.00\x090\x09tank/d\x09off\n",
@@ -1473,7 +1473,7 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 		if b.notice != "" || len(snaps) != 2 || len(snaps[0].Clones) != 0 || !reflect.DeepEqual(snaps[1].Clones, []string{"tank/d"}) ||
 			b.inv.Datasets["tank/d"].Origin != nil || b.curve == nil || len(b.curve.Points) != 1 ||
 			b.curve.Points[0].Snapshot != "tank@orig" || b.curve.Blocker != "tank@kept: clones: tank/d" {
-			t.Fatalf("astra swap fabricated clone: notice=%q snaps=%v/%v origin=%v curve=%+v",
+			t.Fatalf("rename swap fabricated clone: notice=%q snaps=%v/%v origin=%v curve=%+v",
 				b.notice, snaps[0].Clones, snaps[1].Clones, b.inv.Datasets["tank/d"].Origin, b.curve)
 		}
 	})
