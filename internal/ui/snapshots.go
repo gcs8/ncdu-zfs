@@ -182,7 +182,14 @@ func (m *browser) snapshotsView() string {
 		}
 	}
 	if len(rows) == 0 {
-		rows = append(rows, "No snapshots")
+		msg := "No snapshots"
+		if d.SnapsPending {
+			msg = "Snapshots not loaded (reopen t)"
+			if m.loading {
+				msg = "Loading snapshots…"
+			}
+		}
+		rows = append(rows, msg)
 		if m.curve == nil || m.curve.Gap == nil || *m.curve.Gap == 0 {
 			note = ""
 		}

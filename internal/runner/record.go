@@ -141,6 +141,12 @@ func NewReplay(dir string, sudo bool) (*Replay, error) {
 
 func (r *Replay) Close() { _ = r.root.Close() }
 
+// Has reports whether an exact argv exists in this recording.
+func (r *Replay) Has(a []string) bool {
+	_, ok := r.entries[strings.Join(a, "\x00")]
+	return ok
+}
+
 func (r *Replay) load() error {
 	data, err := r.root.ReadFile("manifest.json")
 	if err != nil {

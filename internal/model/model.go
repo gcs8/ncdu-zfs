@@ -107,12 +107,14 @@ func ClassSpaceByName(vdevs []*Vdev) map[string]ClassSpace {
 }
 
 type Dataset struct {
-	Name, Type string
-	Props      Properties
-	Children   []*Dataset
-	Snapshots  []*Snapshot
-	Bookmarks  []Bookmark
-	Origin     *Snapshot
+	Name, Type   string
+	Props        Properties
+	Children     []*Dataset
+	Snapshots    []*Snapshot
+	Bookmarks    []Bookmark
+	Origin       *Snapshot
+	PartialProps bool // only the TUI summary property subset was loaded
+	SnapsPending bool // snapshots deferred for on-demand dataset load
 }
 
 type Bookmark struct {

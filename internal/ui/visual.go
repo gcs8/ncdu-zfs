@@ -23,6 +23,9 @@ func (m *browser) openVisual(id string) tea.Cmd {
 		m.meta.pool = p
 		return m.planMetadata(true)
 	}
+	if id == "timeline" {
+		return m.ensurePanelDetails()
+	}
 	return nil
 }
 

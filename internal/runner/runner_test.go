@@ -529,3 +529,34 @@ func TestRemoteSudoTest(t *testing.T) {
 		t.Errorf("SSH failure leaked stderr: %+v %v", r, err)
 	}
 }
+
+func TestRemoteMultiplexWatchCancel(t *testing.T) {
+	dir, ready := t.TempDir(), ""
+	ready = filepath.Join(dir, "ready")
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ssh", `for arg do :; done; exec /bin/sh -c "$arg"`)
+	write("zfs", `echo ok > "`+ready+`"; exec /bin/sleep 30`)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	s, err := NewSSH("test", 5*time.Second, 0, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(s.dir)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { _, err := s.Run(ctx, []string{"zfs", "version"}); done <- err }()
+	for _, err := os.Stat(ready); err != nil && ctx.Err() == nil; _, err = os.Stat(ready) {
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel error: %v", err)
+	}
+	write("ssh", `exit 143`)
+	if _, err := s.Run(t.Context(), []string{"zfs", "version"}); !errors.Is(err, ErrRemoteStdin) {
+		t.Fatalf("missing stdin hint: %v", err)
+	}
+}

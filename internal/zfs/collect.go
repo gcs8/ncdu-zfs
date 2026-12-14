@@ -2,26 +2,48 @@ package zfs
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
 const (
+	// Cap concurrent remote commands per host at normal-polling level.
+	maxConcurrency = 3
+	// Keep batched dataset argv lines well below Linux/FreeBSD ARG_MAX limits.
+	maxBatchArgBytes = 16384
+	// Branch-and-bound top-10 snapshot wave size (up to 8 datasets per worker).
+	snapWaveSize = 24
+
 	poolList     = "zpool list -Hp -o name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"
 	poolGet      = "zpool get -Hp -o name,property,source,value all"
 	datasetList  = "zfs list -H -o name -t filesystem,volume"
+	datasetList2 = "zfs list -H -o name -t filesystem,volume -d 2"
 	datasetGet   = "zfs get -Hp -o name,property,source,value -t filesystem,volume all"
 	snapList     = "zfs list -Hp -t snapshot" + snapOrder
 	snapOrder    = " -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy"
 	bookmarkList = "zfs list -Hp -t bookmark -o name,guid,createtxg,creation"
+
+	reportProps = "type,used,usedbydataset,usedbysnapshots,usedbychildren,usedbyrefreservation,logicalused,logicalreferenced,compressratio,refcompressratio,reservation,quantastor:volname,quantastor:sharename,quantastor:name"
+	uiProps     = reportProps + ",available,referenced,origin,quota,refquota,refreservation,guid,objsetid,special_small_blocks,recordsize,volblocksize,volsize,org.truenas:description,org.freenas:description,mountpoint,mounted"
 )
 
 type Collector struct{ Runner runner.Runner }
+
+type hasCommand interface{ Has([]string) bool }
+
+func useLegacy(r runner.Runner, probe []string) bool {
+	h, ok := r.(hasCommand)
+	return ok && !h.Has(probe)
+}
 
 func (c Collector) run(ctx context.Context, a []string) (runner.Result, error) {
 	r, err := c.Runner.Run(ctx, a)
@@ -53,10 +75,146 @@ func fatal(err error) bool {
 	return errors.Is(err, runner.ErrRecord) || errors.Is(err, runner.ErrTransport)
 }
 
+func noFallback(ctx context.Context, err error) bool {
+	return fatal(err) || ctx.Err() != nil || errors.Is(err, runner.ErrNotRecorded)
+}
+
 func (c Collector) properties(ctx context.Context, cmd string, names map[string]bool, start propertyStart, target ...string) (map[string]model.Properties, error) {
 	return collect(ctx, c, cmd, func(data []byte) (map[string]model.Properties, error) {
 		return ParseProperties(data, names, start)
 	}, target...)
+}
+
+// runBounded executes tasks with at most maxConcurrency simultaneous workers.
+// The first error cancels sibling workers; all workers finish before return.
+func runBounded(ctx context.Context, tasks []func(context.Context) error) error {
+	if len(tasks) <= 1 {
+		if len(tasks) == 1 {
+			return tasks[0](ctx)
+		}
+		return ctx.Err()
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	errs := make([]error, len(tasks))
+	sem := make(chan struct{}, maxConcurrency)
+	var wg sync.WaitGroup
+	for i, task := range tasks {
+		select {
+		case <-ctx.Done():
+			errs[i] = ctx.Err()
+			continue
+		case sem <- struct{}{}:
+		}
+		if err := ctx.Err(); err != nil {
+			<-sem
+			errs[i] = err
+			continue
+		}
+		wg.Add(1)
+		go func(idx int, fn func(context.Context) error) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := fn(ctx); err != nil {
+				errs[idx] = err
+				cancel()
+			}
+		}(i, task)
+	}
+	wg.Wait()
+	var firstCancel error
+	for _, err := range errs {
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, context.Canceled) {
+			return err
+		}
+		if firstCancel == nil {
+			firstCancel = err
+		}
+	}
+	if firstCancel != nil {
+		return firstCancel
+	}
+	return ctx.Err()
+}
+
+// chunkOperands distributes dataset operands round-robin across workers while
+// keeping each command's quoted argument size under maxBatchArgBytes.
+func chunkOperands(items []string, workers int) [][]string {
+	if len(items) == 0 {
+		return nil
+	}
+	totalBytes := 0
+	for _, s := range items {
+		totalBytes += len(runner.Quote(s)) + 1
+	}
+	effective := min(workers, max(1, (len(items)+7)/8))
+	n := max(effective, (totalBytes+maxBatchArgBytes-1)/maxBatchArgBytes)
+	chunks := make([][]string, n)
+	sizes := make([]int, n)
+	for i, s := range items {
+		cost := len(runner.Quote(s)) + 1
+		target := i % n
+		if len(chunks[target]) > 0 && sizes[target]+cost > maxBatchArgBytes {
+			target = -1
+			for j := range chunks {
+				if len(chunks[j]) == 0 || sizes[j]+cost <= maxBatchArgBytes {
+					target = j
+					break
+				}
+			}
+			if target < 0 {
+				chunks, sizes = append(chunks, nil), append(sizes, 0)
+				target = len(chunks) - 1
+			}
+		}
+		chunks[target] = append(chunks[target], s)
+		sizes[target] += cost
+	}
+	return slices.DeleteFunc(chunks, func(c []string) bool { return len(c) == 0 })
+}
+
+func collectChunks[T any](ctx context.Context, items []string, fn func(context.Context, []string) (T, error)) ([]T, error) {
+	chunks := chunkOperands(items, maxConcurrency)
+	parts := make([]T, len(chunks))
+	tasks := make([]func(context.Context) error, len(chunks))
+	for idx, ch := range chunks {
+		tasks[idx] = func(ctx context.Context) error {
+			v, err := fn(ctx, ch)
+			if err != nil {
+				return err
+			}
+			parts[idx] = v
+			return nil
+		}
+	}
+	return parts, runBounded(ctx, tasks)
+}
+
+// DatasetProps reads the complete property set for one dataset.
+func (c Collector) DatasetProps(ctx context.Context, name string) (model.Properties, error) {
+	if !runner.ValidDataset(name) {
+		return nil, fmt.Errorf("invalid dataset %q", name)
+	}
+	props, err := c.properties(ctx, "zfs get -Hp -o name,property,source,value -d 0 all", map[string]bool{name: true}, nil, name)
+	if err != nil {
+		return nil, err
+	}
+	p, ok := props[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown dataset %q", name)
+	}
+	return p, nil
+}
+
+// DatasetSnapshots reads the immediate snapshots for one dataset.
+func (c Collector) DatasetSnapshots(ctx context.Context, name string) ([]*model.Snapshot, error) {
+	if !runner.ValidDataset(name) {
+		return nil, fmt.Errorf("invalid dataset %q", name)
+	}
+	return collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, name)
 }
 
 // Dataset reads only the requested dataset and its immediate snapshots.
@@ -82,47 +240,162 @@ func (c Collector) Dataset(ctx context.Context, name string) (*model.Dataset, er
 	return d, nil
 }
 
-func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
-	i := &model.Inventory{}
+func (c Collector) collectVersion(ctx context.Context) (string, string, error) {
 	version, err := c.run(ctx, []string{"zfs", "version"})
 	if fatal(err) {
-		return nil, err
+		return "", "", err
 	}
-	if err == nil {
-		i.Version = ParseVersion(version.Stdout)
-	} else {
-		i.Warnings = append(i.Warnings, err.Error())
-	}
-	i.Pools, err = collect(ctx, c, poolList, ParsePools)
 	if err != nil {
-		return nil, err
+		return "", err.Error(), nil
+	}
+	return ParseVersion(version.Stdout), "", nil
+}
+
+func (c Collector) collectARC(ctx context.Context) (map[string]int64, bool, string, error) {
+	// Probe the inspected machine, not the client OS (SSH and replay).
+	for _, command := range []string{"cat /proc/spl/kstat/zfs/arcstats", "sysctl -q kstat.zfs.misc.arcstats"} {
+		r, err := c.run(ctx, strings.Fields(command))
+		if fatal(err) {
+			return nil, false, "", err
+		}
+		if err == nil {
+			if arc := ParseARC(r.Stdout); len(arc) > 0 {
+				return arc, strings.HasPrefix(command, "sysctl "), "", nil
+			}
+		}
+	}
+	return nil, false, "ARC statistics unavailable", nil
+}
+
+func appendWarnings(i *model.Inventory, warnings ...string) {
+	for _, w := range warnings {
+		if w != "" {
+			i.Warnings = append(i.Warnings, w)
+		}
+	}
+}
+
+func buildDatasets(props map[string]model.Properties, partial bool) map[string]*model.Dataset {
+	ds := make(map[string]*model.Dataset, len(props))
+	for name, p := range props {
+		ds[name] = &model.Dataset{Name: name, Type: p["type"].Value, Props: p, PartialProps: partial, SnapsPending: partial}
+	}
+	return ds
+}
+
+func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps bool) (*model.Inventory, map[string]bool, map[string]bool, string, string, error) {
+	i := &model.Inventory{}
+	var verWarn, arcWarn string
+	var err error
+	if i.Pools, err = collect(ctx, c, poolList, ParsePools); err != nil {
+		return nil, nil, nil, "", "", err
 	}
 	if len(i.Pools) == 0 {
+		if i.Version, verWarn, err = c.collectVersion(ctx); err != nil {
+			return nil, nil, nil, "", "", err
+		}
+		appendWarnings(i, verWarn)
 		i.Datasets = make(map[string]*model.Dataset)
-		return i, ctx.Err()
-	}
-	trees, err := collect(ctx, c, "zpool list -vp", func(data []byte) (map[string][]*model.Vdev, error) {
-		return ParseVdevs(data, i.Pools)
-	})
-	if err != nil {
-		return nil, err
+		return i, nil, nil, "", "", nil
 	}
 	poolNames := make(map[string]bool, len(i.Pools))
 	for _, p := range i.Pools {
 		poolNames[p.Name] = true
 	}
-	pools, err := c.properties(ctx, poolGet, poolNames, poolStart)
-	if err != nil {
-		return nil, err
+	var (
+		trees          map[string][]*model.Vdev
+		pools          map[string]model.Properties
+		d2Names, names map[string]bool
+	)
+	tasks := []func(context.Context) error{
+		func(ctx context.Context) (e error) {
+			trees, e = collect(ctx, c, "zpool list -vp", func(data []byte) (map[string][]*model.Vdev, error) {
+				return ParseVdevs(data, i.Pools)
+			})
+			return e
+		},
+		func(ctx context.Context) (e error) { i.Version, verWarn, e = c.collectVersion(ctx); return e },
+		func(ctx context.Context) (e error) { i.ARC, i.ARCFreeBSD, arcWarn, e = c.collectARC(ctx); return e },
+	}
+	if needPoolProps {
+		tasks = append(tasks, func(ctx context.Context) (e error) {
+			pools, e = c.properties(ctx, poolGet, poolNames, poolStart)
+			return e
+		})
+	}
+	scopePool, _, _ := strings.Cut(scope, "/")
+	if scope == "" || poolNames[scopePool] && runner.ValidDataset(scope) {
+		tasks = append(tasks, func(ctx context.Context) error {
+			var e error
+			if scope != "" {
+				if d2Names, e = collect(ctx, c, datasetList2, parseNames, scope); e != nil {
+					if noFallback(ctx, e) {
+						return e
+					}
+					names = map[string]bool{}
+				}
+				return nil
+			}
+			if d2Names, e = collect(ctx, c, datasetList2, parseNames); e != nil {
+				if noFallback(ctx, e) {
+					return e
+				}
+				names, e = collect(ctx, c, datasetList, parseNames)
+				return e
+			}
+			return nil
+		})
+	} else {
+		names = map[string]bool{}
+	}
+	if err := runBounded(ctx, tasks); err != nil {
+		return nil, nil, nil, "", "", err
+	}
+	if names == nil {
+		names = d2Names
+		targetDepth := 2
+		if scope != "" {
+			targetDepth = strings.Count(scope, "/") + 2
+		}
+		var roots []string
+		for name := range d2Names {
+			if strings.Count(name, "/") == targetDepth {
+				roots = append(roots, name)
+			}
+		}
+		if len(roots) > 0 {
+			slices.Sort(roots)
+			parts, e := collectChunks(ctx, roots, func(ctx context.Context, ch []string) (map[string]bool, error) {
+				return collect(ctx, c, datasetList+" -r", parseNames, ch...)
+			})
+			if e != nil {
+				if noFallback(ctx, e) {
+					return nil, nil, nil, "", "", e
+				}
+				if scope != "" {
+					names, e = collect(ctx, c, datasetList+" -r", parseNames, scope)
+				} else {
+					names, e = collect(ctx, c, datasetList, parseNames)
+				}
+				if e != nil {
+					return nil, nil, nil, "", "", e
+				}
+			} else {
+				for _, m := range parts {
+					maps.Copy(names, m)
+				}
+			}
+		}
+		if scope != "" && scope != scopePool && len(names) > 0 {
+			names[scopePool] = true
+		}
 	}
 	for _, p := range i.Pools {
-		p.Vdevs, p.Props = trees[p.Name], pools[p.Name]
+		p.Vdevs = trees[p.Name]
+		if pools != nil {
+			p.Props = pools[p.Name]
+		}
 	}
-	names, err := collect(ctx, c, datasetList, parseNames)
-	if err != nil {
-		return nil, err
-	}
-	// Later commands may see newly imported pools or delegated subtrees.
 	for name := range pools {
 		poolNames[name] = true
 	}
@@ -130,44 +403,325 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 		pool, _, _ := strings.Cut(name, "/")
 		poolNames[pool] = true
 	}
-	props, err := c.properties(ctx, datasetGet, names, datasetStart(poolNames))
+	return i, names, poolNames, verWarn, arcWarn, nil
+}
+
+func (c Collector) collectDatasetProps(ctx context.Context, names, poolNames map[string]bool, propList string) (map[string]model.Properties, error) {
+	if len(names) == 0 {
+		return map[string]model.Properties{}, nil
+	}
+	cmd := "zfs get -Hp -o name,property,source,value -d 0 " + propList
+	parts, err := collectChunks(ctx, slices.Sorted(maps.Keys(names)), func(ctx context.Context, ch []string) (map[string]model.Properties, error) {
+		set := make(map[string]bool, len(ch))
+		for _, name := range ch {
+			set[name] = true
+		}
+		return c.properties(ctx, cmd, set, nil, ch...)
+	})
+	if err != nil {
+		if noFallback(ctx, err) {
+			return nil, err
+		}
+		return c.properties(ctx, "zfs get -Hp -o name,property,source,value -t filesystem,volume "+propList, names, datasetStart(poolNames))
+	}
+	props := make(map[string]model.Properties, len(names))
+	for _, m := range parts {
+		maps.Copy(props, m)
+	}
+	return props, nil
+}
+
+type uniqueSnapRow struct {
+	model.Snapshot
+	used int64
+}
+
+func parseSnapUnique(data []byte) ([]*model.Snapshot, error) {
+	if len(data) == 0 {
+		return nil, nil
+	}
+	n := min(bytes.Count(data, []byte("\n"))+1, len(data)/4)
+	rows := make([]uniqueSnapRow, 0, n)
+	snaps := make([]*model.Snapshot, 0, n)
+	lineNo := 0
+	for raw := range bytes.Lines(data) {
+		lineNo++
+		name, used, ok := bytes.Cut(trimBytes(raw), []byte("\t"))
+		if !ok || len(name) == 0 || bytes.IndexByte(used, '\t') >= 0 {
+			return snaps, fmt.Errorf("line %d: expected 2 tab-separated columns", lineNo)
+		}
+		if at := bytes.IndexByte(name, '@'); at <= 0 || at == len(name)-1 {
+			return snaps, fmt.Errorf("line %d: invalid snapshot name", lineNo)
+		}
+		rows = append(rows, uniqueSnapRow{})
+		r := &rows[len(rows)-1]
+		r.Name = string(name)
+		r.Used = model.NumberInto(&r.used, string(used))
+		snaps = append(snaps, &r.Snapshot)
+	}
+	return snaps, nil
+}
+
+// collectTopSnapshots uses exact branch-and-bound on usedbysnapshots >= snap.used
+// to find the top-10 snapshots by unique bytes without scanning low-snapshot subtrees.
+func (c Collector) collectTopSnapshots(ctx context.Context, datasets map[string]*model.Dataset, scope string) ([]*model.Snapshot, error) {
+	type cand struct {
+		name string
+		ubs  *int64
+	}
+	cands := make([]cand, 0, len(datasets))
+	for name, d := range datasets {
+		if scope != "" && name != scope && !strings.HasPrefix(name, scope+"/") {
+			continue
+		}
+		cands = append(cands, cand{name, d.Props.Number("usedbysnapshots")})
+	}
+	// Unknown usedbysnapshots sort first (infinite upper bound) and are always probed.
+	slices.SortFunc(cands, func(a, b cand) int {
+		if a.ubs == nil && b.ubs == nil {
+			return strings.Compare(a.name, b.name)
+		}
+		if a.ubs == nil {
+			return -1
+		}
+		if b.ubs == nil {
+			return 1
+		}
+		return cmp.Or(cmp.Compare(*b.ubs, *a.ubs), strings.Compare(a.name, b.name))
+	})
+	var best, all []*model.Snapshot
+	snapVal := func(s *model.Snapshot) int64 {
+		if s.Used != nil {
+			return *s.Used
+		}
+		return -1
+	}
+	for pos := 0; pos < len(cands); {
+		cutoff := int64(-1)
+		if len(best) == 10 {
+			cutoff = snapVal(best[9])
+		}
+		var wave []string
+		for pos < len(cands) && len(wave) < snapWaveSize {
+			if cands[pos].ubs != nil && *cands[pos].ubs < cutoff {
+				pos = len(cands)
+				break
+			}
+			wave = append(wave, cands[pos].name)
+			pos++
+		}
+		if len(wave) == 0 {
+			break
+		}
+		parts, err := collectChunks(ctx, wave, func(ctx context.Context, ch []string) ([]*model.Snapshot, error) {
+			return collect(ctx, c, "zfs list -Hp -t snapshot -d 1 -o name,used", parseSnapUnique, ch...)
+		})
+		if err != nil {
+			if noFallback(ctx, err) {
+				return nil, err
+			}
+			if scope != "" {
+				return collect(ctx, c, "zfs list -Hp -t snapshot -r -o name,used", parseSnapUnique, scope)
+			}
+			return collect(ctx, c, "zfs list -Hp -t snapshot -o name,used", parseSnapUnique)
+		}
+		for _, s := range parts {
+			all = append(all, s...)
+			for _, snap := range s {
+				val := snapVal(snap)
+				at := len(best)
+				for at > 0 {
+					pv := snapVal(best[at-1])
+					if pv > val || pv == val && best[at-1].Name <= snap.Name {
+						break
+					}
+					at--
+				}
+				if at < 10 {
+					best = slices.Insert(best[:min(len(best), 9)], at, snap)
+				}
+			}
+		}
+	}
+	return all, nil
+}
+
+// collectLegacy runs the original 9-command set with bounded concurrency
+// for legacy --replay fixtures recorded before targeted collection.
+func (c Collector) collectLegacy(ctx context.Context) (*model.Inventory, error) {
+	i := &model.Inventory{}
+	var verWarn, markWarn, arcWarn string
+	var err error
+	if i.Pools, err = collect(ctx, c, poolList, ParsePools); err != nil {
+		return nil, err
+	}
+	if len(i.Pools) == 0 {
+		if i.Version, verWarn, err = c.collectVersion(ctx); err != nil {
+			return nil, err
+		}
+		appendWarnings(i, verWarn)
+		i.Datasets = make(map[string]*model.Dataset)
+		return i, ctx.Err()
+	}
+	poolNames := make(map[string]bool, len(i.Pools))
+	for _, p := range i.Pools {
+		poolNames[p.Name] = true
+	}
+	var (
+		trees      map[string][]*model.Vdev
+		pools      map[string]model.Properties
+		names      map[string]bool
+		dsPropsRaw runner.Result
+		snaps      []*model.Snapshot
+		marks      []model.Bookmark
+	)
+	err = runBounded(ctx, []func(context.Context) error{
+		func(ctx context.Context) (e error) { snaps, e = collect(ctx, c, snapList, ParseSnapshots); return e },
+		func(ctx context.Context) (e error) { dsPropsRaw, e = c.run(ctx, strings.Fields(datasetGet)); return e },
+		func(ctx context.Context) (e error) { names, e = collect(ctx, c, datasetList, parseNames); return e },
+		func(ctx context.Context) (e error) {
+			trees, e = collect(ctx, c, "zpool list -vp", func(d []byte) (map[string][]*model.Vdev, error) {
+				return ParseVdevs(d, i.Pools)
+			})
+			return e
+		},
+		func(ctx context.Context) (e error) {
+			pools, e = c.properties(ctx, poolGet, poolNames, poolStart)
+			return e
+		},
+		func(ctx context.Context) error {
+			m, e := collect(ctx, c, bookmarkList, ParseBookmarks)
+			if fatal(e) {
+				return e
+			}
+			if e != nil {
+				markWarn = e.Error()
+			} else {
+				marks = m
+			}
+			return nil
+		},
+		func(ctx context.Context) (e error) { i.Version, verWarn, e = c.collectVersion(ctx); return e },
+		func(ctx context.Context) (e error) { i.ARC, i.ARCFreeBSD, arcWarn, e = c.collectARC(ctx); return e },
+	})
 	if err != nil {
 		return nil, err
 	}
-	i.Datasets = make(map[string]*model.Dataset, len(props))
-	for name, p := range props {
-		i.Datasets[name] = &model.Dataset{Name: name, Type: p["type"].Value, Props: p}
+	for _, p := range i.Pools {
+		p.Vdevs, p.Props = trees[p.Name], pools[p.Name]
 	}
-	snaps, err := collect(ctx, c, snapList, ParseSnapshots)
+	for name := range pools {
+		poolNames[name] = true
+	}
+	for name := range names {
+		pool, _, _ := strings.Cut(name, "/")
+		poolNames[pool] = true
+	}
+	props, err := ParseProperties(dsPropsRaw.Stdout, names, datasetStart(poolNames))
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", datasetGet, err)
+	}
+	i.Datasets = buildDatasets(props, false)
+	i.Link(snaps, marks)
+	appendWarnings(i, verWarn, markWarn, arcWarn)
+	return i, ctx.Err()
+}
+
+// Collect reads the full inventory (all dataset properties, snapshots and bookmarks).
+func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
+	if useLegacy(c.Runner, strings.Fields(datasetList2)) {
+		return c.collectLegacy(ctx)
+	}
+	i, names, poolNames, verWarn, arcWarn, err := c.collectBase(ctx, "", true)
+	if err != nil || len(i.Pools) == 0 {
+		return i, err
+	}
+	props, err := c.collectDatasetProps(ctx, names, poolNames, "all")
 	if err != nil {
 		return nil, err
 	}
+	i.Datasets = buildDatasets(props, false)
+	var snaps []*model.Snapshot
+	if len(names) > 0 {
+		parts, sErr := collectChunks(ctx, slices.Sorted(maps.Keys(names)), func(ctx context.Context, ch []string) ([]*model.Snapshot, error) {
+			return collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, ch...)
+		})
+		if sErr != nil {
+			if noFallback(ctx, sErr) {
+				return nil, sErr
+			}
+			snaps, sErr = collect(ctx, c, snapList, ParseSnapshots)
+			if sErr != nil {
+				return nil, sErr
+			}
+		} else {
+			for _, s := range parts {
+				snaps = append(snaps, s...)
+			}
+		}
+	}
+	var markWarn string
 	marks, err := collect(ctx, c, bookmarkList, ParseBookmarks)
 	if fatal(err) {
 		return nil, err
 	}
 	if err != nil {
-		i.Warnings = append(i.Warnings, err.Error())
+		markWarn = err.Error()
 		marks = nil
 	}
 	i.Link(snaps, marks)
-	// Probe the inspected machine, not the client OS (SSH and replay).
-	for _, command := range []string{"cat /proc/spl/kstat/zfs/arcstats", "sysctl -q kstat.zfs.misc.arcstats"} {
-		r, err := c.run(ctx, strings.Fields(command))
-		if fatal(err) {
-			return nil, err
-		}
-		if err == nil {
-			i.ARC = ParseARC(r.Stdout)
-			if len(i.ARC) > 0 {
-				i.ARCFreeBSD = strings.HasPrefix(command, "sysctl ")
-				break
-			}
-		}
+	appendWarnings(i, verWarn, markWarn, arcWarn)
+	return i, ctx.Err()
+}
+
+// CollectReport collects only the properties and top-10 candidate snapshots
+// needed for report output, producing exact byte-identical report summaries.
+func (c Collector) CollectReport(ctx context.Context, scope string) (*model.Inventory, error) {
+	probe := strings.Fields(datasetList2)
+	if scope != "" && runner.ValidDataset(scope) {
+		probe = append(probe, scope)
 	}
-	if len(i.ARC) == 0 {
-		i.Warnings = append(i.Warnings, "ARC statistics unavailable")
+	if useLegacy(c.Runner, probe) {
+		return c.collectLegacy(ctx)
 	}
+	i, names, poolNames, verWarn, arcWarn, err := c.collectBase(ctx, scope, false)
+	if err != nil || len(i.Pools) == 0 {
+		return i, err
+	}
+	props, err := c.collectDatasetProps(ctx, names, poolNames, reportProps)
+	if err != nil {
+		return nil, err
+	}
+	i.Datasets = buildDatasets(props, false)
+	snaps, err := c.collectTopSnapshots(ctx, i.Datasets, scope)
+	if err != nil {
+		return nil, err
+	}
+	i.Link(snaps, nil)
+	appendWarnings(i, verWarn, arcWarn)
+	return i, ctx.Err()
+}
+
+// CollectUI collects pools, ARC and the UI property subset for immediate
+// interactive browsing; full properties and per-dataset snapshots load on demand.
+func (c Collector) CollectUI(ctx context.Context) (*model.Inventory, error) {
+	if h, ok := c.Runner.(hasCommand); ok && h.Has(strings.Fields(datasetGet)) {
+		return c.collectLegacy(ctx)
+	}
+	if useLegacy(c.Runner, strings.Fields(datasetList2)) {
+		return c.collectLegacy(ctx)
+	}
+	i, names, poolNames, verWarn, arcWarn, err := c.collectBase(ctx, "", true)
+	if err != nil || len(i.Pools) == 0 {
+		return i, err
+	}
+	props, err := c.collectDatasetProps(ctx, names, poolNames, uiProps)
+	if err != nil {
+		return nil, err
+	}
+	i.Datasets = buildDatasets(props, true)
+	i.Link(nil, nil)
+	appendWarnings(i, verWarn, arcWarn)
 	return i, ctx.Err()
 }
 

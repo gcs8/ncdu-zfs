@@ -52,6 +52,7 @@ type SSH struct {
 	host, dir                        string
 	timeout, zdbTimeout, scanTimeout time.Duration
 	sudo                             bool
+	controlMu                        chan struct{}
 }
 
 // NewSSH scopes a private multiplexed connection to this invocation.
@@ -69,7 +70,31 @@ func NewSSH(host string, timeout, zdbTimeout, scanTimeout time.Duration, sudo bo
 	if err != nil {
 		return nil, fmt.Errorf("SSH control directory: %w", err)
 	}
-	return &SSH{host: host, dir: dir, timeout: timeout, zdbTimeout: zdbTimeout, scanTimeout: scanTimeout, sudo: sudo}, nil
+	tok := make(chan struct{}, 1)
+	tok <- struct{}{}
+	return &SSH{host: host, dir: dir, timeout: timeout, zdbTimeout: zdbTimeout, scanTimeout: scanTimeout, sudo: sudo, controlMu: tok}, nil
+}
+
+// acquireMaster serializes only the first multiplexed command while the
+// ControlMaster socket does not yet exist, avoiding concurrent bind races.
+func (s *SSH) acquireMaster(ctx context.Context) (func(), error) {
+	if s.controlMu == nil {
+		return func() {}, nil
+	}
+	sock := filepath.Join(s.dir, "c")
+	if _, err := os.Stat(sock); err == nil {
+		return func() {}, nil
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.controlMu:
+	}
+	if _, err := os.Stat(sock); err == nil {
+		s.controlMu <- struct{}{}
+		return func() {}, nil
+	}
+	return func() { s.controlMu <- struct{}{} }, nil
 }
 
 func (s *SSH) args() []string {
@@ -108,11 +133,15 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 	// sudo -n test is a short, non-interactive stat; use ordinary -T SSH
 	// so its diagnostics stay separate from stdout.
 	longRead := isZDB(a) || isCommandHistory(a)
-	watch := longRead && a[0] != "sudo"
-	privileged := longRead && !watch
-	if watch || privileged {
+	watchDedicated := longRead && a[0] != "sudo"
+	privileged := longRead && !watchDedicated
+	isPoll := ctx.Value(pollKey{}) == true
+	isSudoTest := len(a) > 2 && a[0] == "sudo" && a[2] == "test"
+	watchMux := !longRead && !isPoll && !isSudoTest && dst == nil
+	watch := watchDedicated || watchMux
+	if watchDedicated || privileged {
 		args = s.dedicated()
-		if watch {
+		if watchDedicated {
 			args = append(args, "-T")
 			command = watched(a, watchCommand)
 		} else {
@@ -120,7 +149,15 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 			command = remote(append([]string{"/bin/sh", "-c", requireTTY, "run-zdb"}, a...))
 		}
 	} else {
+		release, err := s.acquireMaster(ctx)
+		if err != nil {
+			return Result{}, fmt.Errorf("%w: %w", ErrTransport, err)
+		}
+		defer release()
 		args = append(args, "-T", "-S", s.control(), "-o", "ControlMaster=auto", "-o", "ControlPersist=60s")
+		if watchMux {
+			command = watched(a, watchCommand)
+		}
 	}
 	args = append(args, "--", s.host, command)
 	r, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, watch, dst)
@@ -128,15 +165,17 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 		return r, fmt.Errorf("%w: %w", ErrTransport, ErrNoPTY)
 	}
 	// An SSH failure (255) would otherwise quote raw stderr in the error.
-	if len(a) > 2 && a[0] == "sudo" && a[2] == "test" && r.Exit == 255 {
+	if isSudoTest && r.Exit == 255 {
 		r.Stderr = []byte("cache check failed")
 	}
 	var stdinHint error
-	if watch {
+	if watchDedicated {
 		stdinHint = ErrZDBStdin
 		if isCommandHistory(a) {
 			stdinHint = errors.New("remote history stopped; check SSH StdinNull or -n for closed stdin")
 		}
+	} else if watchMux {
+		stdinHint = ErrRemoteStdin
 	}
 	return sshResult(r, err, stdinHint, privileged)
 }
@@ -212,6 +251,7 @@ const ttyRefused = "PTY refused by remote sshd; refusing un-cancellable read"
 var ErrNoPTY = errors.New(ttyRefused)
 var ErrFindStdin = errors.New("remote find stopped; check SSH StdinNull or -n for closed stdin")
 var ErrZDBStdin = errors.New("remote zdb stopped; check SSH StdinNull or -n for closed stdin")
+var ErrRemoteStdin = errors.New("remote command stopped; check SSH StdinNull or -n for closed stdin")
 
 const requireTTY = `test -t 0 || { echo '` + ttyRefused + `' >&2; exit 97; }; exec "$@"`
 

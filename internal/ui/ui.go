@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +33,7 @@ type browser struct {
 	idle          chan struct{} // single token: collection and reclaim share the runner
 	shutdownErr   error         // written under idle, read after the final drain
 	collecting    bool
+	loading       bool
 	active        context.Context
 	cancel        context.CancelFunc
 	frame         int
@@ -66,10 +69,17 @@ type browser struct {
 	inspector    *inspector
 }
 
+type datasetDetails struct {
+	target *model.Dataset
+	props  model.Properties
+	snaps  map[*model.Dataset][]*model.Snapshot
+}
+
 type result struct {
 	job       context.Context
 	inventory *model.Inventory
 	baseline  time.Duration
+	details   *datasetDetails
 	meta      *metadataPanel
 	evidence  *poolPanel
 	inspector *inspector
@@ -140,6 +150,7 @@ func (m *browser) stop() {
 		m.cancel()
 		m.active = nil
 		m.collecting = false
+		m.loading = false
 	}
 }
 
@@ -163,10 +174,92 @@ func (m *browser) start(d *model.Dataset) tea.Cmd {
 		if d == nil {
 			timer := &timingRunner{Runner: m.collector.Runner}
 			c := zfs.Collector{Runner: timer}
-			i, err := c.Collect(ctx)
-			return result{job: ctx, inventory: i, err: err, baseline: timer.total / time.Duration(max(timer.count, 1))}
+			i, err := c.CollectUI(ctx)
+			return result{job: ctx, inventory: i, err: err, baseline: timer.average()}
 		}
 		return cache.measure(ctx, m.collector, d, opt, marked, p)
+	})
+}
+
+func (m *browser) ensurePanelDetails() tea.Cmd {
+	d := m.selected()
+	if d == nil {
+		return nil
+	}
+	switch m.panel {
+	case "Properties":
+		return m.ensureDetails(d, true, false, false)
+	case "Snapshots", "timeline":
+		return m.ensureDetails(d, false, true, false)
+	case "Ancestry":
+		return m.ensureDetails(d, false, true, true)
+	}
+	return nil
+}
+
+// ensureDetails fetches deferred full properties and/or per-dataset snapshots
+// on demand, returning them through finish so View never races with mutations.
+func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAncestry bool) tea.Cmd {
+	if d == nil {
+		return nil
+	}
+	fetchProps := needProps && d.PartialProps
+	var snapTargets []*model.Dataset
+	seen := map[*model.Dataset]bool{}
+	if needSnaps && d.SnapsPending {
+		snapTargets = append(snapTargets, d)
+		seen[d] = true
+	}
+	if needAncestry && m.inv != nil {
+		cur := d
+		visited := map[*model.Dataset]bool{}
+		for cur != nil && !visited[cur] {
+			visited[cur] = true
+			origin := cur.Props["origin"].Value
+			if origin == "" || origin == "-" {
+				break
+			}
+			parentName, _, ok := strings.Cut(origin, "@")
+			if !ok {
+				break
+			}
+			parent := m.inv.Datasets[parentName]
+			if parent == nil {
+				break
+			}
+			if parent.SnapsPending && !seen[parent] {
+				snapTargets = append(snapTargets, parent)
+				seen[parent] = true
+			}
+			cur = parent
+		}
+	}
+	if !fetchProps && len(snapTargets) == 0 {
+		return nil
+	}
+	c := m.collector
+	m.stop()
+	m.loading = true
+	return m.background(func(ctx context.Context) result {
+		det := &datasetDetails{target: d}
+		if len(snapTargets) > 0 {
+			det.snaps = make(map[*model.Dataset][]*model.Snapshot, len(snapTargets))
+		}
+		var err error
+		if fetchProps {
+			det.props, err = c.DatasetProps(ctx, d.Name)
+			if err != nil {
+				return result{job: ctx, details: det, err: err}
+			}
+		}
+		for _, target := range snapTargets {
+			snaps, sErr := c.DatasetSnapshots(ctx, target.Name)
+			if sErr != nil {
+				return result{job: ctx, details: det, err: sErr}
+			}
+			det.snaps[target] = snaps
+		}
+		return result{job: ctx, details: det}
 	})
 }
 
@@ -195,7 +288,7 @@ func (m *browser) background(work func(context.Context) result) tea.Cmd {
 	})
 }
 
-func (m *browser) finish(r result) {
+func (m *browser) finish(r result) tea.Cmd {
 	// Even a canceled job can report a privileged process left behind.
 	var orphan *runner.OrphanError
 	if errors.As(r.err, &orphan) {
@@ -208,18 +301,51 @@ func (m *browser) finish(r result) {
 			}
 		}
 		m.notice = orphan.Error()
-		return
+		return nil
 	}
 	if r.job != m.active {
-		return
+		return nil
 	}
 	m.stop()
+	if r.details != nil {
+		if r.err != nil {
+			m.notice = r.err.Error()
+			return nil
+		}
+		if r.details.props != nil {
+			r.details.target.Props = r.details.props
+			r.details.target.PartialProps = false
+		}
+		if len(r.details.snaps) > 0 {
+			byName := make(map[string]*model.Snapshot)
+			for ds, snaps := range r.details.snaps {
+				ds.Snapshots = snaps
+				ds.SnapsPending = false
+				for _, s := range snaps {
+					byName[s.Name] = s
+				}
+			}
+			if m.inv != nil {
+				for _, ds := range m.inv.Datasets {
+					if orig := byName[ds.Props["origin"].Value]; orig != nil {
+						ds.Origin = orig
+						if !slices.Contains(orig.Clones, ds.Name) {
+							orig.Clones = append(orig.Clones, ds.Name)
+						}
+					}
+				}
+			}
+		}
+		m.panelLines()
+		m.fit()
+		return nil
+	}
 	if r.inspector != nil {
 		m.inspector = r.inspector
 		if r.err != nil {
 			m.notice = r.err.Error()
 		}
-		return
+		return nil
 	}
 	if r.files != nil {
 		m.files = *r.files
@@ -230,7 +356,7 @@ func (m *browser) finish(r result) {
 		} else if m.files.tree != nil {
 			m.cacheFiles(m.files.tree)
 		}
-		return
+		return nil
 	}
 	if r.evidence != nil {
 		m.evidence = *r.evidence
@@ -245,7 +371,7 @@ func (m *browser) finish(r result) {
 			m.notice = r.err.Error()
 		}
 		m.panelLines()
-		return
+		return nil
 	}
 	if r.meta != nil {
 		m.meta = *r.meta
@@ -260,7 +386,7 @@ func (m *browser) finish(r result) {
 		case r.err != nil:
 			m.notice = r.err.Error()
 		}
-		return
+		return nil
 	}
 	if r.curve != nil || r.freed != nil {
 		if n := m.progress.calls.Load(); n > 0 {
@@ -269,11 +395,11 @@ func (m *browser) finish(r result) {
 	}
 	if r.err != nil {
 		m.notice = r.err.Error()
-		return
+		return nil
 	}
 	if r.freed != nil {
 		m.freed = r.freed
-		return
+		return nil
 	}
 	if r.curve != nil {
 		m.curve = r.curve
@@ -292,7 +418,7 @@ func (m *browser) finish(r result) {
 		if m.heldOrder != nil {
 			m.sortHeld(true)
 		}
-		return
+		return nil
 	}
 	focus := m.focusID()
 	m.inv = r.inventory
@@ -303,15 +429,16 @@ func (m *browser) finish(r result) {
 		m.open("", "")
 		m.setPanel("")
 		m.notice = fmt.Sprintf("Dataset %q not found", missing)
-		return
+		return nil
 	}
 	m.open(m.dir, focus)
 	// Never silently retarget an open panel if the selected dataset vanished.
 	if m.panel != "ARC" && (focus != m.focusID() || m.selected() == nil) {
 		m.setPanel("")
-	} else {
-		m.setPanel(m.panel)
+		return nil
 	}
+	m.setPanel(m.panel)
+	return m.ensurePanelDetails()
 }
 
 func (m *browser) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -371,7 +498,7 @@ func (m *browser) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollHelp("")
 		m.fit()
 	case result:
-		m.finish(v)
+		return m, m.finish(v)
 	case tick:
 		if v.job == m.active {
 			m.frame++
@@ -434,8 +561,7 @@ func (m *browser) key(k string) tea.Cmd {
 		return nil
 	}
 	if k == "i" && m.prefs.Advanced && m.prefs.ShowZDB && !m.help && m.modal == "" && m.setup == nil && m.active == nil && m.inv != nil && (m.panel == "" || m.panel == "Files" || m.panel == "Snapshots") {
-		m.openInspector()
-		return nil
+		return m.openInspector()
 	}
 	if m.setup != nil && k != "ctrl+c" {
 		if (m.width < 68 || m.height < 10) && k != "esc" && k != "q" {
@@ -535,9 +661,12 @@ func (m *browser) key(k string) tea.Cmd {
 		return nil
 	}
 	if k == "esc" && m.active != nil {
+		wasLoading := m.loading
 		m.stop()
 		m.notice = "Dry run canceled"
-		if m.panel == "bands" {
+		if wasLoading {
+			m.notice = "Load canceled"
+		} else if m.panel == "bands" {
 			m.notice = "Cache read canceled"
 		}
 		return nil
@@ -569,6 +698,7 @@ func (m *browser) key(k string) tea.Cmd {
 		}
 		if d != nil || k == "A" {
 			m.setPanel(panel)
+			return m.ensurePanelDetails()
 		}
 		return nil
 	}
@@ -597,10 +727,12 @@ func (m *browser) key(k string) tea.Cmd {
 			return nil
 		case m.dir != "" && m.rows[m.list.at-1].part == snapshots:
 			m.setPanel("Snapshots")
+			return m.ensurePanelDetails()
 		case m.dir != "" && m.rows[m.list.at-1].part == own && d.Type == "filesystem":
 			return m.openFiles(false)
 		case m.dir != "" && (m.rows[m.list.at-1].part != "" || len(d.Children) == 0 && d.Type != "filesystem"):
 			m.setPanel("Properties")
+			return m.ensurePanelDetails()
 		default:
 			m.open(d.Name, "")
 		}

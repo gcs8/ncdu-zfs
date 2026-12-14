@@ -2,13 +2,18 @@ package zfs
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
 func TestVdevClasses(t *testing.T) {
@@ -450,4 +455,80 @@ errors: 3 data errors, use '-v' for a list
 			t.Errorf("%s: %v %q", pool, err, rows)
 		}
 	}
+}
+
+func TestRunBoundedCapAndCancel(t *testing.T) {
+	var cur, peak atomic.Int32
+	gate, started := make(chan struct{}), make(chan struct{}, 10)
+	tasks := make([]func(context.Context) error, 8)
+	for i := range tasks {
+		tasks[i] = func(ctx context.Context) error {
+			n := cur.Add(1)
+			defer cur.Add(-1)
+			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+			}
+			started <- struct{}{}
+			<-gate
+			return nil
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- runBounded(t.Context(), tasks) }()
+	for range maxConcurrency {
+		<-started
+	}
+	close(gate)
+	if err := <-done; err != nil || peak.Load() > maxConcurrency {
+		t.Fatalf("cap violated: peak=%d limit=%d err=%v", peak.Load(), maxConcurrency, err)
+	}
+	boom := errors.New("boom")
+	sib := make(chan struct{})
+	err := runBounded(t.Context(), []func(context.Context) error{
+		func(ctx context.Context) error { <-ctx.Done(); close(sib); return ctx.Err() },
+		func(ctx context.Context) error { return boom },
+	})
+	<-sib
+	if !errors.Is(err, boom) {
+		t.Fatalf("lost root error: %v", err)
+	}
+}
+
+type fakeSnapRunner struct {
+	snaps  map[string]string
+	probed atomic.Int32
+}
+
+func (f *fakeSnapRunner) Run(_ context.Context, a []string) (runner.Result, error) {
+	var out strings.Builder
+	for _, ds := range a[8:] {
+		f.probed.Add(1)
+		out.WriteString(f.snaps[ds])
+	}
+	return runner.Result{Stdout: []byte(out.String())}, nil
+}
+
+func TestCollectTopSnapshotsPrunesAndKeepsUnknowns(t *testing.T) {
+	ds, f := map[string]*model.Dataset{}, &fakeSnapRunner{snaps: map[string]string{}}
+	for i := range 35 {
+		name, ubs := fmt.Sprintf("tank/d%02d", i), fmt.Sprintf("%d", (35-i)*100)
+		if i == 34 {
+			ubs = "-" // unknown usedbysnapshots must always be probed
+		}
+		ds[name] = &model.Dataset{Name: name, Props: model.Properties{"usedbysnapshots": {Value: ubs}}}
+		if i < 12 {
+			f.snaps[name] = fmt.Sprintf("%s@s1\x09%d\n", name, (35-i)*100)
+		} else if i == 34 {
+			f.snaps[name] = name + "@s1\x0999999\n"
+		}
+	}
+	snaps, err := (Collector{Runner: f}).collectTopSnapshots(t.Context(), ds, "")
+	if err != nil || int(f.probed.Load()) >= len(ds) {
+		t.Fatalf("probed %d/%d, err=%v", f.probed.Load(), len(ds), err)
+	}
+	for _, s := range snaps {
+		if s.Name == "tank/d34@s1" && s.Used != nil && *s.Used == 99999 {
+			return
+		}
+	}
+	t.Fatal("skipped dataset with unknown usedbysnapshots")
 }

@@ -31,10 +31,10 @@ type inspector struct {
 
 var inspectorTabs = []string{"Info", "Blocks", "Encoding", "Placement", "Age"}
 
-func (m *browser) openInspector() {
+func (m *browser) openInspector() tea.Cmd {
 	d, pool := m.selected(), m.selectedPool()
 	if d == nil || pool == nil {
-		return
+		return nil
 	}
 	s := zfs.BlockScope{Pool: pool.Name, PoolGUID: pool.GUID, Name: d.Name, GUID: d.Props["guid"].Value,
 		Volume: d.Type == "volume", Host: m.metadata.Host, Build: m.inv.Version, Sudo: m.metadata.Sudo}
@@ -42,7 +42,7 @@ func (m *browser) openInspector() {
 	switch m.panel {
 	case "Snapshots":
 		if m.detail.at >= len(d.Snapshots) {
-			return
+			return nil
 		}
 		snap := d.Snapshots[m.index(m.detail.at)]
 		s.Name = snap.Name
@@ -52,7 +52,7 @@ func (m *browser) openInspector() {
 	case "Files":
 		f := m.files
 		if f.dir == nil || m.detail.at == 0 || m.detail.at > len(f.dir.Children) {
-			return
+			return nil
 		}
 		s.Tree = f.tree
 		s.Parents = append(slices.Clone(f.parents), f.dir)
@@ -62,6 +62,7 @@ func (m *browser) openInspector() {
 	}
 	m.notice = ""
 	m.inspector = &inspector{d: d, scope: s, label: report.Text(label), allocation: allocated}
+	return m.ensureDetails(d, true, false, false)
 }
 
 func (m *browser) inspectorKey(k string) tea.Cmd {

@@ -1081,3 +1081,39 @@ func TestMeterARCOverTarget(t *testing.T) {
 		t.Fatal("clamped raw value or invented missing MFU")
 	}
 }
+
+type lazyRunner struct{ calls int }
+
+func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
+	l.calls++
+	if a[1] == "get" {
+		return runner.Result{Stdout: []byte("tank\x09type\x09-\x09filesystem\ntank\x09app:extra\x09local\x09ok\n")}, nil
+	}
+	return runner.Result{Stdout: []byte("tank@s1\x091\x0910\x091700000000\x094096\x094096\x094096\x094096\x091.00\x090\x09-\x09off\n")}, nil
+}
+
+func TestLazyPanelDetailsCache(t *testing.T) {
+	lr := &lazyRunner{}
+	d := &model.Dataset{Name: "tank", Type: "filesystem", Props: model.Properties{"type": {Value: "filesystem"}}, PartialProps: true, SnapsPending: true}
+	m := newBrowser(t.Context(), zfs.Collector{Runner: lr}, "")
+	m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "tank", Root: d}}, Datasets: map[string]*model.Dataset{"tank": d}}
+	m.open("", "tank")
+	run := func(cmd tea.Cmd) {
+		for _, sub := range cmd().(tea.BatchMsg) {
+			if msg, ok := sub().(result); ok {
+				m.finish(msg)
+			}
+		}
+	}
+	run(m.key("i"))
+	m.setPanel("")
+	if d.PartialProps || d.Props["app:extra"].Value != "ok" || m.key("i") != nil || lr.calls != 1 {
+		t.Fatalf("props lazy/cache: partial=%v calls=%d", d.PartialProps, lr.calls)
+	}
+	m.setPanel("")
+	run(m.key("t"))
+	m.setPanel("")
+	if d.SnapsPending || len(d.Snapshots) != 1 || m.key("t") != nil || lr.calls != 2 {
+		t.Fatalf("snaps lazy/cache: pending=%v len=%d calls=%d", d.SnapsPending, len(d.Snapshots), lr.calls)
+	}
+}
