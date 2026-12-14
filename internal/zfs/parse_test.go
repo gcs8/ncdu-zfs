@@ -479,6 +479,56 @@ func baseStub(cmd string) (runner.Result, bool) {
 	return runner.Result{}, false
 }
 
+func TestSnapshotRecheck(t *testing.T) {
+	listed := map[*model.Dataset][]*model.Snapshot{
+		{Name: "tank/d"}: {
+			{Bookmark: model.Bookmark{Name: "tank/d@old", GUID: "1", CreateTXG: new(int64(9))}},
+			{Bookmark: model.Bookmark{Name: "tank/d@keep", GUID: "2", CreateTXG: new(int64(10))}},
+		},
+		{Name: "tank/empty"}: nil,
+	}
+	const keep = "tank/d@keep\t2\t10\n"
+	for _, tc := range []struct {
+		rows string
+		want error
+	}{
+		{keep + "tank/d@auto\t3\t11\n", nil}, // create and prune
+		{keep, nil},
+		{keep + "tank/d@old\t1\t11\n", ErrDatasetChanged},
+		{keep + "tank/d@new\t3\t10\n", ErrDatasetChanged},
+		{keep + "tank/empty@new\t4\t12\n", ErrDatasetChanged},
+		{"tank/d@auto\t3\t11\n", ErrDatasetChanged},
+		{"", ErrDatasetChanged},
+	} {
+		c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
+			return runner.Result{Stdout: []byte(tc.rows)}, nil
+		})}
+		if err := c.CheckSnapshotIdentities(t.Context(), listed); !errors.Is(err, tc.want) {
+			t.Errorf("recheck %q: got %v, want %v", tc.rows, err, tc.want)
+		}
+	}
+}
+
+func TestSnapshotRecheckBatches(t *testing.T) {
+	listed := make(map[*model.Dataset][]*model.Snapshot)
+	for n := range 100 {
+		listed[&model.Dataset{Name: fmt.Sprintf("tank/%s%d", strings.Repeat("x", 200), n)}] = nil
+	}
+	remaining := len(listed)
+	c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		if len(strings.Join(a[9:], " ")) > maxBatchArgBytes {
+			t.Error("oversized snapshot check")
+		}
+		if remaining -= len(a[9:]); remaining > 0 {
+			return runner.Result{}, nil
+		}
+		return runner.Result{Exit: 1, Stderr: []byte("cannot open '" + a[9] + "': dataset does not exist\n")}, nil
+	})}
+	if err := c.CheckSnapshotIdentities(t.Context(), listed); !errors.Is(err, ErrDatasetChanged) {
+		t.Errorf("missing dataset: %v", err)
+	}
+}
+
 func TestRunBoundedCapAndCancel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var cur, peak atomic.Int32

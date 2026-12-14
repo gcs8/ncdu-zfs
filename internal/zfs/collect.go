@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -293,9 +294,20 @@ func collectChunks[T any](ctx context.Context, c Collector, items []string, fn f
 	return parts, c.runTasks(ctx, tasks)
 }
 
+// ErrDatasetChanged means a lazy read no longer describes the selected inventory row.
+var ErrDatasetChanged = errors.New("dataset changed")
+
 // DatasetID identifies a dataset instance by its type, immutable GUID, and clone origin.
 type DatasetID struct {
 	Type, GUID, Origin string
+}
+
+func (c Collector) identityList(ctx context.Context, argv []string) (runner.Result, error) {
+	r, err := c.run(ctx, argv)
+	if canFallback(ctx, err) && bytes.HasSuffix(bytes.TrimSpace(r.Stderr), []byte(": dataset does not exist")) {
+		return r, ErrDatasetChanged
+	}
+	return r, err
 }
 
 // DatasetIdentities reads the current type, GUID, and origin for one or more datasets.
@@ -308,17 +320,20 @@ func (c Collector) DatasetIdentities(ctx context.Context, names ...string) (map[
 			return nil, fmt.Errorf("invalid dataset %q", name)
 		}
 	}
-	r, err := c.run(ctx, append([]string{"zfs", "list", "-Hp", "-d", "0", "-o", "name,type,guid,origin"}, names...))
-	if err != nil {
-		return nil, err
-	}
 	ids := make(map[string]DatasetID, len(names))
-	err = rows(r.Stdout, 4, func(f []string) error {
-		ids[f[0]] = DatasetID{Type: f[1], GUID: f[2], Origin: f[3]}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("parse dataset identities: %w", err)
+	// A cached source may have more dependent clones than fit in one argv.
+	for _, batch := range chunkOperands(names, 1) {
+		r, err := c.identityList(ctx, append([]string{"zfs", "list", "-Hp", "-d", "0", "-o", "name,type,guid,origin"}, batch...))
+		if err != nil {
+			return nil, err
+		}
+		err = rows(r.Stdout, 4, func(f []string) error {
+			ids[f[0]] = DatasetID{Type: f[1], GUID: f[2], Origin: f[3]}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("parse dataset identities: %w", err)
+		}
 	}
 	return ids, nil
 }
@@ -355,6 +370,74 @@ func (c Collector) DatasetSnapshots(ctx context.Context, name string) ([]*model.
 		}
 	}
 	return snaps, nil
+}
+
+// CheckSnapshotIdentities rechecks a batch after the dataset post-check.
+// An entire rename-and-restore can fit between the two dataset reads.
+func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*model.Dataset][]*model.Snapshot) error {
+	if len(listed) == 0 {
+		return nil
+	}
+	type snapshotSet struct {
+		byName  map[string]*model.Snapshot
+		maxTXG  int64
+		matched bool
+	}
+	sets := make(map[string]*snapshotSet, len(listed))
+	for ds, snaps := range listed {
+		if !runner.ValidDataset(ds.Name) {
+			return fmt.Errorf("invalid dataset %q", ds.Name)
+		}
+		set := &snapshotSet{byName: make(map[string]*model.Snapshot, len(snaps))}
+		sets[ds.Name] = set
+		for _, s := range snaps {
+			if set.byName[s.Name] != nil || s.GUID == "" || s.GUID == "-" || s.CreateTXG == nil {
+				return ErrDatasetChanged
+			}
+			set.byName[s.Name] = s
+			set.maxTXG = max(set.maxTXG, *s.CreateTXG)
+		}
+	}
+	names := slices.Sorted(maps.Keys(sets)) // stable argv for record/replay
+	for _, batch := range chunkOperands(names, 1) {
+		argv := append([]string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,guid,createtxg"}, batch...)
+		if useLegacy(c.Runner, argv) {
+			continue // older recordings have no independent second listing
+		}
+		r, err := c.identityList(ctx, argv)
+		if err != nil {
+			return err
+		}
+		err = rows(r.Stdout, 3, func(f []string) error {
+			ds, _, ok := strings.Cut(f[0], "@")
+			set := sets[ds]
+			txg, err := strconv.ParseInt(f[2], 10, 64)
+			if !ok || set == nil || len(set.byName) == 0 || err != nil || f[1] == "" || f[1] == "-" {
+				return ErrDatasetChanged
+			}
+			if s, listed := set.byName[f[0]]; listed {
+				if s == nil || s.GUID != f[1] || *s.CreateTXG != txg {
+					return ErrDatasetChanged
+				}
+				set.matched = true
+			} else if txg <= set.maxTXG {
+				return ErrDatasetChanged
+			}
+			set.byName[f[0]] = nil // reject duplicate rows
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		// Pruning is fine as long as one unique snapshot still ties each
+		// nonempty listing to the dataset seen after the identity check.
+		for _, name := range batch {
+			if set := sets[name]; len(set.byName) != 0 && !set.matched {
+				return ErrDatasetChanged
+			}
+		}
+	}
+	return nil
 }
 
 // Dataset reads only the requested dataset and its immediate snapshots.
