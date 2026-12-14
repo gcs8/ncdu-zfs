@@ -2,11 +2,18 @@ package analyze
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -61,9 +68,9 @@ func TestBlockOwnership(t *testing.T) {
 
 func TestSampledTarget(t *testing.T) {
 	d := history(1025)
-	calls := 0
+	var calls atomic.Int32
 	dry := func(_ context.Context, _, _, last string) (int64, error) {
-		calls++
+		calls.Add(1)
 		n, _ := strconv.ParseInt(last, 10, 64)
 		if n >= 800 {
 			n += 10000
@@ -74,13 +81,14 @@ func TestSampledTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls > 24 || len(c.Points) != calls || c.Minimum.N != 301 || c.Points[0].N != 1 || c.Points[calls-1].N != 1025 {
+	got := int(calls.Load())
+	if got > 24 || len(c.Points) != got || c.Minimum.N != 301 || c.Points[0].N != 1 || c.Points[got-1].N != 1025 {
 		t.Fatalf("lost target or exceeded budget: %+v", c)
 	}
-	calls = 0
+	calls.Store(0)
 	search, err := Reclaim(t.Context(), d, dry, Options{SearchOnly: true, Target: 800})
-	if err != nil || search.Minimum == nil || search.Minimum.N != 800 || calls > 12 {
-		t.Fatalf("target bisection: %+v, %d calls: %v", search.Minimum, calls, err)
+	if err != nil || search.Minimum == nil || search.Minimum.N != 800 || calls.Load() > 12 {
+		t.Fatalf("target bisection: %+v, %d calls: %v", search.Minimum, calls.Load(), err)
 	}
 	for _, p := range c.Points {
 		if p.N == 800 && p.Marginal != nil && *p.Marginal == 10001 {
@@ -201,5 +209,201 @@ func TestRaidzPadding(t *testing.T) {
 	d, q, p := raidz(4, 1, 12)
 	if d != 32 || q != 11 || p != 1 {
 		t.Fatal(d, q, p)
+	}
+}
+
+func TestReclaimConcurrencyCapAndCancel(t *testing.T) {
+	d := history(12)
+	synctest.Test(t, func(t *testing.T) {
+		var cur, peak atomic.Int32
+		gate := make(chan struct{})
+		dry := func(_ context.Context, _, _, last string) (int64, error) {
+			n := cur.Add(1)
+			defer cur.Add(-1)
+			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+			}
+			<-gate
+			v, _ := strconv.ParseInt(last, 10, 64)
+			return v * 1024, nil
+		}
+		done := make(chan Curve, 1)
+		go func() {
+			c, err := Reclaim(t.Context(), d, dry, Options{})
+			if err != nil {
+				t.Errorf("reclaim: %v", err)
+			}
+			done <- c
+		}()
+		synctest.Wait()
+		if got := cur.Load(); got != 3 {
+			close(gate)
+			<-done
+			t.Fatalf("cap=%d want 3", got)
+		}
+		close(gate)
+		c := <-done
+		if peak.Load() > 3 || len(c.Points) != 12 || c.Points[11].Reclaim != 12*1024 {
+			t.Fatalf("cap=%d points=%d", peak.Load(), len(c.Points))
+		}
+	})
+	boom := errors.New("probe failed")
+	var sibCanceled atomic.Bool
+	_, err := Reclaim(t.Context(), d, func(ctx context.Context, _, _, last string) (int64, error) {
+		if last == "2" {
+			return 0, boom
+		}
+		<-ctx.Done()
+		sibCanceled.Store(true)
+		return 0, ctx.Err()
+	}, Options{})
+	if !sibCanceled.Load() || !errors.Is(err, boom) {
+		t.Fatalf("cancel=%v err=%v", sibCanceled.Load(), err)
+	}
+	// Sampled adaptive selection must match base's sequential walk (Astra 458-snap curve:
+	// resolves point 455 and does not select 122).
+	curve458 := history(458)
+	got458, err := Reclaim(t.Context(), curve458, func(_ context.Context, _, _, last string) (int64, error) {
+		n, _ := strconv.Atoi(last)
+		extra := 0
+		if n >= 455 {
+			extra = 60
+		}
+		return int64(2*n+30*(n/5)+extra) << 20, nil
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	has455, has122 := false, false
+	for _, p := range got458.Points {
+		has455 = has455 || p.N == 455
+		has122 = has122 || p.N == 122
+	}
+	if !has455 || has122 {
+		t.Fatalf("sampled walk diverged from base: has455=%v has122=%v", has455, has122)
+	}
+	// ErrRecord from exclusive output collision must win over concurrent exit 1.
+	recErrDir := filepath.Join(t.TempDir(), "rec-err")
+	entered2 := make(chan struct{})
+	recErr, err := runner.NewRecord(recErrDir, reclaimRunFunc(func(ctx context.Context, a []string) (runner.Result, error) {
+		if strings.HasSuffix(a[len(a)-1], "%1") {
+			<-entered2
+			return runner.Result{Exit: 1, Stderr: []byte("dataset unavailable")}, nil
+		}
+		close(entered2)
+		<-ctx.Done()
+		return runner.Result{Exit: -1}, fmt.Errorf("%w: %w", runner.ErrTransport, ctx.Err())
+	}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(recErrDir, "0001.stdout"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Reclaim(t.Context(), history(2), zfs.Collector{Runner: recErr}.DryRun, Options{}); !errors.Is(err, runner.ErrRecord) {
+		t.Fatalf("ErrRecord masked by concurrent exit 1: %v", err)
+	}
+	// Failing reclaim recordings must replay deterministically (0/200 divergence)
+	// in both sequential replay mode and default Options{} mode.
+	recReplayDir := filepath.Join(t.TempDir(), "rec-replay")
+	var liveActive atomic.Int32
+	allIn := make(chan struct{})
+	recReplay, err := runner.NewRecord(recReplayDir, reclaimRunFunc(func(ctx context.Context, a []string) (runner.Result, error) {
+		if liveActive.Add(1) == 3 {
+			close(allIn)
+		}
+		<-allIn
+		if strings.HasSuffix(a[len(a)-1], "%1") {
+			return runner.Result{Exit: 1, Stderr: []byte("intended error")}, nil
+		}
+		<-ctx.Done()
+		return runner.Result{Exit: -1}, fmt.Errorf("%w: %w", runner.ErrTransport, ctx.Err())
+	}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, liveErr := Reclaim(t.Context(), history(9), zfs.Collector{Runner: recReplay}.DryRun, Options{})
+	if liveErr == nil || !strings.Contains(liveErr.Error(), "intended error") {
+		t.Fatalf("unexpected live error: %v", liveErr)
+	}
+	for _, seq := range []bool{true, false} {
+		for i := range 200 {
+			rp, err := runner.NewReplay(recReplayDir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = Reclaim(t.Context(), history(9), zfs.Collector{Runner: rp}.DryRun, Options{Sequential: seq})
+			rp.Close()
+			if err == nil || !strings.Contains(err.Error(), "intended error") || errors.Is(err, runner.ErrNotRecorded) {
+				t.Fatalf("replay diverged (seq=%v iter=%d): %v", seq, i, err)
+			}
+		}
+	}
+	// Equal-rank ties (simultaneous exit 1 and user cancel) pick the lowest N in
+	// both live and sequential replay, and sequential replay avoids ErrNotRecorded.
+	for _, userCancel := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), fmt.Sprintf("tie-%v", userCancel))
+		ctx, cancel := context.WithCancel(t.Context())
+		var in atomic.Int32
+		lateDone := make(chan struct{})
+		rec, err := runner.NewRecord(dir, reclaimRunFunc(func(c context.Context, a []string) (runner.Result, error) {
+			last := a[len(a)-1]
+			if userCancel {
+				if in.Add(1) == 3 {
+					cancel()
+				}
+				<-c.Done()
+				switch {
+				case strings.HasSuffix(last, "%3"):
+					close(lateDone)
+				case strings.HasSuffix(last, "%1"):
+					<-lateDone
+				}
+				return runner.Result{Exit: -1}, c.Err()
+			}
+			switch {
+			case strings.HasSuffix(last, "%2"):
+				defer close(lateDone)
+				return runner.Result{Exit: 1, Stderr: []byte("two")}, nil
+			case strings.HasSuffix(last, "%1"):
+				<-lateDone
+				return runner.Result{Exit: 1, Stderr: []byte("one")}, nil
+			}
+			<-c.Done()
+			return runner.Result{Exit: -1}, c.Err()
+		}), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, liveErr := Reclaim(ctx, history(9), zfs.Collector{Runner: rec}.DryRun, Options{})
+		cancel()
+		if liveErr == nil || !strings.HasPrefix(liveErr.Error(), "oldest 1:") {
+			t.Fatalf("userCancel=%v live tie-break: %v", userCancel, liveErr)
+		}
+		rp, err := runner.NewReplay(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, repErr := Reclaim(t.Context(), history(9), zfs.Collector{Runner: rp}.DryRun, Options{Sequential: zfs.IsReplay(rp)})
+		rp.Close()
+		if repErr == nil || repErr.Error() != liveErr.Error() || errors.Is(repErr, runner.ErrNotRecorded) {
+			t.Fatalf("userCancel=%v replay=%v want=%v", userCancel, repErr, liveErr)
+		}
+	}
+}
+
+type reclaimRunFunc func(context.Context, []string) (runner.Result, error)
+
+func (f reclaimRunFunc) Run(ctx context.Context, a []string) (runner.Result, error) { return f(ctx, a) }
+
+func BenchmarkReclaimSampled50k(b *testing.B) {
+	d := history(50000)
+	dry := func(_ context.Context, _, _, last string) (int64, error) {
+		n, _ := strconv.ParseInt(last, 10, 64)
+		return n * 4096, nil
+	}
+	for b.Loop() {
+		if _, err := Reclaim(b.Context(), d, dry, Options{Budget: 64}); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -1484,4 +1485,138 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 	if lm.inv.Datasets["tank"].PartialProps || lm.inv.Datasets["tank"].SnapsPending {
 		t.Fatal("legacy replay did not use legacy path")
 	}
+}
+
+func TestReclaimFailedBatchDoesNotSeedCache(t *testing.T) {
+	txg1, txg2 := int64(1), int64(2)
+	d := &model.Dataset{
+		Name: "tank/f",
+		Snapshots: []*model.Snapshot{
+			{Bookmark: model.Bookmark{Name: "tank/f@s1", GUID: "101", CreateTXG: &txg1}, UserRefs: new(int64)},
+			{Bookmark: model.Bookmark{Name: "tank/f@s2", GUID: "102", CreateTXG: &txg2}, UserRefs: new(int64)},
+		},
+	}
+	var attempt int
+	n2Done := make(chan struct{})
+	r := &reclaimStub{fn: func(a []string) runner.Result {
+		target := a[len(a)-1]
+		if attempt == 1 {
+			if strings.HasSuffix(target, "%s2") {
+				close(n2Done)
+				return runner.Result{Stdout: []byte("reclaim\x0910485760\n")}
+			}
+			<-n2Done
+			return runner.Result{Exit: 1, Stderr: []byte("transient")}
+		}
+		if strings.HasSuffix(target, "%s2") {
+			return runner.Result{Stdout: []byte("reclaim\x09104857600\n")}
+		}
+		return runner.Result{Stdout: []byte("reclaim\x090\n")}
+	}}
+	cache := newCache()
+	opt := analyze.Options{Target: 50 << 20, SearchOnly: true}
+	attempt = 1
+	if res := cache.measure(t.Context(), zfs.Collector{Runner: r}, d, opt, nil, &progress{}); res.err == nil {
+		t.Fatal("first attempt should fail")
+	}
+	attempt = 2
+	p := &progress{}
+	res := cache.measure(t.Context(), zfs.Collector{Runner: r}, d, opt, nil, p)
+	if res.err != nil || res.curve == nil || res.curve.Minimum == nil || res.curve.Minimum.Reclaim != 100<<20 || p.cached.Load() != 0 {
+		t.Fatalf("failed batch seeded cache: err=%v cached=%d curve=%+v", res.err, p.cached.Load(), res.curve)
+	}
+	// Rejected measurement (Esc before delivery) must not seed cache ranges or curves.
+	var reply int64 = 10 << 20
+	var calls int
+	r2 := &reclaimStub{fn: func([]string) runner.Result {
+		calls++
+		return runner.Result{Stdout: fmt.Appendf(nil, "reclaim\x09%d\n", reply)}
+	}}
+	d1 := &model.Dataset{
+		Name:      "tank/d",
+		Snapshots: []*model.Snapshot{{Bookmark: model.Bookmark{Name: "tank/d@s1", GUID: "201", CreateTXG: &txg1}, UserRefs: new(int64)}},
+	}
+	m := newBrowser(t.Context(), zfs.Collector{Runner: r2}, "tank/d")
+	m.inv = &model.Inventory{Datasets: map[string]*model.Dataset{"tank/d": d1}}
+	m.setPanel("Snapshots")
+	runWork := func(cmd tea.Cmd) result {
+		for _, sub := range cmd().(tea.BatchMsg) {
+			if msg, ok := sub().(result); ok {
+				return msg
+			}
+		}
+		t.Fatal("missing result")
+		return result{}
+	}
+	enterTarget := func() tea.Cmd {
+		m.key("T")
+		for _, ch := range "50MiB" {
+			m.key(string(ch))
+		}
+		return m.key("enter")
+	}
+	// Run work to completion with 10 MiB, press Esc before delivery, then deliver stale result.
+	stale := runWork(enterTarget())
+	m.key("esc")
+	m.finish(stale)
+	if m.notice != "Dry run canceled" || m.curve != nil || len(m.cache.ranges) != 0 || len(m.cache.curves) != 0 {
+		t.Fatalf("Esc before delivery seeded cache: notice=%q curve=%v ranges=%d curves=%d", m.notice, m.curve, len(m.cache.ranges), len(m.cache.curves))
+	}
+	// Also verify marked-range Esc before delivery does not seed cache.ranges.
+	m.key(" ")
+	staleMark := runWork(m.key("enter"))
+	m.key("esc")
+	m.finish(staleMark)
+	if len(m.cache.ranges) != 0 {
+		t.Fatalf("rejected marked-range seeded cache: %d", len(m.cache.ranges))
+	}
+	m.key("u")
+	// Retry with 100 MiB backend: must not reuse rejected 10 MiB result and must reach 50 MiB target.
+	reply = 100 << 20
+	m.finish(runWork(enterTarget()))
+	if m.curve == nil || m.curve.Minimum == nil || m.curve.Minimum.Reclaim != 100<<20 || m.progress.cached.Load() != 0 {
+		t.Fatalf("retry reused rejected cache: curve=%+v cached=%d calls=%d", m.curve, m.progress.cached.Load(), calls)
+	}
+	// Now that the 100 MiB measurement was accepted, repeating the same target must hit cache.
+	m.finish(runWork(enterTarget()))
+	if m.progress.cached.Load() == 0 {
+		t.Fatal("accepted measurement did not populate cache")
+	}
+	// UI reclaim under replay must run sequentially so a user-canceled recording
+	// returns Canceled rather than ErrNotRecorded on unstarted later probes.
+	cancelDir := filepath.Join(t.TempDir(), "ui-canceled")
+	d5 := &model.Dataset{Name: "tank/f"}
+	for i := 1; i <= 5; i++ {
+		txg := int64(i)
+		d5.Snapshots = append(d5.Snapshots, &model.Snapshot{
+			Bookmark: model.Bookmark{Name: fmt.Sprintf("tank/f@s%d", i), GUID: fmt.Sprintf("30%d", i), CreateTXG: &txg},
+			UserRefs: new(int64),
+		})
+	}
+	rec, err := runner.NewRecord(cancelDir, &reclaimStub{fn: func([]string) runner.Result { return runner.Result{Exit: -1} }, err: context.Canceled}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cctx, ccancel := context.WithCancel(t.Context())
+	ccancel()
+	for i := 1; i <= 3; i++ {
+		_, _ = (zfs.Collector{Runner: rec}).DryRun(cctx, "tank/f", "s1", fmt.Sprintf("s%d", i))
+	}
+	rp, err := runner.NewReplay(cancelDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rp.Close()
+	if res := newCache().measure(t.Context(), zfs.Collector{Runner: rp}, d5, analyze.Options{}, nil, &progress{}); !errors.Is(res.err, context.Canceled) || errors.Is(res.err, runner.ErrNotRecorded) {
+		t.Fatalf("UI replay of canceled reclaim: %v", res.err)
+	}
+}
+
+type reclaimStub struct {
+	fn  func([]string) runner.Result
+	err error
+}
+
+func (s *reclaimStub) Run(_ context.Context, a []string) (runner.Result, error) {
+	return s.fn(a), s.err
 }

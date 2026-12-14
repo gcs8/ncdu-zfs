@@ -202,6 +202,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	opt.Sequential = zfs.IsReplay(r)
 	curve, err := analyze.Reclaim(ctx, d, c.DryRun, opt)
 	if err != nil {
 		return err

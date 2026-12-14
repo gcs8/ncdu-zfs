@@ -362,17 +362,26 @@ func (c Collector) Dataset(ctx context.Context, name string) (*model.Dataset, er
 	if !runner.ValidDataset(name) {
 		return nil, fmt.Errorf("invalid dataset %q", name)
 	}
-	props, err := c.properties(ctx, datasetGet, map[string]bool{name: true}, nil, name)
+	var (
+		props map[string]model.Properties
+		snaps []*model.Snapshot
+	)
+	err := c.runTasks(ctx, []func(context.Context) error{
+		func(ctx context.Context) (e error) {
+			props, e = c.properties(ctx, datasetGet, map[string]bool{name: true}, nil, name)
+			return e
+		},
+		func(ctx context.Context) (e error) {
+			snaps, e = collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, name)
+			return e
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
 	p, ok := props[name]
 	if !ok {
 		return nil, fmt.Errorf("unknown dataset %q", name)
-	}
-	snaps, err := collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, name)
-	if err != nil {
-		return nil, err
 	}
 	d := &model.Dataset{Name: name, Type: p["type"].Value, Props: p}
 	i := model.Inventory{Datasets: map[string]*model.Dataset{name: d}}

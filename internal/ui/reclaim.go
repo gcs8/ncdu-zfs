@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"math/bits"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -98,15 +99,22 @@ func keyFor(d *model.Dataset, r span) (rangeKey, bool) {
 	return rangeKey{d.Name, a, b}, a != "" && b != "" && a != "-" && b != "-"
 }
 
-// The runner token serializes access. Refresh swaps in a fresh cache, so
-// even a late completion cannot populate another inventory's results.
+// Only the Bubble Tea event loop writes to the cache (in finish, after
+// accepting a measurement); the single background job reads it while
+// serialized by the browser's idle token and stages new entries.
 type reclaimCache struct {
 	ranges map[rangeKey]int64
 	curves map[curveKey]*analyze.Curve
 }
 
+type reclaimUpdate struct {
+	ranges map[rangeKey]int64
+	key    curveKey
+	curve  *analyze.Curve
+}
+
 func newCache() *reclaimCache {
-	return &reclaimCache{make(map[rangeKey]int64), make(map[curveKey]*analyze.Curve)}
+	return &reclaimCache{ranges: make(map[rangeKey]int64), curves: make(map[curveKey]*analyze.Curve)}
 }
 
 // Before any dry run, observed command latency provides a rough baseline.
@@ -134,7 +142,7 @@ type progress struct {
 	planned       int
 	upper         bool
 	calls, cached atomic.Int64
-	elapsed       time.Duration // read only after result delivery
+	elapsed       atomic.Int64 // cumulative probe duration in nanoseconds
 }
 
 func prefix(d *model.Dataset) int {
@@ -172,26 +180,32 @@ func (p *progress) status() string {
 	return fmt.Sprintf("Dry runs %d/%s  ·  %d cached  ·  Esc cancel", p.calls.Load()+hits, count, hits)
 }
 
-// Only the background command touches the cache or calls ZFS. Never cache
-// failed probes or infer an unknown value from the absence of a cache entry.
+// Only the background command reads the cache or calls ZFS. Stage probe
+// results per measurement and return them for finish to publish only if accepted.
 func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *model.Dataset, opt analyze.Options, marked *span, p *progress) result {
 	out := result{job: ctx}
 	snaps := d.Snapshots
-	probe := func(r span) (int64, error) {
+	var stageMu sync.Mutex
+	staged := make(map[rangeKey]int64)
+	probe := func(pctx context.Context, r span) (int64, error) {
 		key, ok := keyFor(d, r)
-		if v, found := cache.ranges[key]; ok && found {
-			p.cached.Add(1)
-			return v, nil
+		if ok {
+			if v, found := cache.ranges[key]; found {
+				p.cached.Add(1)
+				return v, nil
+			}
 		}
 		start := time.Now()
-		n, err := c.DryRun(ctx, d.Name, snaps[r.first].ShortName(), snaps[r.last].ShortName())
+		n, err := c.DryRun(pctx, d.Name, snaps[r.first].ShortName(), snaps[r.last].ShortName())
 		if err != nil {
 			return 0, err
 		}
-		p.elapsed += time.Since(start)
+		p.elapsed.Add(int64(time.Since(start)))
 		p.calls.Add(1)
 		if ok {
-			cache.ranges[key] = n
+			stageMu.Lock()
+			staged[key] = n
+			stageMu.Unlock()
 		}
 		return n, nil
 	}
@@ -204,8 +218,17 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 			}
 			return out
 		}
-		n, err := probe(*marked)
-		out.freed, out.err = &n, err
+		n, err := probe(ctx, *marked)
+		if err != nil {
+			out.err = err
+			return out
+		}
+		if err := ctx.Err(); err != nil {
+			out.err = err
+			return out
+		}
+		out.reclaim = &reclaimUpdate{ranges: staged}
+		out.freed = &n
 		return out
 	}
 	k := prefix(d)
@@ -214,7 +237,8 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 	if k > 0 {
 		key.rangeKey, valid = keyFor(d, span{0, k - 1})
 	}
-	if saved := cache.curves[key]; valid && saved != nil && (!saved.Sampled || saved.Target == opt.Target) {
+	saved := cache.curves[key]
+	if valid && saved != nil && (!saved.Sampled || saved.Target == opt.Target) {
 		// A full curve answers every new target without dropping known held values.
 		curve := *saved
 		curve.Target, curve.Minimum = opt.Target, nil
@@ -235,8 +259,9 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 	for i, s := range snaps[:k] {
 		indices[s.ShortName()] = i
 	}
-	curve, err := analyze.Reclaim(ctx, d, func(_ context.Context, _, _, last string) (int64, error) {
-		return probe(span{0, indices[last]})
+	opt.Sequential = zfs.IsReplay(c.Runner)
+	curve, err := analyze.Reclaim(ctx, d, func(pctx context.Context, _, _, last string) (int64, error) {
+		return probe(pctx, span{0, indices[last]})
 	}, opt)
 	if err != nil {
 		out.err = err
@@ -254,9 +279,11 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 		out.err = err
 		return out
 	}
+	upd := &reclaimUpdate{ranges: staged}
 	if valid {
-		cache.curves[key] = &curve
+		upd.key, upd.curve = key, &curve
 	}
+	out.reclaim = upd
 	out.curve = &curve
 	return out
 }
