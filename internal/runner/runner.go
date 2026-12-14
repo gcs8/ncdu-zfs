@@ -298,8 +298,11 @@ func isZDB(a []string) bool {
 // The login shell may not be sh. Pass the fixed script as one argument to
 // /bin/sh and the checked argv as positional parameters, never shell source.
 // Save ssh stdin before backgrounding: POSIX sh can give async jobs /dev/null.
+// Close spare descriptors too: bsd-csh leaves stdout and stderr copies
+// on 4 and 5, which would keep SSH open for the watchdog sleep.
 const watchCommand = `exec 3<&0; "$@" </dev/null 3<&- & pid=$!; ` +
-	`(IFS= read -r line; kill -TERM "$pid" && sleep 2 && kill -KILL "$pid") <&3 >/dev/null 2>&1 & wd=$!; ` +
+	`(IFS= read -r line; kill -TERM "$pid" && sleep 2 && kill -KILL "$pid") ` +
+	`<&3 3<&- >/dev/null 2>&1 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- & wd=$!; ` +
 	waitWatched
 const waitWatched = `wait "$pid" 2>/dev/null; rc=$?; kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null; exit "$rc"`
 
@@ -394,6 +397,15 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 		defer pipe.Close()
 		cmd.Cancel = pipe.Close
 		cmd.WaitDelay = 3 * time.Second
+		if ctx.Value(pollKey{}) == true {
+			deadline, _ := ctx.Deadline()
+			cmd.Cancel = func() error {
+				// os/exec starts WaitDelay after Cancel returns. Fit the grace
+				// period inside the poll budget; zero would disable the timer.
+				cmd.WaitDelay = max(time.Nanosecond, min(cmd.WaitDelay, time.Until(deadline)))
+				return pipe.Close()
+			}
+		}
 	}
 	start := time.Now()
 	var err error

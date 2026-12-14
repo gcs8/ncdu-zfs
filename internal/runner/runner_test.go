@@ -537,6 +537,27 @@ func TestMeterAllowlist(t *testing.T) {
 	}
 }
 
+func TestRemoteMeterDeadline(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	// A stalled SSH client never reacts to stdin EOF.
+	if err := os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSSH("lab", 0, 0, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(s.dir)
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = Poll(ctx, s, []string{"zpool", "iostat", "-Hpvy", "tank", "1", "1"})
+	if elapsed := time.Since(start); !errors.Is(err, context.DeadlineExceeded) || elapsed >= time.Second || len(s.slots) != 0 {
+		t.Fatalf("poll returned after %v with %v, %d slots held", elapsed, err, len(s.slots))
+	}
+}
+
 func TestRemoteMeter(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
@@ -553,8 +574,7 @@ func TestRemoteMeter(t *testing.T) {
 		got, err := Poll(t.Context(), s, []string{"zpool", "iostat", "-Hpvly", "lab pool", "1", "1"})
 		text := string(got.Stdout)
 		if err != nil || !strings.Contains(text, "-S\n"+s.control()+"\n-o\nControlMaster=auto\n") ||
-			!strings.Contains(text, `exec env -i PATH="$PATH":/usr/sbin:/sbin:/usr/local/sbin LC_ALL=C `) ||
-			!strings.Contains(text, `'zpool' 'iostat' '-Hpvly' 'lab pool' '1' '1'`) {
+			!strings.Contains(text, `exec env -i PATH="$PATH":/usr/sbin:/sbin:/usr/local/sbin LC_ALL=C '/bin/sh' '-c' `+Quote(watchCommand)+` 'watch-zpool' 'zpool' 'iostat' '-Hpvly' 'lab pool' '1' '1'`) {
 			t.Fatal(text, err)
 		}
 	}
@@ -679,7 +699,8 @@ func testRemoteWatchCancel(t *testing.T, name string, run func(context.Context, 
 	}
 	// Forward stdin like sshd into a separate child PID so WaitDelay killing
 	// fake ssh cannot reap the child if the remote EOF watchdog is removed.
-	write("ssh", `for arg do :; done; exec 4<&0; /bin/sh -c "$arg" <&4 4<&- & wait $!`)
+	// Linux bsd-csh also passes copies of stdout and stderr to the wrapper.
+	write("ssh", `for arg do :; done; exec 3<&0; /bin/sh -c "$arg" <&3 4>&1 5>&2 & wait $!`)
 	write(name, `echo $$ > "`+pidFile+`.tmp" && mv "`+pidFile+`.tmp" "`+pidFile+`"; exec /bin/sleep 30`)
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	s, err := NewSSH("test", 5*time.Second, 0, 0, false)
