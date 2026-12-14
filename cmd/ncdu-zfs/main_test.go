@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -138,7 +139,43 @@ func TestReplay(t *testing.T) {
 	if steps != 12 || len(churn.Points) > 64 {
 		t.Errorf("resolved %d steps in %d calls", steps, len(churn.Points))
 	}
+	// Replaying a user-canceled snapshots recording must stay sequential so
+	// unstarted later probes do not outrank Canceled with ErrNotRecorded.
+	cancelDir := filepath.Join(t.TempDir(), "canceled-snaps")
+	var snapRows strings.Builder
+	for i := 1; i <= 5; i++ {
+		fmt.Fprintf(&snapRows, "tank/f@s%d\x09%d\x09%d\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n", i, i, i)
+	}
+	rec, err := runner.NewRecord(cancelDir, stubRunner(func(ctx context.Context, a []string) (runner.Result, error) {
+		switch a[1] {
+		case "get":
+			return runner.Result{Stdout: []byte("tank/f\x09type\x09-\x09filesystem\n")}, nil
+		case "list":
+			return runner.Result{Stdout: []byte(snapRows.String())}, nil
+		default:
+			return runner.Result{Exit: -1}, ctx.Err()
+		}
+	}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (zfs.Collector{Runner: rec}).Dataset(t.Context(), "tank/f"); err != nil {
+		t.Fatal(err)
+	}
+	cctx, ccancel := context.WithCancel(t.Context())
+	ccancel()
+	for i := 1; i <= 3; i++ {
+		_, _ = (zfs.Collector{Runner: rec}).DryRun(cctx, "tank/f", "s1", fmt.Sprintf("s%d", i))
+	}
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"--replay", cancelDir, "snapshots", "tank/f"}, &out); !errors.Is(err, context.Canceled) || errors.Is(err, runner.ErrNotRecorded) {
+		t.Fatalf("CLI replay of canceled snapshots: %v", err)
+	}
 }
+
+type stubRunner func(context.Context, []string) (runner.Result, error)
+
+func (f stubRunner) Run(ctx context.Context, a []string) (runner.Result, error) { return f(ctx, a) }
 
 func TestMetadataFrom(t *testing.T) {
 	t.Setenv("PATH", t.TempDir()) // offline, even without zpool

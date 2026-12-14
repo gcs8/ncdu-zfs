@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -1581,8 +1582,41 @@ func TestReclaimFailedBatchDoesNotSeedCache(t *testing.T) {
 	if m.progress.cached.Load() == 0 {
 		t.Fatal("accepted measurement did not populate cache")
 	}
+	// UI reclaim under replay must run sequentially so a user-canceled recording
+	// returns Canceled rather than ErrNotRecorded on unstarted later probes.
+	cancelDir := filepath.Join(t.TempDir(), "ui-canceled")
+	d5 := &model.Dataset{Name: "tank/f"}
+	for i := 1; i <= 5; i++ {
+		txg := int64(i)
+		d5.Snapshots = append(d5.Snapshots, &model.Snapshot{
+			Bookmark: model.Bookmark{Name: fmt.Sprintf("tank/f@s%d", i), GUID: fmt.Sprintf("30%d", i), CreateTXG: &txg},
+			UserRefs: new(int64),
+		})
+	}
+	rec, err := runner.NewRecord(cancelDir, &reclaimStub{fn: func([]string) runner.Result { return runner.Result{Exit: -1} }, err: context.Canceled}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cctx, ccancel := context.WithCancel(t.Context())
+	ccancel()
+	for i := 1; i <= 3; i++ {
+		_, _ = (zfs.Collector{Runner: rec}).DryRun(cctx, "tank/f", "s1", fmt.Sprintf("s%d", i))
+	}
+	rp, err := runner.NewReplay(cancelDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rp.Close()
+	if res := newCache().measure(t.Context(), zfs.Collector{Runner: rp}, d5, analyze.Options{}, nil, &progress{}); !errors.Is(res.err, context.Canceled) || errors.Is(res.err, runner.ErrNotRecorded) {
+		t.Fatalf("UI replay of canceled reclaim: %v", res.err)
+	}
 }
 
-type reclaimStub struct{ fn func([]string) runner.Result }
+type reclaimStub struct {
+	fn  func([]string) runner.Result
+	err error
+}
 
-func (s *reclaimStub) Run(_ context.Context, a []string) (runner.Result, error) { return s.fn(a), nil }
+func (s *reclaimStub) Run(_ context.Context, a []string) (runner.Result, error) {
+	return s.fn(a), s.err
+}

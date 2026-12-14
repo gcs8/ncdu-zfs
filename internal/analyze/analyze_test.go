@@ -338,6 +338,57 @@ func TestReclaimConcurrencyCapAndCancel(t *testing.T) {
 			}
 		}
 	}
+	// Equal-rank ties (simultaneous exit 1 and user cancel) pick the lowest N in
+	// both live and sequential replay, and sequential replay avoids ErrNotRecorded.
+	for _, userCancel := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), fmt.Sprintf("tie-%v", userCancel))
+		ctx, cancel := context.WithCancel(t.Context())
+		var in atomic.Int32
+		lateDone := make(chan struct{})
+		rec, err := runner.NewRecord(dir, reclaimRunFunc(func(c context.Context, a []string) (runner.Result, error) {
+			last := a[len(a)-1]
+			if userCancel {
+				if in.Add(1) == 3 {
+					cancel()
+				}
+				<-c.Done()
+				switch {
+				case strings.HasSuffix(last, "%3"):
+					close(lateDone)
+				case strings.HasSuffix(last, "%1"):
+					<-lateDone
+				}
+				return runner.Result{Exit: -1}, c.Err()
+			}
+			switch {
+			case strings.HasSuffix(last, "%2"):
+				defer close(lateDone)
+				return runner.Result{Exit: 1, Stderr: []byte("two")}, nil
+			case strings.HasSuffix(last, "%1"):
+				<-lateDone
+				return runner.Result{Exit: 1, Stderr: []byte("one")}, nil
+			}
+			<-c.Done()
+			return runner.Result{Exit: -1}, c.Err()
+		}), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, liveErr := Reclaim(ctx, history(9), zfs.Collector{Runner: rec}.DryRun, Options{})
+		cancel()
+		if liveErr == nil || !strings.HasPrefix(liveErr.Error(), "oldest 1:") {
+			t.Fatalf("userCancel=%v live tie-break: %v", userCancel, liveErr)
+		}
+		rp, err := runner.NewReplay(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, repErr := Reclaim(t.Context(), history(9), zfs.Collector{Runner: rp}.DryRun, Options{Sequential: zfs.IsReplay(rp)})
+		rp.Close()
+		if repErr == nil || repErr.Error() != liveErr.Error() || errors.Is(repErr, runner.ErrNotRecorded) {
+			t.Fatalf("userCancel=%v replay=%v want=%v", userCancel, repErr, liveErr)
+		}
+	}
 }
 
 type reclaimRunFunc func(context.Context, []string) (runner.Result, error)

@@ -108,7 +108,6 @@ type reclaimCache struct {
 }
 
 type reclaimUpdate struct {
-	cache  *reclaimCache
 	ranges map[rangeKey]int64
 	key    curveKey
 	curve  *analyze.Curve
@@ -228,7 +227,7 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 			out.err = err
 			return out
 		}
-		out.reclaim = &reclaimUpdate{cache: cache, ranges: staged}
+		out.reclaim = &reclaimUpdate{ranges: staged}
 		out.freed = &n
 		return out
 	}
@@ -280,7 +279,7 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 		out.err = err
 		return out
 	}
-	upd := &reclaimUpdate{cache: cache, ranges: staged}
+	upd := &reclaimUpdate{ranges: staged}
 	if valid {
 		upd.key, upd.curve = key, &curve
 	}

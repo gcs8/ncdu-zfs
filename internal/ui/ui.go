@@ -492,7 +492,7 @@ func (m *browser) finish(r result) tea.Cmd {
 		m.notice = r.err.Error()
 		return nil
 	}
-	if r.reclaim != nil && r.reclaim.cache == m.cache {
+	if r.reclaim != nil {
 		maps.Copy(m.cache.ranges, r.reclaim.ranges)
 		if r.reclaim.curve != nil {
 			m.cache.curves[r.reclaim.key] = r.reclaim.curve
