@@ -105,60 +105,476 @@ func TestPropertySources(t *testing.T) {
 		{"tank", "tank", false},
 	} {
 		data := tc.name + "\tatime\tinherited from " + tc.parent + "\toff\n"
-		_, err := ParseProperties([]byte(data), map[string]bool{tc.name: true, "tank/other": true}, nil)
+		_, err := ParseProperties([]byte(data), map[string]bool{tc.name: true}, []string{"atime"})
 		if (err == nil) != tc.valid {
 			t.Errorf("%q from %q: %v", tc.name, tc.parent, err)
 		}
 	}
 }
 
-func TestNewPropertyBlocks(t *testing.T) {
-	const note = "keep\ntank/new\ttype\tlocal\tvolume"
-	const known = "tank\tapp:note\tlocal\t" + note + "\n"
-	dataset := datasetStart(map[string]bool{"tank": true, "lab  pool": true})
-	for _, tc := range []struct {
-		name, first string
-		start       propertyStart
-	}{
-		{"tank/new fs", "type\t-\tfilesystem", dataset},
-		{"tank/vol", "type\t-\tvolume", dataset},
-		{"lab  pool", "size\t-\t1024", poolStart},
-		{"lab  pool/new", "type\t-\tfilesystem", dataset},
-		{"tank/-new", "type\t-\tfilesystem", dataset},
-		{"tank/ lead", "type\t-\tfilesystem", dataset},
+func TestPropertyRows(t *testing.T) {
+	const a = "tank/a\ttype\t-\tfilesystem\n"
+	const b = "tank/b\ttype\t-\tfilesystem\n"
+	const used = "tank/a\tused\t-\t10\n"
+	for _, row := range []string{used + "continued\n", strings.TrimSuffix(used, "\n") + "\textra\n", used + "tank/b\tused\t-\t7\n" + used} {
+		names := map[string]bool{"tank/a": true}
+		if strings.Contains(row, "tank/b") {
+			names["tank/b"] = true
+		}
+		if _, err := ParseProperties([]byte(row), names, []string{"used"}); err == nil {
+			t.Errorf("accepted invalid numeric rows %q", row)
+		}
+	}
+	for _, key := range []string{"bad,key", "all"} {
+		c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
+			return runner.Result{Stdout: []byte("tank\ttype\ntank\t" + key + "\n")}, nil
+		})}
+		if _, err := c.propertyKeys(t.Context(), fullCmd); !errors.Is(err, errAmbiguousProperties) {
+			t.Errorf("accepted key %q: %v", key, err)
+		}
+	}
+	const note = "tank/a\tapp:note\tlocal\thello\n"
+	const mount = "tank/a\tmountpoint\tlocal\t/mnt\n"
+	for label, rows := range map[string]string{
+		"native transition":   a + mount + used + b,
+		"missing next native": a + mount + b,
+		"truncated native":    a + b + "tank/b\tmountpoint\tlocal\t/mnt\n",
+		"mixed headers":       a + "tank/b\tsize\t-\t123\n",
+		"header source":       strings.Replace(a, "\t-\t", "\tlocal\t", 1) + b,
+		"volume transition":   "tank/a\ttype\t-\tvolume\ntank/a\trootcontext\tdefault\tnone\ntank/a\trelatime\tdefault\ton\n" + b,
+		"pool native suffix":  "tank/a\tsize\t-\t1\n" + note + used + "tank/b\tsize\t-\t2\n",
+		"user suffix":         a + note + used + b,
+		"dataset feature":     a + note + "tank/a\tfeature@foo\tlocal\ton\n" + b,
+		"duplicate":           a + note + note + b,
+		"reopened":            a + b + a,
+		"after text":          b + "tank/b\tmountpoint\tlocal\t/mnt\ntank/b\tsharenfs\t-\toff\ntank/b\tchecksum\t-\ton\n" + a,
+		"bad header":          used + b,
+		"non-header start":    used + strings.Replace(used, "tank/a", "tank/b", 1),
+		"unlisted":            a + strings.ReplaceAll(b, "tank/b", "tank/c"),
 	} {
-		block := tc.name + "\t" + tc.first + "\n" + tc.name + "\tguid\t-\t42\n"
-		for _, data := range []string{block + known, known + block} {
-			p, err := ParseProperties([]byte(data), map[string]bool{"tank": true}, tc.start)
-			if err != nil || p[tc.name]["guid"].Value != "42" || p["tank"]["app:note"].Value != note {
-				t.Errorf("%q: %v, %v", data, p, err)
+		if _, err := ParseProperties([]byte(rows), map[string]bool{"tank/a": true, "tank/b": true}, nil); err == nil {
+			t.Errorf("accepted ambiguous recording: %s", label)
+		}
+	}
+}
+
+func TestRecordedProperties(t *testing.T) {
+	const keys = "type,quantastor:name"
+	const a = "tank/a\ttype\t-\tfilesystem\ntank/a\tquantastor:name\tlocal\tfirst\n"
+	const b = "tank/b\ttype\t-\tfilesystem\ntank/b\tquantastor:name\tlocal\tsecond\n"
+	for _, mode := range []string{"targeted", "fallback", "full"} {
+		for _, ambiguous := range []bool{false, true} {
+			dir := t.TempDir()
+			cmd, data := targetCmd+keys+" tank/a tank/b", a+b
+			if mode == "full" {
+				cmd = datasetGet
+			} else if mode == "fallback" {
+				cmd, data = fullCmd+keys, a+strings.ReplaceAll(a, "tank/a", "tank/elsewhere")+b
+			}
+			if ambiguous {
+				data += "tank/b\tused\t-\t1\n"
+			}
+			rec, err := runner.NewRecord(dir, runFunc(func(context.Context, []string) (runner.Result, error) {
+				return runner.Result{Stdout: []byte(data)}, nil
+			}), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = rec.Run(t.Context(), strings.Fields(cmd)); err != nil {
+				t.Fatal(err)
+			}
+			if err = rec.Close(); err != nil {
+				t.Fatal(err)
+			}
+			rp, err := runner.NewReplay(dir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := Collector{Runner: rp}
+			names := map[string]bool{"tank/a": true, "tank/b": true}
+			var r propertyResult
+			if mode == "full" {
+				r, err = c.allProperties(t.Context(), fullCmd, names)
+			} else {
+				r, err = c.collectDatasetProps(t.Context(), names, keys)
+			}
+			rp.Close()
+			if ambiguous {
+				if err == nil || !strings.Contains(err.Error(), "recording contains ambiguous property rows; re-record with this version") {
+					t.Errorf("%s: %v", cmd, err)
+				}
+			} else if err != nil || len(r.props) != 2 || r.props["tank/b"]["quantastor:name"].Value != "second" {
+				t.Errorf("%s: %v %v", cmd, r, err)
 			}
 		}
 	}
-	for _, tc := range []struct {
-		row   string
-		start propertyStart
-	}{
-		{"other/fs\ttype\t-\tfilesystem", dataset},
-		{"tank/bad@name\ttype\t-\tvolume", dataset},
-		{"tank/new\ttype\t-\tsnapshot", dataset},
-		{"-bad\tsize\t-\t1024", poolStart},
-		{"new\tsize\t-\tinvalid", poolStart},
-		{"tank/other\ttype\t-\tfilesystem", nil},
-	} {
-		if p, err := ParseProperties([]byte(known+tc.row+"\n"), map[string]bool{"tank": true}, tc.start); err == nil || p != nil {
-			t.Errorf("accepted ambiguous block %q: %v", tc.row, p)
+}
+
+func TestPropertyChurn(t *testing.T) {
+	for _, stage := range []string{"keys", "values", "explicit", "permission"} {
+		c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+			cmd := strings.Join(a, " ")
+			if r, ok := baseStub(cmd); ok {
+				if cmd == poolList {
+					r.Stdout = append(r.Stdout, bytes.ReplaceAll(r.Stdout, []byte("tank"), []byte("gone"))...)
+				}
+				return r, nil
+			}
+			switch {
+			case a[0] == "zpool" && a[4] == "name,property":
+				data := "tank\tsize\n"
+				if stage == "values" {
+					data += "gone	size\n"
+				} else if stage == "explicit" {
+					data += "gone	size\ngone	comment\n"
+				}
+				return runner.Result{Stdout: []byte(data)}, nil
+			case a[0] == "zpool" && stage == "explicit":
+				if a[len(a)-1] == "gone" {
+					return runner.Result{Exit: 1, Stderr: []byte("cannot open 'gone': no such pool\n")}, nil
+				}
+				return runner.Result{Stdout: []byte("tank	size	-	100\n")}, nil
+			case a[0] == "zpool":
+				return runner.Result{Stdout: []byte("tank\tsize\t-\t100\nnew\tsize\t-\t80\n")}, nil
+			case strings.HasPrefix(cmd, datasetList):
+				return runner.Result{Stdout: []byte("tank\ntank/x\n")}, nil
+			case a[1] == "get":
+				if stage == "permission" {
+					return runner.Result{Exit: 1, Stderr: []byte("cannot open 'tank/x': permission denied\n")}, nil
+				}
+				var b strings.Builder
+				for k := range strings.SplitSeq(a[7], ",") {
+					fmt.Fprintf(&b, "tank\t%s\t-\t10\n", k)
+				}
+				return runner.Result{Stdout: []byte(b.String()), Exit: 1, Stderr: []byte("cannot open 'tank/x': dataset does not exist\n")}, nil
+			}
+			return runner.Result{}, fmt.Errorf("unexpected %q", a)
+		})}
+		i, err := c.CollectUI(t.Context())
+		if stage == "permission" {
+			if err == nil || !strings.Contains(err.Error(), "permission denied") {
+				t.Errorf("expected permission failure: %v", err)
+			}
+			continue
 		}
+		if err != nil || len(i.Pools) != 1 || i.Pools[0].Name != "tank" || len(i.Datasets) != 1 || i.Datasets["tank"].Props["used"].Value != "10" {
+			t.Errorf("%s: %v %v", stage, i, err)
+		}
+	}
+}
+
+func TestTextRetryBudget(t *testing.T) {
+	keys := map[string]string{}
+	names := map[string]bool{}
+	for j := range 256 {
+		n := fmt.Sprintf("tank/d%d", j)
+		names[n] = true
+		keys[n] = fmt.Sprintf("type,used,app:label%d", j%2)
+	}
+	var calls atomic.Int32
+	c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		if strings.HasPrefix(a[7], "app:") {
+			calls.Add(1)
+			return runner.Result{Stdout: bytes.Repeat([]byte("?\n"), len(a[8:]))}, nil
+		}
+		var b strings.Builder
+		for _, n := range a[8:] {
+			fmt.Fprintf(&b, "%s\ttype\t-\tfilesystem\n%s\tused\t-\t42\n", n, n)
+		}
+		return runner.Result{Stdout: []byte(b.String())}, nil
+	})}
+	r, err := c.splitProperties(t.Context(), targetCmd, names, keys, "")
+	i := &model.Inventory{}
+	r.warn(i)
+	if err != nil || calls.Load() > 2+8 || len(i.Warnings) != 1 || !strings.Contains(i.Warnings[0], "256") || !strings.Contains(i.Warnings[0], "tank/d0") || len(i.Warnings[0]) > 130 {
+		t.Fatalf("calls=%d warnings=%d: %v", calls.Load(), len(i.Warnings), err)
+	}
+	for n := range names {
+		if !r.withheld[n] || r.props[n]["used"].Value != "42" {
+			t.Fatalf("lost counters or trusted text: %s", n)
+		}
+	}
+}
+
+func TestTextCollection(t *testing.T) {
+	for _, mode := range []string{"vanished", "budget", "surplus"} {
+		t.Run(mode, func(t *testing.T) {
+			var calls atomic.Int32
+			var names []string
+			for j := range 32 {
+				names = append(names, fmt.Sprintf("tank/d%02d", j))
+			}
+			c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+				cmd := strings.Join(a, " ")
+				if r, ok := baseStub(cmd); ok {
+					if cmd == poolList {
+						r.Stdout = append(r.Stdout, bytes.ReplaceAll(r.Stdout, []byte("tank"), []byte("gone"))...)
+					}
+					return r, nil
+				}
+				var b strings.Builder
+				switch {
+				case a[0] == "zpool" && a[4] == "name,property":
+					b.WriteString("tank\tsize\ntank\tcomment\ngone\tsize\ngone\tcomment\n")
+				case a[0] == "zpool" && a[5] == "size":
+					b.WriteString("tank\tsize\t-\t100\ngone\tsize\t-\t80\n")
+				case a[0] == "zpool":
+					calls.Add(1)
+					if mode == "budget" {
+						b.WriteString("?\n")
+					} else {
+						b.WriteString("tank\tcomment\tlocal\tkeep\n")
+						if mode != "vanished" {
+							b.WriteString("gone\tcomment\tlocal\tok\n")
+						}
+					}
+				case strings.HasPrefix(cmd, datasetList):
+					b.WriteString(strings.Join(names, "\n") + "\n")
+				case a[1] == "get":
+					text := textProperty(strings.Split(a[7], ",")[0])
+					if text {
+						calls.Add(1)
+					}
+					for _, n := range a[8:] {
+						if text && mode == "vanished" && n == "tank/d31" {
+							return runner.Result{Stdout: []byte(b.String()), Exit: 1, Stderr: []byte("cannot open 'tank/d31': dataset does not exist\n")}, nil
+						}
+						if text && (mode == "budget" || mode == "surplus" && n == "tank/d00") {
+							b.WriteString(strings.Repeat("?\n", 9))
+						}
+						for k := range strings.SplitSeq(a[7], ",") {
+							fmt.Fprintf(&b, "%s\t%s\t-\t10\n", n, k)
+						}
+					}
+				default:
+					return runner.Result{}, fmt.Errorf("unexpected %q", a)
+				}
+				return runner.Result{Stdout: []byte(b.String())}, nil
+			})}
+			i, err := c.CollectUI(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "vanished" {
+				if calls.Load() != 2 || len(i.Pools) != 1 || i.Pools[0].Props["comment"].Value != "keep" || len(i.Datasets) != 31 || i.Datasets["tank/d31"] != nil || i.Datasets["tank/d00"].Props["quantastor:name"].Value != "10" || strings.Contains(strings.Join(i.Warnings, " "), TextWarning) {
+					t.Fatalf("calls=%d pools=%d datasets=%d warnings=%v", calls.Load(), len(i.Pools), len(i.Datasets), i.Warnings)
+				}
+				return
+			}
+			if calls.Load() != 10 || len(i.Datasets) != 32 {
+				t.Fatalf("calls=%d datasets=%d", calls.Load(), len(i.Datasets))
+			}
+			if mode == "budget" {
+				if !strings.Contains(strings.Join(i.Warnings, " "), TextWarning+" (2): gone, tank") {
+					t.Fatal(i.Warnings)
+				}
+				return
+			}
+			// Four splits leave one unresolved pair. Every clean half must survive.
+			for _, n := range names[2:] {
+				if i.Datasets[n].Props["quantastor:name"].Value != "10" {
+					t.Fatalf("missing text for %s", n)
+				}
+			}
+		})
+	}
+}
+
+func TestMissingDiagnosticOperand(t *testing.T) {
+	c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
+		return runner.Result{Exit: 1, Stderr: []byte("cannot open 'tank/other': dataset does not exist\n"), Stdout: []byte("tank\ttype\t-\tfilesystem\n")}, nil
+	})}
+	if _, err := c.properties(t.Context(), fullCmd, "type", []string{"tank"}, false); !canFallback(t.Context(), err) {
+		t.Fatalf("unrelated diagnostic accepted: %v", err)
+	}
+}
+
+func TestTextRetryCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	c := Collector{textRetries: new(int), Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		calls++
+		cancel()
+		return runner.Result{Stdout: []byte("tank/a\tapp:k\tlocal\tok\n")}, nil
+	})}
+	err := c.retryText(ctx, targetCmd, "app:k", []string{"tank/a", "tank/b"}, propertyMap{})
+	if !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+func TestAmbiguousPropertyRows(t *testing.T) {
+	const name = "tank/aa a"
+	const sibling = "tank/z"
+	const tsv = "Server notes:\nweb01\tcpu\thigh\t95%"
+	const bad = "999999999999999"
+	deleted := "Share"
+	for key := range strings.SplitSeq(reportProps, ",") {
+		v := "-"
+		if key == "type" {
+			v = "filesystem"
+		} else if key == "used" {
+			v = bad
+		}
+		deleted += "\n" + sibling + "\t" + key + "\t-\t" + v
+	}
+	for _, tc := range []struct {
+		label, key, value, mode string
+		clean                   bool
+	}{
+		{"pool user before features", "", "", "2.2.2", true},
+		{"CORE features", "", "", "2.1.14", true},
+		{"delegated userprop", "org.truenas:description", "Shares\nhost\tpath\tsize\tnote", "ui", true},
+		{"report TSV", "quantastor:sharename", tsv, "report", true},
+		{"UI TSV", "org.truenas:description", tsv, "ui", true},
+		{"multiline tabs", "quantastor:name", "one\ttwo\n\nthree\ntank\tused\tnone\t4", "report", true},
+		{"cross dataset used", "quantastor:sharename", "Share\n" + sibling + "\tused\t-\t" + bad, "report", false},
+		{"mountpoint origin", "mountpoint", "/mnt/a\n" + name + "\torigin\t-\ttank@fake", "details", false},
+		{"mountpoint volsize", "mountpoint", "/mnt/a\n" + name + "\tvolsize\t-\t" + bad, "details", false},
+		{"unset user", "app:note", "note\n" + name + "\tquantastor:volname\tlocal\twrong", "details", false},
+		{"deleted dataset block", "quantastor:name", deleted, "deleted", false},
+		{"targeted report order", "", "", "report", false},
+		{"targeted UI count", "", "", "ui", false},
+		{"malformed pool", "", "", "pool", false},
+		{"missing dataset", "", "", "missing", false},
+		{"same dataset native", "org.truenas:description", "a\n" + name + "\tused\t-\t" + bad, "ui", false},
+		{"earlier dataset", "quantastor:name", "share\n" + sibling + "\tused\t-\t" + bad, "reverse", false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			if strings.HasPrefix(tc.mode, "2.") {
+				raw, err := os.ReadFile("../../testdata/zpool/" + tc.mode + ".txt")
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw = bytes.Replace(raw, []byte("tank\torg.rv:note"), []byte("tank\tapp:one\tlocal\tone\ntank\tapp:two\tlocal\ttwo\ntank\torg.rv:note"), 1)
+				raw = append(raw, "tank\tunsupported@org.example:future\tlocal\tinactive\n"...)
+				p, err := ParseProperties(raw, map[string]bool{"tank": true}, nil)
+				if err != nil || p["tank"]["feature@async_destroy"].Value == "" || p["tank"]["unsupported@org.example:future"].Value != "inactive" || tc.mode == "2.2.2" && (len(p["tank"]) != 74 || p["tank"]["org.rv:note"].Value != "hello") {
+					t.Fatalf("pool properties: %v %v", p, err)
+				}
+				return
+			}
+			c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+				cmd := strings.Join(a, " ")
+				if r, ok := baseStub(cmd); ok {
+					return r, nil
+				}
+				var b strings.Builder
+				switch {
+				case cmd == datasetList && tc.mode == "deleted":
+					fmt.Fprintln(&b, name)
+					fmt.Fprintln(&b, "elsewhere")
+				case strings.HasPrefix(cmd, datasetList):
+					fmt.Fprintln(&b, name)
+					fmt.Fprintln(&b, sibling)
+				case a[1] == "get":
+					pos := 7
+					if a[0] == "zpool" {
+						pos = 5
+					}
+					keys := strings.Split(a[pos], ",")
+					names := a[pos+1:]
+					if a[0] == "zpool" {
+						if tc.mode == "pool" && a[4] != "name,property" {
+							return runner.Result{Stdout: []byte("tank\tguid\t-\t1\n")}, nil
+						}
+						names = []string{"tank"}
+						keys = []string{"size"}
+					} else if a[pos] == "all" {
+						keys = []string{"type", "used", "mountpoint", "sharenfs", "checksum", "guid", "app:note"}
+					}
+					if tc.mode == "deleted" && a[5] == "-d" && slices.Contains(names, sibling) {
+						return runner.Result{Exit: 1}, nil
+					}
+					if a[5] == "-t" && !slices.Equal(names, []string{name}) {
+						return runner.Result{}, fmt.Errorf("unscoped fallback %q", a)
+					}
+					if tc.mode == "reverse" {
+						names = slices.Clone(names)
+						slices.Reverse(names)
+					}
+					if tc.key == "" && a[0] == "zfs" && tc.mode != "pool" && slices.Contains(keys, "used") {
+						if tc.mode == "missing" {
+							names = names[:1]
+						} else if tc.mode == "ui" {
+							keys = keys[:len(keys)-1]
+						} else {
+							keys[1], keys[2] = keys[2], keys[1]
+						}
+					}
+					for _, ds := range names {
+						for _, k := range keys {
+							if a[4] == "name,property" {
+								fmt.Fprintf(&b, "%s\t%s\n", ds, k)
+								continue
+							}
+							v := map[string]string{"type": "filesystem", "used": "12", "size": "100", "guid": "44", "mountpoint": "/mnt", "quantastor:name": "safe"}[k]
+							src := "-"
+							if v == "" {
+								v = "-"
+							}
+							if ds == name && k == tc.key {
+								src, v = "local", tc.value
+							}
+							fmt.Fprintf(&b, "%s\t%s\t%s\t%s\n", ds, k, src, v)
+						}
+					}
+				case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot"):
+				default:
+					return runner.Result{}, fmt.Errorf("unexpected command %q", cmd)
+				}
+				return runner.Result{Stdout: []byte(b.String())}, nil
+			})}
+			if tc.mode == "details" {
+				p, withheld, err := c.DatasetProps(t.Context(), name)
+				if err != nil || !withheld || p["used"].Value != "12" || p["guid"].Value != "44" || p["origin"].Value != "" || p["volsize"].Value != "" || p["quantastor:volname"].Value != "" || p[tc.key].Value != "" {
+					t.Fatalf("details: %v %v", p, err)
+				}
+				return
+			}
+			var i *model.Inventory
+			var err error
+			if tc.mode == "ui" || tc.mode == "pool" {
+				i, err = c.CollectUI(t.Context())
+			} else {
+				i, err = c.CollectReport(t.Context(), "")
+			}
+			if tc.key == "" {
+				cmd := "zfs get"
+				if tc.mode == "pool" {
+					cmd = "zpool get"
+				}
+				if err == nil || !strings.Contains(err.Error(), cmd) {
+					t.Fatalf("bad native query: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := i.Datasets[sibling]; tc.mode == "deleted" {
+				if d != nil {
+					t.Fatalf("deleted dataset published: %v", d)
+				}
+			} else if d == nil || d.Props["used"].Value != "12" || d.Props["quantastor:name"].Value != "safe" {
+				t.Fatalf("sibling changed: %v", d)
+			}
+			d := i.Datasets[name]
+			if d == nil || d.Props["used"].Value != "12" || tc.clean && d.Props[tc.key].Value != tc.value || !tc.clean && d.Props[tc.key].Value != "" || (len(i.Warnings) == 0) != tc.clean {
+				t.Fatalf("dataset: %v warnings: %v", d, i.Warnings)
+			}
+		})
 	}
 }
 
 func TestSnapshotGraph(t *testing.T) {
 	const note = "first\tlocal\nsecond\tline\n" +
-		"other\tused\tlocal\t1\ntank/a\tbad prop\tlocal\t2\ntank/a\tused\tinherited from other\t3"
+		"tank/a\tbad prop\tlocal\t2\ntank/a\tused\tinherited from other\t3"
 	props, err := ParseProperties([]byte("tank/a\torigin\t-\ttank@base\n"+
+		"tank/a\tused\t-\t-\r\n"+
 		"tank/a\tquantastor:name\tinherited from tank\tpool\n"+
-		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"+
-		"tank/a\tused\t-\t-\r\n"), map[string]bool{"tank": true, "tank/a": true}, nil)
+		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"), map[string]bool{"tank/a": true}, []string{"origin", "used", "quantastor:name", "org.truenas:description"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -821,14 +1237,21 @@ func TestRunBoundedCapAndCancel(t *testing.T) {
 				fmt.Fprintf(&b, "tank/%s_%03d\n", strings.Repeat("a", 180), i)
 			}
 			return runner.Result{Stdout: []byte(b.String())}, nil
-		case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 "):
-			if strings.Contains(cmd, "_001") {
+		case cmd == datasetList:
+			return runner.Result{Stdout: []byte("tank\n")}, nil
+		case strings.HasPrefix(cmd, targetCmd), strings.HasPrefix(cmd, fullCmd):
+			if len(a) == 9 && a[8] == "tank" {
+				var b strings.Builder
+				for k := range strings.SplitSeq(a[7], ",") {
+					fmt.Fprintf(&b, "tank\t%s\t-\t-\n", k)
+				}
+				return runner.Result{Stdout: []byte(b.String())}, nil
+			}
+			if strings.Contains(cmd, "_000") {
 				return runner.Result{Exit: 1, Stderr: []byte("dataset does not exist")}, nil
 			}
 			<-ctx.Done()
 			return runner.Result{Exit: -1}, fmt.Errorf("%w: %w", runner.ErrTransport, ctx.Err())
-		case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -t filesystem,volume "):
-			return runner.Result{Stdout: []byte("tank\x09type\x09-\x09filesystem\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\n")}, nil
 		case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot"):
 			return runner.Result{}, nil
 		}
@@ -987,11 +1410,11 @@ func TestFastParsersEdgeCases(t *testing.T) {
 			t.Errorf("validPropertyNameBytes(%q)=%v want %v", k, got, want)
 		}
 	}
-	// Duplicate property keys in one block must keep the last value across slabs.
+	// Duplicate keys are ambiguous, including user keys.
 	raw := "tank\x09app:k\x09local\x09" + strings.Repeat("a", 40) + "\ntank\x09app:k\x09local\x09short\n"
-	p, err := ParseProperties([]byte(raw), map[string]bool{"tank": true}, nil)
-	if err != nil || p["tank"]["app:k"].Value != "short" {
-		t.Fatalf("duplicate key order: %+v %v", p, err)
+	p, err := ParseProperties([]byte(raw), map[string]bool{"tank": true}, []string{"app:k", "app:k"})
+	if err == nil || p != nil {
+		t.Fatalf("accepted duplicate property: %+v %v", p, err)
 	}
 	// Error paths return nil slices/maps rather than unnamed partial rows.
 	if got, err := ParseSnapshots([]byte("tank@a\x091\x091\x091\x091\x091\x091\x091\x091.00\x090\x09-\x09off\nbad\n")); err == nil || got != nil {

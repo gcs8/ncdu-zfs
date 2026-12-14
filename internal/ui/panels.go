@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/report"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
 func localStamp(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05 MST") }
@@ -106,6 +107,9 @@ func (m *browser) textView() string {
 		note = []string{"Bytes", "Count", "Cumulative bytes"}[m.bandMode] + " · Tab cycle · ▶ policy, not placement"
 	case "Properties":
 		d := m.selected()
+		if d.TextWithheld {
+			note = warning.Render(zfs.TextWarning)
+		}
 		count := fmt.Sprintf("%d properties", len(d.Props))
 		if d.PartialProps {
 			count += " (partial)"

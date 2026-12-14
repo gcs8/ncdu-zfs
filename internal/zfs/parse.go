@@ -3,11 +3,11 @@ package zfs
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
-	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
 func ParseVersion(data []byte) string {
@@ -177,22 +177,6 @@ func validSourceBytes(name, s []byte) bool {
 	return snapshot && bytes.Equal(dataset, parent)
 }
 
-// Between list and get, accept new names only at the first property of
-// a block. A targeted get has no such race and passes nil.
-type propertyStart func(name, key, value string) bool
-
-func datasetStart(pools map[string]bool) propertyStart {
-	return func(name, key, value string) bool {
-		pool, _, _ := strings.Cut(name, "/")
-		return key == "type" && (value == "filesystem" || value == "volume") &&
-			pools[pool] && runner.ValidDataset(name)
-	}
-}
-
-func poolStart(name, key, value string) bool {
-	return key == "size" && model.Number(value) != nil && !strings.Contains(name, "/") && runner.ValidDataset(name)
-}
-
 // Keys and sources repeat across datasets. Keep the dictionaries local to
 // this listing, so neither user properties nor pool names live past it.
 type dictionary map[string]string
@@ -222,13 +206,20 @@ func (d dictionary) lookupValue(b []byte) (string, bool) {
 	return "", false
 }
 
-// ParseProperties reads name,property,source,value. A value deliberately
-// embedding a complete row prefix or block start is indistinguishable from
-// real output in the unescaped CLI format.
-func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
+var errAmbiguousProperties = errors.New("ambiguous ZFS property rows: multiline value or inventory change")
+
+// Free-form strings from zfs_prop_init and zpool_prop_init. Origin and
+// encryptionroot are names, not arbitrary strings. Feature GUIDs contain ':'.
+func textProperty(key string) bool {
+	return afterText[key] != "" || strings.Contains(key, ":") && !strings.Contains(key, "@")
+}
+
+// ParseProperties validates one complete block per operand. A nil name set
+// means an unscoped listing; nil requested is only for pre-split get-all.
+func ParseProperties(data []byte, names map[string]bool, requested []string) (map[string]model.Properties, error) {
+	var legacy legacyOrder
 	result := make(map[string]model.Properties, len(names))
 	keys, sources, values := dictionary{}, dictionary{}, dictionary{}
-	var admitted map[string]bool // unlisted blocks admitted via start
 
 	// Batch non-interned values and dataset names into 64 KiB slabs before
 	// populating each dataset's map with its exact observed property count.
@@ -255,25 +246,38 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 	var value []byte
 	var multi strings.Builder
 
-	flushBlocks := func() {
+	flushBlocks := func() error {
 		if len(blocks) == 0 {
-			return
+			return nil
 		}
 		nblob := string(nameSlab)
 		vblob := string(valSlab)
 		for _, b := range blocks {
 			bName := nblob[b.nameOff : b.nameOff+b.nameLen]
-			props := result[bName]
-			if props == nil {
-				props = make(model.Properties, b.rowEnd-b.rowStart)
-				result[bName] = props
+			if result[bName] != nil { // get never reopens a block, even across slabs
+				return errAmbiguousProperties
 			}
-			for _, r := range pRows[b.rowStart:b.rowEnd] {
+			rows := pRows[b.rowStart:b.rowEnd]
+			props := make(model.Properties, len(rows))
+			result[bName] = props
+			if requested != nil && len(rows) != len(requested) {
+				return errAmbiguousProperties
+			}
+			for i, r := range rows {
+				if requested != nil && r.key != requested[i] {
+					return errAmbiguousProperties
+				}
 				v := r.val
 				if r.valLen >= 0 {
 					v = vblob[r.valOff : r.valOff+r.valLen]
 				}
+				if requested == nil && !legacy.accept(bName, r.key, r.source, v) {
+					return errAmbiguousProperties
+				}
 				props[r.key] = model.Property{Value: v, Source: r.source}
+			}
+			if len(props) != len(rows) { // duplicate key
+				return errAmbiguousProperties
 			}
 		}
 		nameSlab = nameSlab[:0]
@@ -282,6 +286,7 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 		pRows = pRows[:0]
 		lastVal = nil
 		lastValLen = -1
+		return nil
 	}
 
 	flushRow := func() {
@@ -337,21 +342,13 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 				}
 			}
 		}
-		if row && !same && !names[string(n)] && !admitted[string(n)] {
-			row = start != nil && len(s) == 1 && s[0] == '-' && start(string(n), string(k), string(v))
-			if !row && len(s) == 1 && s[0] == '-' && (string(k) == "type" || string(k) == "size") {
-				return nil, fmt.Errorf("unexpected %s block for %q", k, n)
-			}
-			if row {
-				if admitted == nil {
-					admitted = map[string]bool{}
-				}
-				admitted[string(n)] = true
-			}
+		if row && !same && (len(n) == 0 || names != nil && !names[string(n)]) {
+			return nil, errAmbiguousProperties
 		}
 		if !row {
-			if !hasBlock {
-				return nil, fmt.Errorf("invalid initial property row")
+			// An invalid source cannot start a row. Keep ordinary TSV notes.
+			if !hasBlock || !textProperty(key) {
+				return nil, errAmbiguousProperties
 			}
 			if multi.Len() == 0 {
 				multi.Write(value)
@@ -360,10 +357,15 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 			multi.Write(line)
 			continue
 		}
+		if bytes.IndexByte(v, '\t') >= 0 && !textProperty(string(k)) {
+			return nil, errAmbiguousProperties
+		}
 		flushRow()
 		if !same {
 			if len(valSlab) >= slabFlushBytes || len(pRows) >= maxPendingRows {
-				flushBlocks()
+				if err := flushBlocks(); err != nil {
+					return nil, err
+				}
 			}
 			off := len(nameSlab)
 			nameSlab = append(nameSlab, n...)
@@ -382,7 +384,12 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 		key, source, value = internedKey, internedSrc, v
 	}
 	flushRow()
-	flushBlocks()
+	if err := flushBlocks(); err != nil {
+		return nil, err
+	}
+	if afterText[legacy.prev] != "" || names != nil && len(result) != len(names) {
+		return nil, errAmbiguousProperties
+	}
 	return result, nil
 }
 

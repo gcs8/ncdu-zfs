@@ -12,6 +12,7 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/report"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
 func compare[T int64 | float64](a, b *T, asc bool) int {
@@ -252,6 +253,9 @@ func (m *browser) datasetsView() string {
 		rows = append(rows, marker(selected)+graph+" "+fields(name, m.size(row.used), refer, snap, ratio, typ))
 	}
 	note, detail := m.datasetFooter()
+	if d.TextWithheld || m.selected() != nil && m.selected().TextWithheld {
+		note = warning.Render(zfs.TextWarning)
+	}
 	return m.screen(title, summary, header, rows, note, detail,
 		"← up  → open", "f files", "n s S C sort", "i info", "t snaps", "M metadata", "R refresh", "↑↓ move", "o tree", "A ARC")
 }
