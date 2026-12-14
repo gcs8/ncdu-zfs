@@ -190,6 +190,9 @@ func (m *browser) blockBands(d *model.Dataset) []string {
 	hist := m.meta.data.Blocks.Histogram
 	limit := d.Props.Number("special_small_blocks")
 	var lines []string
+	if note := m.meta.data.Blocks.AllocationWarning(); note != "" {
+		lines = append(lines, "Warning: "+note)
+	}
 	value := func(x zfs.Distribution) int64 {
 		switch m.bandMode {
 		case 1:

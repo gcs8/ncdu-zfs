@@ -48,6 +48,7 @@ type ZDB struct {
 	Total                   TypeRow
 	Metadata                *TypeRow // absent before OpenZFS 2.2
 	Histogram               []Bucket
+	UnbinnedAllocated       int64
 }
 
 var objectCount = regexp.MustCompile(`(?m)^Dataset [^\n]*, ([0-9]+) objects\b`)
@@ -224,10 +225,20 @@ func parseBlocks(data []byte) (*ZDB, error) {
 	}
 	// Embedded BPs contribute to Total count and LSIZE but not to the
 	// histogram. Trimmed offline captures can omit their count lines.
-	if len(z.Histogram) != 16 || counts[0] != counts[1] || counts[0] != counts[2] ||
-		cumulative[0] != z.BP.PSize || cumulative[2] != z.BP.ASize || cumulative[1] > z.BP.LSize ||
+	if len(z.Histogram) != 16 || counts[0] != counts[1] ||
+		cumulative[0] != z.BP.PSize || cumulative[1] > z.BP.LSize ||
 		(counts[0] == z.BP.Count) != (cumulative[1] == z.BP.LSize) {
 		return nil, errHistogram
+	}
+	// OpenZFS 2.1-2.3 zdb_count_block indexes ASIZE by highbit64-1.
+	// A 16 MiB record plus parity or copies can exceed the last printed
+	// bin. Allow only a matching sector-aligned deficit, never a PSIZE gap.
+	z.UnbinnedAllocated = counts[0] - counts[2]
+	gap := z.BP.ASize - cumulative[2]
+	if z.UnbinnedAllocated < 0 || gap%512 != 0 ||
+		z.UnbinnedAllocated == 0 && gap != 0 ||
+		z.UnbinnedAllocated > 0 && gap/z.UnbinnedAllocated < 32<<20 {
+		return nil, fmt.Errorf("allocated sizes: %w", errHistogram)
 	}
 	missing := z.BP.Count - counts[0]
 	embedded := embeddedCount.FindAllStringSubmatch(header, -1)
@@ -242,6 +253,14 @@ func parseBlocks(data []byte) (*ZDB, error) {
 		return nil, errHistogram
 	}
 	return z, nil
+}
+
+// AllocationWarning applies to the displayed histogram, not PSIZE sizing.
+func (z *ZDB) AllocationWarning() string {
+	if z.UnbinnedAllocated == 0 {
+		return ""
+	}
+	return fmt.Sprintf("ASIZE histogram: %d missing (average at least 32 MiB).", z.UnbinnedAllocated)
 }
 
 var embeddedCount = regexp.MustCompile(`(?m)^additional, non-pointer bps of type \d:\s+(\d+)$`)

@@ -246,6 +246,36 @@ func TestZDB(t *testing.T) {
 	}
 }
 
+func TestZDBOverflow(t *testing.T) {
+	// One large record and one embedded BP. Only ASIZE is out of range.
+	capture := func(allocated, embedded, physical int) []byte {
+		var b strings.Builder
+		fmt.Fprintf(&b, "bp count: 2\nbp logical: 16777728\nbp physical: %d\nbp allocated: %d\n", physical, allocated)
+		fmt.Fprintf(&b, "additional, non-pointer bps of type 0: %d\n%s\n", embedded, runner.BlockHeading)
+		for _, name := range []string{"L0 Total", "Total"} {
+			fmt.Fprintf(&b, "2 16777728 %d %d 0 1.00 100.00 %s\n", physical, allocated, name)
+		}
+		b.WriteString("Block Size Histogram\n")
+		for size := 512; size < 16<<20; size *= 2 {
+			fmt.Fprintf(&b, "%d 0 0 0 0 0 0 0 0 0\n", size)
+		}
+		b.WriteString("16777216 1 16777216 16777216 1 16777216 16777216 0 0 0\n")
+		return []byte(b.String())
+	}
+	if z, err := ParseZDB(capture(32<<20, 1, 16<<20)); err != nil || z.AllocationWarning() == "" {
+		t.Fatal("expected a warning for the missing ASIZE bin", err)
+	}
+	for name, data := range map[string][]byte{
+		"undersized deficit":  capture(32<<20-512, 1, 16<<20),
+		"physical mismatch":   capture(32<<20, 1, 16<<20+512),
+		"embedded undercount": capture(32<<20, 0, 16<<20),
+	} {
+		if _, err := ParseZDB(data); err == nil {
+			t.Error("accepted", name)
+		}
+	}
+}
+
 func TestBlockCapture(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	raw, err := os.ReadFile("../../testdata/zdb/2.2.2.txt")
@@ -283,6 +313,18 @@ func TestBlockCapture(t *testing.T) {
 	}
 	if _, err := ParseZDB(res.Stdout); err != nil {
 		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"zfs":   "echo 1",
+		"zpool": `case $1 in get) echo 12;; list) printf 'NAME SIZE ALLOC HEALTH\nlab pool 80 40 ONLINE\n  disk 80 40 ONLINE\n';; esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live, err := (Collector{Runner: runner.Local{}}).RunMetadata(t.Context(), MetadataPlan{Argv: argv}, "")
+	if err != nil || !bytes.Equal(live.Stdout, res.Stdout) {
+		t.Fatal("unrecorded metadata did not return the filtered table", err)
 	}
 	entries, err := os.ReadDir(store)
 	if err != nil {
@@ -337,6 +379,12 @@ func TestCaptureIsolation(t *testing.T) {
 	if err != nil || got == nil || got.MaxCopies != 3 || len(got.Stdout) == 0 {
 		t.Fatal(got, err)
 	}
+	if err := os.Truncate(bad, 4<<20+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LatestCapture("42", "lab"); err == nil {
+		t.Error("read oversized cache header")
+	}
 	if err := os.Remove(bad); err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +420,8 @@ func TestZDBTerminalCapture(t *testing.T) {
 	data := bytes.ReplaceAll(raw, []byte("\n"), []byte("\r\n"))
 	data = bytes.Replace(data, []byte("\tbp count:"), []byte("10%\r20%\r\tbp count:"), 1)
 	data = append([]byte("sudo: host lookup failed\r\n"), data...)
-	if z, err := ParseZDB(data); err != nil || z.Metadata == nil || z.Metadata.ASize != 37130240 {
+	data = bytes.Replace(data, []byte("Blocks\tLSIZE"), []byte("Log class: 512 used: inf%\r\nBlocks\tLSIZE"), 1)
+	if z, err := ParseZDB(data); err != nil || z.Metadata == nil || z.Metadata.ASize != 37130240 || z.Classes["Log"].Allocated != 512 {
 		t.Error("progress damaged table", err)
 	}
 	data = append(data, "PRIVATE_tail\r\n"...)

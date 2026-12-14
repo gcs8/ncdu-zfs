@@ -766,8 +766,11 @@ start with a clean environment containing the remote PATH and `LC_ALL=C`.
   statistics cannot reliably recover source geometry or historical copy counts.
 - OpenZFS 2.1.14, 2.2.2 and 2.3.9 `dump_size_histograms` print all 16
   buckets from 512 B through 16 MiB, with no final totals row. Check each
-  cumulative sum, equal physical/logical/allocated block counts and the
-  physical and allocated byte totals. Embedded BPs contribute to `Total`
+  cumulative sum, equal physical/logical block counts and the physical
+  byte total. Require matching allocated counts and bytes too, except
+  that `zdb_count_block` can index past the last ASIZE bin. Warn if the
+  missing blocks average at least 32 MiB and the deficit is sector-aligned;
+  reject any other mismatch. Embedded BPs contribute to `Total`
   count and LSIZE but not the histogram. Reconcile their counts when printed
   (trimmed captures can omit the non-pointer section).
 - Filter lines at ingress, before recording or caching. Keep BP and class

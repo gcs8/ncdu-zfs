@@ -74,6 +74,10 @@ load the pool for hours.** Schedule it deliberately. If privileged access is
 required, `--sudo` opts into non-interactive `sudo -n`. Keep recordings
 private: they include raw names and user properties.
 
+Old `zdb-blocks-*.txt` caches may contain raw output. The browser and CLI
+ignore them. You can delete those files and their matching `.json` headers
+from `$XDG_CACHE_HOME/ncdu-zfs/<pool-guid>/` (normally under `~/.cache`).
+
 Run `ncdu-zfs [pool|dataset]` to browse. Quote names containing spaces, e.g.
 `ncdu-zfs 'tank/Media Files/TV Shows'`. The browser never executes a live
 destroy. See [DESIGN.md](DESIGN.md) for the safety contract and roadmap.

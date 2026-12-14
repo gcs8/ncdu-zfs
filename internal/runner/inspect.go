@@ -329,13 +329,22 @@ func (s *inspectionSink) decode(row []byte) error {
 	return s.visit(row)
 }
 
-// Only prefix lengths survive SSH stderr writes. Both literals begin with
-// their only capital P, so a mismatch can restart only at that byte.
-type ptyDiagnostic struct{ guard, client int }
+// Only prefix lengths survive stderr writes. Each signature has no
+// overlapping prefix longer than its first byte.
+const sudoPassword = "sudo: a password is required"
+const sudoTerminal = "sudo: a terminal is required"
+
+type ptyDiagnostic struct{ guard, client, password, terminal int }
+
+func (d ptyDiagnostic) sudoRefused() bool {
+	return d.password == len(sudoPassword) || d.terminal == len(sudoTerminal)
+}
 
 func (d *ptyDiagnostic) Write(p []byte) (int, error) {
 	d.guard = matchDiagnostic(d.guard, ttyRefused, p)
 	d.client = matchDiagnostic(d.client, ptyAllocationFailed, p)
+	d.password = matchDiagnostic(d.password, sudoPassword, p)
+	d.terminal = matchDiagnostic(d.terminal, sudoTerminal, p)
 	return len(p), nil
 }
 
@@ -346,7 +355,7 @@ func matchDiagnostic(n int, literal string, p []byte) int {
 		}
 		if b == literal[n] {
 			n++
-		} else if b == 'P' {
+		} else if b == literal[0] {
 			n = 1
 		} else {
 			n = 0

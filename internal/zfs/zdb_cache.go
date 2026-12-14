@@ -75,7 +75,7 @@ func (c *Capture) Save(guid string) error {
 	return nil
 }
 
-func readPrivate(dir *os.Root, name string) ([]byte, error) { return zdbcache.Read(dir, name, 0) }
+func readPrivate(dir *os.Root, name string) ([]byte, error) { return zdbcache.Read(dir, name, 4<<20) }
 func LatestCapture(guid, host string) (*Capture, error) {
 	dir, err := zdbcache.Dir(guid, false)
 	if errors.Is(err, os.ErrNotExist) {

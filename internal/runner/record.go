@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -160,7 +161,7 @@ const BlockHeading = "Blocks LSIZE PSIZE ASIZE avg comp %Total Type"
 var (
 	blockHeading = regexp.MustCompile(`^` + strings.ReplaceAll(BlockHeading, " ", `\s+`) + `$`)
 	blockCounter = regexp.MustCompile(`^(?:bp (?:count|logical|physical|allocated|deduped|cloned)|ganged count|additional, non-pointer bps of type [0-2]):\s+\d+(?:\s|$)`)
-	blockClass   = regexp.MustCompile(`^(?:Normal|Special|Dedup|Embedded log|Log) class:?\s+\d+\s+used:\s+(?:\d+\.\d+|-?nan)%$`)
+	blockClass   = regexp.MustCompile(`^(?:Normal|Special|Dedup|Embedded log|Log) class:?\s+\d+\s+used:\s+(?:\d+\.\d+|-?(?:nan|inf))%$`)
 	blockRow     = regexp.MustCompile(`^(?:(?:-\s+){7}|(?:\d+\s+){5}(?:\d+\.\d+\s+){2})(?:L\d{1,2}\s+)?(.+)$`)
 	blockColumns = regexp.MustCompile(`^(?:block\s+psize\s+lsize\s+asize|size(?:\s+Count\s+Size\s+Cum\.){3})$`)
 	blockBucket  = regexp.MustCompile(`^\d+(?:\s+\d+){9}$`)
@@ -276,6 +277,16 @@ func RunBlocks(ctx context.Context, r Runner, a []string) (Result, error) {
 	clear(sink.buf[:sink.used])
 	if sink.failure != nil {
 		return Result{}, sink.failure
+	}
+	if err == nil && a[0] == "sudo" && res.Exit == 1 {
+		// SSH discards stderr before the PTY merge, so it can only give
+		// a conditional hint. Never claim a policy refusal from status alone.
+		if sink.pty.sudoRefused() {
+			return res, errors.New("sudo requires a password or terminal; check NOPASSWD and TTY policy for zdb")
+		}
+		if _, remote := r.(*SSH); remote {
+			return res, errors.New("sudo -n zdb exited 1; check NOPASSWD and TTY policy if sudo requires a password or terminal")
+		}
 	}
 	if err == nil && res.Exit == 0 {
 		res.Stdout = table.out.Bytes()
@@ -435,6 +446,57 @@ func (r *Replay) load() error {
 	return nil
 }
 
+// v0.4.0 recorded SSH sudo progress on the same PTY as the table.
+// Discard a redraw before charging the line and capture budgets. A CR
+// at a read boundary may still be the first half of a CRLF.
+func splitBlockLine(data []byte, eof bool) (int, []byte, error) {
+	i := bytes.IndexAny(data, "\r\n")
+	if i < 0 || data[i] == '\n' {
+		return bufio.ScanLines(data, eof)
+	}
+	if i+1 == len(data) {
+		if !eof {
+			return 0, nil, nil
+		}
+		return i + 1, data[:i], nil
+	}
+	if data[i+1] == '\n' {
+		return i + 2, data[:i], nil
+	}
+	return i + 1, data[:i+1], nil
+}
+
+func replayBlocks(ctx context.Context, f io.Reader) ([]byte, error) {
+	// Bound even discarded input. Do not treat a truncated file as EOF.
+	raw := &io.LimitedReader{R: f, N: 64<<20 + 1}
+	scan := bufio.NewScanner(raw)
+	buf := make([]byte, inspectionLine+2)
+	defer clear(buf)
+	scan.Buffer(buf, len(buf))
+	scan.Split(splitBlockLine)
+	var table blockTable
+	remaining := 4 << 20
+	for scan.Scan() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if bytes.HasSuffix(scan.Bytes(), []byte("\r")) {
+			continue // overwritten progress
+		}
+		remaining -= len(scan.Bytes()) + 1
+		if remaining < 0 || len(scan.Bytes()) > inspectionLine {
+			return nil, errOutputLimit
+		}
+		if err := table.line(scan.Bytes()); err != nil {
+			return nil, err
+		}
+	}
+	if raw.N == 0 || scan.Err() != nil {
+		return nil, errShape
+	}
+	return table.out.Bytes(), nil
+}
+
 func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 	if err := checkBuffered(a, r.sudo); err != nil {
 		return Result{}, err
@@ -463,13 +525,8 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 			return Result{}, err
 		}
 		defer f.Close()
-		var table blockTable
-		sink := &inspectionSink{visit: table.line, lineLimit: inspectionLine, remaining: new(4 << 20), cancel: func() {}}
-		if _, err := io.Copy(sink, f); err != nil {
-			return Result{}, err
-		}
-		res.Stdout = table.out.Bytes()
-		return res, nil
+		res.Stdout, err = replayBlocks(ctx, f)
+		return res, err
 	}
 	if res.Stdout, err = r.root.ReadFile(e.Stdout); err != nil {
 		return Result{}, err
