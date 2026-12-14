@@ -151,8 +151,6 @@ func validSourceBytes(name, s []byte) bool {
 	switch len(s) {
 	case 1:
 		return s[0] == '-'
-	case 4:
-		return string(s) == "none"
 	case 5:
 		return string(s) == "local"
 	case 7:
@@ -227,12 +225,19 @@ func (d dictionary) lookupValue(b []byte) (string, bool) {
 
 var errAmbiguousProperties = errors.New("ambiguous ZFS property rows: multiline value or inventory change")
 
-// ParseProperties reads name,property,source,value from get all.
-func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
-	return parseProperties(data, names, start, nil)
+// Free-form strings from zfs_prop_init and zpool_prop_init. Origin and
+// encryptionroot are names, not arbitrary strings. Feature GUIDs contain ':'.
+func textProperty(key string) bool {
+	return afterText[key] != "" || strings.Contains(key, ":") && !strings.Contains(key, "@")
 }
 
-func parseProperties(data []byte, names map[string]bool, start propertyStart, requested []string) (map[string]model.Properties, error) {
+// ParseProperties reads name,property,source,value from get all.
+func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
+	r, err := legacyProperties(data, names, start, nil)
+	return r.props, err
+}
+
+func parseProperties(data []byte, names map[string]bool, requested []string) (map[string]model.Properties, error) {
 	result := make(map[string]model.Properties, len(names))
 	keys, sources, values := dictionary{}, dictionary{}, dictionary{}
 
@@ -257,7 +262,7 @@ func parseProperties(data []byte, names map[string]bool, start propertyStart, re
 	var curName, lastSrc, lastVal []byte
 	var lastSrcStr string
 	var lastValOff, lastValLen int
-	var firstKey, key, source string
+	var key, source string
 	var value []byte
 	var multi strings.Builder
 
@@ -275,16 +280,12 @@ func parseProperties(data []byte, names map[string]bool, start propertyStart, re
 			rows := pRows[b.rowStart:b.rowEnd]
 			props := make(model.Properties, len(rows))
 			result[bName] = props
-			user := false
+			if len(rows) != len(requested) {
+				return errAmbiguousProperties
+			}
 			for i, r := range rows {
-				// get all prints native properties before any user text. Explicit
-				// lists can interleave them, but print even unset keys as "-".
-				if strings.Contains(r.key, ":") && !strings.Contains(r.key, "@") {
-					user = true
-				} else if user && requested == nil {
-					return errAmbiguousProperties
-				}
-				if user && requested != nil && (len(rows) != len(requested) || r.key != requested[i]) {
+
+				if r.key != requested[i] {
 					return errAmbiguousProperties
 				}
 				v := r.val
@@ -356,30 +357,21 @@ func parseProperties(data []byte, names map[string]bool, start propertyStart, re
 					internedSrc = lastSrcStr
 				} else if validSourceBytes(n, s) {
 					row = true
-				} else {
-					return nil, errAmbiguousProperties
 				}
 			}
 		}
 		if row && !same {
-			// Each get starts every block with the same native property.
-			if hasBlock && (string(s) != "-" || string(k) != firstKey) {
+			if len(requested) == 0 || string(k) != requested[0] {
 				return nil, errAmbiguousProperties
 			}
-			listed := names[string(n)]
-			// After user text even a complete header could be a continuation.
-			// Require independent name evidence and forward enumeration order.
-			placeholder := requested != nil && source == "-" && string(value) == "-" && multi.Len() == 0
-			if strings.Contains(key, ":") && !placeholder && (!listed || bytes.Compare(curName, n) >= 0) {
-				return nil, errAmbiguousProperties
-			}
-			if !listed && (start == nil || string(s) != "-" || !start(string(n), string(k), string(v))) {
+			if !names[string(n)] {
 				return nil, errAmbiguousProperties
 			}
 		}
 		if !row {
-			if !hasBlock {
-				return nil, fmt.Errorf("invalid initial property row")
+			// An invalid source cannot start a row. Keep ordinary TSV notes.
+			if !hasBlock || !textProperty(key) {
+				return nil, errAmbiguousProperties
 			}
 			if multi.Len() == 0 {
 				multi.Write(value)
@@ -387,6 +379,9 @@ func parseProperties(data []byte, names map[string]bool, start propertyStart, re
 			multi.WriteByte('\n')
 			multi.Write(line)
 			continue
+		}
+		if bytes.IndexByte(v, '\t') >= 0 && !textProperty(string(k)) {
+			return nil, errAmbiguousProperties
 		}
 		flushRow()
 		if !same {
@@ -409,14 +404,14 @@ func parseProperties(data []byte, names map[string]bool, start propertyStart, re
 			internedSrc = sources.intern(s)
 			lastSrc, lastSrcStr = s, internedSrc
 		}
-		if firstKey == "" {
-			firstKey = internedKey
-		}
 		key, source, value = internedKey, internedSrc, v
 	}
 	flushRow()
 	if err := flushBlocks(); err != nil {
 		return nil, err
+	}
+	if len(result) != len(names) {
+		return nil, errAmbiguousProperties
 	}
 	return result, nil
 }

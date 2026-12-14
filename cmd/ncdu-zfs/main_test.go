@@ -149,6 +149,9 @@ func TestReplay(t *testing.T) {
 	rec, err := runner.NewRecord(cancelDir, stubRunner(func(ctx context.Context, a []string) (runner.Result, error) {
 		switch a[1] {
 		case "get":
+			if a[4] == "name,property" {
+				return runner.Result{Stdout: []byte("tank/f\ttype\n")}, nil
+			}
 			return runner.Result{Stdout: []byte("tank/f\x09type\x09-\x09filesystem\n")}, nil
 		case "list":
 			return runner.Result{Stdout: []byte(snapRows.String())}, nil

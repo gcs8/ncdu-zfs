@@ -156,37 +156,175 @@ func TestNewPropertyBlocks(t *testing.T) {
 }
 
 func TestAmbiguousPropertyRows(t *testing.T) {
-	const first = "tank/aa a\ttype\t-\tfilesystem\ntank/aa a\tused\t-\t12\n"
-	const last = "tank/zzz\ttype\t-\tfilesystem\ntank/zzz\tused\t-\t34\n"
-	const note = "tank/zzz\tquantastor:sharename\tlocal\tShare\tName\n"
-	names := map[string]bool{"tank/aa a": true, "tank/zzz": true}
-	for label, data := range map[string]string{
-		"earlier":        first + last + note + "tank/aa a\tused\t-\t999999999999999\n",
-		"later":          first + "tank/aa a	org.truenas:description	local	Share\ntank/zzz	used	-	999999999999999\n" + last,
-		"same":           last + note + "tank/zzz\tused\tlocal\t999999999999999\n",
-		"invalid source": last + note + "tank/zzz\tused\tinvalid\t999999999999999\n",
-		"absent native":  last + note + "tank/zzz\tvolsize\t-\t999999999999999\n",
-		"reopened":       first + last + first,
-		"out of order":   last + note + first,
-		"unlisted":       last + note + "tank/new\ttype\t-\tvolume\ntank/new\tused\t-\t42\n",
-	} {
-		if p, err := ParseProperties([]byte(data), names, datasetStart(map[string]bool{"tank": true})); err == nil || p != nil {
-			t.Errorf("%s: accepted ambiguous properties", label)
+	const name = "tank/aa a"
+	const sibling = "tank/z"
+	const tsv = "Server notes:\nweb01\tcpu\thigh\t95%"
+	const bad = "999999999999999"
+	deleted := "Share"
+	for key := range strings.SplitSeq(reportProps, ",") {
+		v := "-"
+		if key == "type" {
+			v = "filesystem"
+		} else if key == "used" {
+			v = bad
 		}
+		deleted += "\n" + sibling + "\t" + key + "\t-\t" + v
 	}
-	p, err := ParseProperties([]byte(first+last+note), names, nil)
-	if err != nil || p["tank/zzz"]["quantastor:sharename"].Value != "Share\tName" || p["tank/aa a"]["used"].Value != "12" {
-		t.Fatalf("valid properties: %v, %v", p, err)
+	for _, tc := range []struct {
+		label, key, value, mode string
+		clean                   bool
+	}{
+		{"pool user before features", "", "", "2.2.2", true},
+		{"CORE features", "", "", "2.1.14", true},
+		{"delegated userprop", "org.truenas:description", "Shares\nhost\tpath\tsize\tnote", "ui", true},
+		{"report TSV", "quantastor:sharename", tsv, "report", true},
+		{"UI TSV", "org.truenas:description", tsv, "ui", true},
+		{"multiline tabs", "quantastor:name", "one\ttwo\n\nthree\ntank\tused\tnone\t4", "report", true},
+		{"cross dataset used", "quantastor:sharename", "Share\n" + sibling + "\tused\t-\t" + bad, "report", false},
+		{"mountpoint origin", "mountpoint", "/mnt/a\n" + name + "\torigin\t-\ttank@fake", "details", false},
+		{"mountpoint volsize", "mountpoint", "/mnt/a\n" + name + "\tvolsize\t-\t" + bad, "details", false},
+		{"unset user", "app:note", "note\n" + name + "\tquantastor:volname\tlocal\twrong", "details", false},
+		{"deleted dataset block", "quantastor:name", deleted, "deleted", false},
+		{"targeted report order", "", "", "report", false},
+		{"targeted UI count", "", "", "ui", false},
+		{"missing pool", "", "", "pool", false},
+		{"missing dataset", "", "", "missing", false},
+		{"same dataset native", "org.truenas:description", "a\n" + name + "\tused\t-\t" + bad, "ui", false},
+		{"earlier dataset", "quantastor:name", "share\n" + sibling + "\tused\t-\t" + bad, "reverse", false},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			if strings.HasPrefix(tc.mode, "2.") {
+				raw, err := os.ReadFile("../../testdata/zpool/" + tc.mode + ".txt")
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw = append(raw, "tank\tunsupported@org.example:future\tlocal\tinactive\n"...)
+				p, err := ParseProperties(raw, map[string]bool{"tank": true}, poolStart)
+				if err != nil || p["tank"]["feature@async_destroy"].Value == "" || p["tank"]["unsupported@org.example:future"].Value != "inactive" || tc.mode == "2.2.2" && p["tank"]["org.rv:note"].Value != "hello" {
+					t.Fatalf("pool properties: %v %v", p, err)
+				}
+				return
+			}
+			c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+				cmd := strings.Join(a, " ")
+				if r, ok := baseStub(cmd); ok {
+					return r, nil
+				}
+				var b strings.Builder
+				switch {
+				case cmd == datasetList && tc.mode == "deleted":
+					fmt.Fprintln(&b, name)
+					fmt.Fprintln(&b, "elsewhere")
+				case strings.HasPrefix(cmd, datasetList):
+					fmt.Fprintln(&b, name)
+					fmt.Fprintln(&b, sibling)
+				case a[1] == "get":
+					pos := 7
+					if a[0] == "zpool" {
+						pos = 5
+					}
+					keys := strings.Split(a[pos], ",")
+					names := a[pos+1:]
+					if a[0] == "zpool" {
+						if tc.mode == "pool" && a[4] != "name,property" {
+							return runner.Result{}, nil
+						}
+						names = []string{"tank"}
+						keys = []string{"size"}
+					} else if a[pos] == "all" {
+						keys = []string{"type", "used", "mountpoint", "sharenfs", "checksum", "guid", "app:note"}
+					}
+					if tc.mode == "deleted" && a[5] == "-d" && slices.Contains(names, sibling) {
+						return runner.Result{Exit: 1}, nil
+					}
+					if a[5] == "-t" && !slices.Equal(names, []string{name}) {
+						return runner.Result{}, fmt.Errorf("unscoped fallback %q", a)
+					}
+					if tc.mode == "reverse" {
+						names = slices.Clone(names)
+						slices.Reverse(names)
+					}
+					if tc.key == "" && a[0] == "zfs" && tc.mode != "pool" && slices.Contains(keys, "used") {
+						if tc.mode == "missing" {
+							names = names[:1]
+						} else if tc.mode == "ui" {
+							keys = keys[:len(keys)-1]
+						} else {
+							keys[1], keys[2] = keys[2], keys[1]
+						}
+					}
+					for _, ds := range names {
+						for _, k := range keys {
+							if a[4] == "name,property" {
+								fmt.Fprintf(&b, "%s\t%s\n", ds, k)
+								continue
+							}
+							v := map[string]string{"type": "filesystem", "used": "12", "size": "100", "guid": "44", "mountpoint": "/mnt", "quantastor:name": "safe"}[k]
+							src := "-"
+							if v == "" {
+								v = "-"
+							}
+							if ds == name && k == tc.key {
+								src, v = "local", tc.value
+							}
+							fmt.Fprintf(&b, "%s\t%s\t%s\t%s\n", ds, k, src, v)
+						}
+					}
+				case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot"):
+				default:
+					return runner.Result{}, fmt.Errorf("unexpected command %q", cmd)
+				}
+				return runner.Result{Stdout: []byte(b.String())}, nil
+			})}
+			if tc.mode == "details" {
+				p, withheld, err := c.DatasetProps(t.Context(), name)
+				if err != nil || !withheld || p["used"].Value != "12" || p["guid"].Value != "44" || p["origin"].Value != "" || p["volsize"].Value != "" || p["quantastor:volname"].Value != "" || p[tc.key].Value != "" {
+					t.Fatalf("details: %v %v", p, err)
+				}
+				return
+			}
+			var i *model.Inventory
+			var err error
+			if tc.mode == "ui" || tc.mode == "pool" {
+				i, err = c.CollectUI(t.Context())
+			} else {
+				i, err = c.CollectReport(t.Context(), "")
+			}
+			if tc.key == "" {
+				cmd := "zfs get"
+				if tc.mode == "pool" {
+					cmd = "zpool get"
+				}
+				if err == nil || !strings.Contains(err.Error(), cmd) {
+					t.Fatalf("bad native query: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if d := i.Datasets[sibling]; tc.mode == "deleted" {
+				if d != nil {
+					t.Fatalf("deleted dataset published: %v", d)
+				}
+			} else if d == nil || d.Props["used"].Value != "12" || d.Props["quantastor:name"].Value != "safe" {
+				t.Fatalf("sibling changed: %v", d)
+			}
+			d := i.Datasets[name]
+			if d == nil || d.Props["used"].Value != "12" || tc.clean && d.Props[tc.key].Value != tc.value || !tc.clean && d.Props[tc.key].Value != "" || (len(i.Warnings) == 0) != tc.clean {
+				t.Fatalf("dataset: %v warnings: %v", d, i.Warnings)
+			}
+		})
 	}
 }
 
 func TestSnapshotGraph(t *testing.T) {
 	const note = "first\tlocal\nsecond\tline\n" +
-		"tank/a\tbad prop\tlocal\t2"
-	props, err := ParseProperties([]byte("tank/a\torigin\t-\ttank@base\n"+
+		"tank/a\tbad prop\tlocal\t2\ntank/a\tused\tinherited from other\t3"
+	props, err := parseProperties([]byte("tank/a\torigin\t-\ttank@base\n"+
 		"tank/a\tused\t-\t-\r\n"+
 		"tank/a\tquantastor:name\tinherited from tank\tpool\n"+
-		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"), map[string]bool{"tank": true, "tank/a": true}, nil)
+		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"), map[string]bool{"tank/a": true}, []string{"origin", "used", "quantastor:name", "org.truenas:description"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -849,14 +987,21 @@ func TestRunBoundedCapAndCancel(t *testing.T) {
 				fmt.Fprintf(&b, "tank/%s_%03d\n", strings.Repeat("a", 180), i)
 			}
 			return runner.Result{Stdout: []byte(b.String())}, nil
-		case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 "):
-			if strings.Contains(cmd, "_001") {
+		case cmd == datasetList:
+			return runner.Result{Stdout: []byte("tank\n")}, nil
+		case strings.HasPrefix(cmd, targetCmd), strings.HasPrefix(cmd, fullCmd):
+			if len(a) == 9 && a[8] == "tank" {
+				var b strings.Builder
+				for k := range strings.SplitSeq(a[7], ",") {
+					fmt.Fprintf(&b, "tank\t%s\t-\t-\n", k)
+				}
+				return runner.Result{Stdout: []byte(b.String())}, nil
+			}
+			if strings.Contains(cmd, "_000") {
 				return runner.Result{Exit: 1, Stderr: []byte("dataset does not exist")}, nil
 			}
 			<-ctx.Done()
 			return runner.Result{Exit: -1}, fmt.Errorf("%w: %w", runner.ErrTransport, ctx.Err())
-		case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -t filesystem,volume "):
-			return runner.Result{Stdout: []byte("tank\x09type\x09-\x09filesystem\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\n")}, nil
 		case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot"):
 			return runner.Result{}, nil
 		}

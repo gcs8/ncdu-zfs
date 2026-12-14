@@ -586,9 +586,9 @@ root the UI says so and offers the `sudo -n` prefix only if `--sudo` was given.
 | ZFS version | `zfs version` (fallback: `modinfo`-free; tolerate failure) |
 | Pools | `zpool list -Hp -o name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid` |
 | Vdev tree + allocation per class | `zpool list -vp` **without** `-H` and `-o` (see quirks below) |
-| Pool properties/features | `zpool get -Hp -o name,property,source,value all` |
+| Pool properties/features | `zpool get -Hp -o name,property all`, then two explicit value lists |
 | Dataset names | `zfs list -H -o name -t filesystem,volume` |
-| Datasets (fs + volumes), all props incl. user props | `zfs get -Hp -o name,property,source,value -t filesystem,volume all` |
+| Datasets (fs + volumes), all props incl. user props | `zfs get -Hp -o name,property -t filesystem,volume all`, then explicit value lists |
 | Snapshots | `zfs list -Hp -t snapshot -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy` |
 | Bookmarks | `zfs list -Hp -t bookmark -o name,guid,createtxg,creation` (tolerate unsupported) |
 | ARC | arcstats (platform specific) |
@@ -606,16 +606,31 @@ So the vdev tree comes from `zpool list -vp`: header row gives column order,
 indentation is two spaces per level, class headers sit at column 0 with `-`
 values, numbers are exact bytes, `-` is not-applicable.
 
-`zfs get all` is used for datasets because unknown property names in a
-`-o` list abort on older releases; `all` is version-robust and also returns
-user properties. Values come last to preserve tabs and unambiguous multiline
-text. Reject ambiguous reads instead of returning partial data: one block per
-name, one row per property, valid sources. `get all` prints native properties
-before user properties. Targeted lists can interleave them but must keep the
-requested positions from the first user property onward, including unset keys.
-A new dataset or pool appearing between listings must start with its `type`
-or `size` row. After user text the next name must also be independently
-listed and in order. Refresh if the inventory changed during collection.
+`get -Hp` does not escape value newlines. Query accounting, identities and
+other restricted values separately from user properties and free-form native
+strings (including mountpoint, share options and pool comments). Report and
+TUI use fixed lists. For full reads, including `i`, ask the host for applicable
+keys **without values** first. This avoids requesting unsupported properties or
+mistaking a line of text for an unset key. `get -Hp -o name,property,source,value`
+must then return exactly the requested keys in order, including placeholders,
+for every operand. An invalid source is continuation text. On ambiguity, bisect
+only the text batch and warn for the affected names. A failed dataset batch
+can re-list and retry the intersection with the original scope. No text from
+another subtree enters that retry.
+
+Old recordings cannot be re-queried. Validate the original explicit positions
+or check native transitions and type-specific order before trusting a new
+block after user text. Withhold unverified user rows: user keys are appended
+in nvlist order, not alphabetically. For pools the order is natives, user
+columns from the first pool (2.2+), then `feature@` and `unsupported@`.
+See OpenZFS tags `zfs-2.1.14`, `zfs-2.2.2`, `zfs-2.3.9`: `include/sys/fs/zfs.h`,
+`zprop_expand_list`, `zfs_expand_proplist`, `zpool_expand_proplist` in
+`lib/libzfs/`, and `zprop_iter_common` in `module/zcommon/zprop_common.c`.
+The captures in `testdata/zpool` retain each release's first pool block with
+names, GUIDs and paths sanitized. A pre-split recording is not independent
+proof against substitution of an entire schema-correct block for a dataset
+that disappeared between the two reads. Re-record with split queries when
+provenance matters.
 For `snapshots`, use the requested dataset name directly without a name scan.
 Missing properties are **unknown**, never zero. The model
 keeps value + source and distinguishes `-` (not applicable) from absent.

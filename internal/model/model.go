@@ -224,6 +224,7 @@ type Dataset struct {
 	Bookmarks     []Bookmark
 	Origin        *Snapshot
 	SummaryOrigin string // T0 summary origin preserved across lazy `zfs get all` merges
+	TextWithheld  bool   // text rows could not be separated safely
 	PartialProps  bool   // only the TUI summary property subset was loaded
 	SnapsPending  bool   // snapshots deferred for on-demand dataset load
 }

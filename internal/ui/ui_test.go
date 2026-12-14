@@ -1117,6 +1117,8 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 		return ok("tank\x09100\x0950\x0950\x09-\x09-\x090\x0950\x091.00\x09ONLINE\x091\n")
 	case cmd == "zpool list -vp":
 		return ok("NAME SIZE ALLOC FREE CKPOINT EXPANDSZ FRAG CAP DEDUP HEALTH ALTROOT\ntank 100 50 50 - - 0 50 1.00 ONLINE -\n")
+	case cmd == "zpool get -Hp -o name,property all":
+		return ok("tank\tsize\n")
 	case strings.HasPrefix(cmd, "zpool get"):
 		return ok("tank\x09size\x09-\x09100\n")
 	case cmd == "zfs version":
@@ -1131,34 +1133,51 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 		return ok("")
 	case drift == "transport" && (a[1] == "get" || strings.HasPrefix(cmd, "zfs list -Hp -t snapshot ")):
 		return runner.Result{}, runner.ErrTransport
-	case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 all "):
-		ds := a[len(a)-1]
-		if ds == "tank/d" {
-			switch drift {
-			case "guid":
-				return ok("tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0922\ntank/d\x09origin\x09-\x09tank@orig\ntank/d\x09used\x09-\x09500\n")
-			case "type":
-				return ok("tank/d\x09type\x09-\x09volume\ntank/d\x09guid\x09-\x0911\ntank/d\x09origin\x09-\x09tank@orig\ntank/d\x09used\x09-\x09500\n")
-			case "origin":
-				return ok("tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0911\ntank/d\x09origin\x09-\x09tank@renamed\ntank/d\x09used\x09-\x09500\n")
-			case "promote":
-				return ok("tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x09500\ntank/d\x09app:extra\x09local\x09ok\n")
+	case a[0] == "zfs" && a[1] == "get" && a[5] == "-d":
+		var b strings.Builder
+		for _, ds := range a[8:] {
+			guid := map[string]string{"tank": "10", "tank/d": "11", "tank/zero": "12", "tank/empty": "13"}[ds]
+			v := map[string]string{"type": "filesystem", "guid": guid, "used": "10", "usedbydataset": "10", "usedbysnapshots": "0", "app:extra": "ok"}
+			if ds == "tank" {
+				v["used"] = "100"
+			}
+			if ds == "tank/d" {
+				v["origin"], v["usedbysnapshots"] = "tank@orig", "4096"
+			}
+			if len(a) == 9 { // single-dataset detail load
+				v["used"] = "500"
+				if ds == "tank/d" {
+					switch drift {
+					case "guid":
+						v["guid"] = "22"
+					case "type":
+						v["type"] = "volume"
+					case "origin":
+						v["origin"] = "tank@renamed"
+					case "promote":
+						delete(v, "origin")
+					}
+				} else if ds == "tank" && drift == "promote" {
+					v["origin"] = "tank/d@orig"
+				}
+			}
+			if a[4] == "name,property" {
+				for _, k := range []string{"type", "used", "origin", "guid", "app:extra"} {
+					if v[k] != "" {
+						fmt.Fprintf(&b, "%s\t%s\n", ds, k)
+					}
+				}
+				continue
+			}
+			for k := range strings.SplitSeq(a[7], ",") {
+				val := v[k]
+				if val == "" {
+					val = "-"
+				}
+				fmt.Fprintf(&b, "%s\t%s\t-\t%s\n", ds, k, val)
 			}
 		}
-		guids := map[string]string{"tank": "10", "tank/d": "11", "tank/zero": "12", "tank/empty": "13"}
-		originLine := ""
-		if ds == "tank/d" {
-			originLine = "tank/d\x09origin\x09-\x09tank@orig\n"
-		} else if ds == "tank" && drift == "promote" {
-			originLine = "tank\x09origin\x09-\x09tank/d@orig\n"
-		}
-		return ok(ds + "\x09type\x09-\x09filesystem\n" + ds + "\x09guid\x09-\x09" + guids[ds] + "\n" + originLine + ds + "\x09used\x09-\x09500\n" + ds + "\x09app:extra\x09local\x09ok\n")
-	case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 "):
-		// Include T0 placeholder volsize on filesystem tank/d and explicit origin "-" on non-clone tank/zero (both absent from `get all`).
-		return ok("tank\x09type\x09-\x09filesystem\ntank\x09guid\x09-\x0910\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\ntank\x09origin\x09-\x09-\n" +
-			"tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x0910\ntank/d\x09usedbydataset\x09-\x0910\ntank/d\x09usedbysnapshots\x09-\x094096\ntank/d\x09origin\x09-\x09tank@orig\ntank/d\x09volsize\x09-\x09-\n" +
-			"tank/zero\x09type\x09-\x09filesystem\ntank/zero\x09guid\x09-\x0912\ntank/zero\x09used\x09-\x0910\ntank/zero\x09usedbydataset\x09-\x0910\ntank/zero\x09usedbysnapshots\x09-\x090\ntank/zero\x09origin\x09-\x09-\n" +
-			"tank/empty\x09type\x09-\x09filesystem\ntank/empty\x09guid\x09-\x0913\ntank/empty\x09used\x09-\x0910\ntank/empty\x09usedbydataset\x09-\x0910\ntank/empty\x09usedbysnapshots\x09-\x090\n")
+		return ok(b.String())
 	case strings.HasPrefix(cmd, "zfs list -Hp -d 0 -o name,type,guid,origin "):
 		var b strings.Builder
 		for _, ds := range a[7:] {

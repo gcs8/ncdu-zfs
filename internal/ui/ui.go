@@ -78,10 +78,11 @@ type browser struct {
 const datasetChangedNotice = "Dataset changed; press R to refresh"
 
 type datasetDetails struct {
-	inv    *model.Inventory
-	target *model.Dataset
-	props  model.Properties
-	snaps  map[*model.Dataset][]*model.Snapshot
+	inv      *model.Inventory
+	target   *model.Dataset
+	props    model.Properties
+	withheld bool
+	snaps    map[*model.Dataset][]*model.Snapshot
 }
 
 type result struct {
@@ -262,7 +263,7 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 		det := &datasetDetails{inv: inv, target: d}
 		if fetchProps {
 			var err error
-			if det.props, err = c.DatasetProps(ctx, d.Name); err != nil {
+			if det.props, det.withheld, err = c.DatasetProps(ctx, d.Name); err != nil {
 				return result{job: ctx, details: det, err: err}
 			}
 		}
@@ -460,6 +461,7 @@ func (m *browser) finish(r result) tea.Cmd {
 			}
 			r.details.target.Props = merged
 			r.details.target.PartialProps = false
+			r.details.target.TextWithheld = r.details.withheld
 		}
 		if len(r.details.snaps) > 0 {
 			byName := make(map[string]*model.Snapshot)
