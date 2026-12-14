@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0-rc.1 (Unreleased)
+## [1.0.0-rc.1](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.1) (2026-12-14)
 
 - The pool browser and text report now say `No ZFS pools found.` when the host has no pools. Over SSH the message identifies the host. [#56](https://github.com/gcs8/ncdu-zfs/pull/56)
 - `report --json` returns `pools: []` when no pools exist.
