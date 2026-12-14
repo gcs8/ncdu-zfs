@@ -4,13 +4,13 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
 )
 
@@ -41,10 +41,18 @@ func writeAtomic(dir *os.Root, name string, data []byte) error {
 	return dir.Rename(tmp, name)
 }
 
+const blocksPrefix = "zdb-v2-blocks-"
+
 func (c *Capture) Save(guid string) error {
-	dataOut := zdbOutput(c.Stdout)
-	if len(dataOut) == 0 {
-		return fmt.Errorf("no zdb output to cache")
+	if c.Exit != 0 {
+		return errors.New("cannot cache failed zdb command")
+	}
+	dataOut, err := runner.BlockLines(c.Stdout)
+	if err != nil {
+		return err
+	}
+	if _, err := parseBlocks(dataOut); err != nil {
+		return err
 	}
 	dir, err := zdbcache.Dir(guid, true)
 	if err != nil {
@@ -56,18 +64,18 @@ func (c *Capture) Save(guid string) error {
 		return err
 	}
 	// A unique pair, visible to readers only after the header rename.
-	stem := c.End.UTC().Format("zdb-blocks-20060102T150405.000000000Z") + "-" + rand.Text()
-	if err := writeAtomic(dir, stem+".txt", dataOut); err != nil {
+	stem := blocksPrefix + c.End.UTC().Format("20060102T150405.000000000Z") + "-" + rand.Text()
+	if err := writeAtomic(dir, stem+".blocks", dataOut); err != nil {
 		return err
 	}
 	if err := writeAtomic(dir, stem+".json", data); err != nil {
-		dir.Remove(stem + ".txt")
+		dir.Remove(stem + ".blocks")
 		return err
 	}
 	return nil
 }
 
-func readPrivate(dir *os.Root, name string) ([]byte, error) { return zdbcache.Read(dir, name, 0) }
+func readPrivate(dir *os.Root, name string) ([]byte, error) { return zdbcache.Read(dir, name, 4<<20) }
 func LatestCapture(guid, host string) (*Capture, error) {
 	dir, err := zdbcache.Dir(guid, false)
 	if errors.Is(err, os.ErrNotExist) {
@@ -85,7 +93,7 @@ func LatestCapture(guid, host string) (*Capture, error) {
 	// host, must not hide an older valid capture for this host.
 	for i := len(entries) - 1; i >= 0; i-- {
 		name := entries[i].Name()
-		if !strings.HasPrefix(name, "zdb-blocks-") || !strings.HasSuffix(name, ".json") {
+		if !strings.HasPrefix(name, blocksPrefix) || !strings.HasSuffix(name, ".json") {
 			continue
 		}
 		data, err := readPrivate(dir, name)
@@ -96,7 +104,7 @@ func LatestCapture(guid, host string) (*Capture, error) {
 		if json.Unmarshal(data, &c) != nil || c.End.IsZero() || len(c.Argv) == 0 || c.Host != host || c.Exit != 0 {
 			continue
 		}
-		c.Stdout, err = readPrivate(dir, strings.TrimSuffix(name, ".json")+".txt")
+		c.Stdout, err = readPrivate(dir, strings.TrimSuffix(name, ".json")+".blocks")
 		return &c, err
 	}
 	return nil, nil

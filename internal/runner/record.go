@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -9,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,6 +148,173 @@ func create(name string, data []byte) error {
 	return errors.Join(err, f.Close())
 }
 
+// blockTable is the only zdb text allowed in recordings and metadata caches.
+// Keep counters, not the rest of a summary line. Inside a table fail closed:
+// dropping an unrecognized row could silently change the result.
+type blockTable struct {
+	out     bytes.Buffer
+	section string
+}
+
+const BlockHeading = "Blocks LSIZE PSIZE ASIZE avg comp %Total Type"
+
+var (
+	blockHeading = regexp.MustCompile(`^` + strings.ReplaceAll(BlockHeading, " ", `\s+`) + `$`)
+	blockCounter = regexp.MustCompile(`^(?:bp (?:count|logical|physical|allocated|deduped|cloned)|ganged count|additional, non-pointer bps of type [0-2]):\s+\d+(?:\s|$)`)
+	blockClass   = regexp.MustCompile(`^(?:Normal|Special|Dedup|Embedded log|Log) class:?\s+\d+\s+used:\s+(?:\d+\.\d+|-?(?:nan|inf))%$`)
+	blockRow     = regexp.MustCompile(`^(?:(?:-\s+){7}|(?:\d+\s+){5}(?:\d+\.\d+\s+){2})(?:L\d{1,2}\s+)?(.+)$`)
+	blockColumns = regexp.MustCompile(`^(?:block\s+psize\s+lsize\s+asize|size(?:\s+Count\s+Size\s+Cum\.){3})$`)
+	blockBucket  = regexp.MustCompile(`^\d+(?:\s+\d+){9}$`)
+)
+
+// dmu_ot[].ot_name and zdb_ot_extname, OpenZFS 2.1 through 2.3.
+var blockNames = []string{
+	"unallocated", "object directory", "object array", "packed nvlist", "packed nvlist size",
+	"bpobj", "bpobj header", "SPA space map header", "SPA space map", "ZIL intent log", "DMU dnode",
+	"DMU objset", "DSL directory", "DSL directory child map", "DSL dataset snap map", "DSL props",
+	"DSL dataset", "ZFS znode", "ZFS V0 ACL", "ZFS plain file", "ZFS directory", "ZFS master node",
+	"ZFS delete queue", "zvol object", "zvol prop", "other uint8[]", "other uint64[]", "other ZAP",
+	"persistent error log", "SPA history", "SPA history offsets", "Pool properties",
+	"DSL permissions", "ZFS ACL", "ZFS SYSACL", "FUID table", "FUID table size",
+	"DSL dataset next clones", "scan work queue", "ZFS user/group/project used",
+	"ZFS user/group/project quota", "snapshot refcount tags", "DDT ZAP algorithm", "DDT statistics",
+	"System attributes", "SA master node", "SA attr registration", "SA attr layouts",
+	"scan translations", "deduplicated block", "DSL deadlist map", "DSL deadlist map hdr",
+	"DSL dir clones", "bpobj subobj", "deferred free", "dedup ditto", "other", "Total",
+	"Metadata Total",
+}
+
+func (t *blockTable) line(row []byte) error {
+	// A sudo PTY emits CRLF and redraws progress with bare CR.
+	row = bytes.TrimSpace(row[bytes.LastIndexByte(row, '\r')+1:])
+	switch t.section {
+	case "":
+		if m := blockCounter.Find(row); m != nil {
+			row = bytes.TrimSpace(m)
+		} else if blockHeading.Match(row) {
+			row = []byte(BlockHeading)
+			t.section = "types"
+		} else if !blockClass.Match(row) {
+			return nil
+		}
+	case "types":
+		if string(row) == "Block Size Histogram" {
+			t.section = "histogram"
+		} else if len(row) == 0 || bytes.HasPrefix(row, []byte("number of ganged blocks:")) {
+			return nil
+		} else if m := blockRow.FindSubmatch(row); m == nil || !slices.Contains(blockNames, string(m[1])) {
+			return errShape
+		}
+	case "histogram":
+		if len(row) == 0 || blockColumns.Match(row) {
+			return nil
+		}
+		t.section = "buckets"
+		fallthrough
+	case "buckets":
+		if len(row) == 0 {
+			t.section = "done" // -s device statistics follow a blank line.
+			return nil
+		}
+		if !blockBucket.Match(row) {
+			return errShape
+		}
+	case "done":
+		return nil
+	}
+	t.out.Write(row)
+	t.out.WriteByte('\n')
+	return nil
+}
+
+// BlockLines applies the live allowlist to offline files and direct cache writes.
+func BlockLines(data []byte) ([]byte, error) {
+	var table blockTable
+	for row := range bytes.Lines(data) {
+		if err := table.line(bytes.TrimRight(row, "\r\n")); err != nil {
+			return nil, err
+		}
+	}
+	return table.out.Bytes(), nil
+}
+
+// RunBlocks keeps the normal zdb timeout and SSH cancellation, but sends
+// diagnostics and merged PTY output through the inspection sink, not Run.
+func RunBlocks(ctx context.Context, r Runner, a []string) (Result, error) {
+	if !isZDB(a) {
+		return Result{}, errDenied
+	}
+	var table blockTable
+	sink := &inspectionSink{visit: table.line, lineLimit: inspectionLine, remaining: new(4 << 20)}
+	var res Result
+	var err error
+	switch b := r.(type) {
+	case Local:
+		if err := checkBuffered(a, b.Sudo); err != nil {
+			return Result{}, err
+		}
+		res, err = b.execute(ctx, commandTimeout(b.Timeout, b.ZDBTimeout, a), a, sink)
+	case *Local:
+		return RunBlocks(ctx, *b, a)
+	case *SSH:
+		if err := checkBuffered(a, b.sudo); err != nil {
+			return Result{}, err
+		}
+		if a[0] == "sudo" {
+			res, err = b.sudoBlocks(ctx, a, sink)
+		} else {
+			res, err = b.run(ctx, a, sink)
+		}
+	case *Record, *Replay:
+		return r.Run(ctx, a)
+	default:
+		return Result{}, errDenied
+	}
+	var orphan *OrphanError
+	if errors.As(err, &orphan) {
+		return Result{}, orphan // the child still owns the sink
+	}
+	clear(sink.buf[:sink.used])
+	if sink.failure != nil {
+		return Result{}, sink.failure
+	}
+	if err == nil && a[0] == "sudo" && res.Exit == 1 {
+		// SSH discards stderr before the PTY merge, so it can only give
+		// a conditional hint. Never claim a policy refusal from status alone.
+		if sink.pty.sudoRefused() {
+			return res, errors.New("sudo requires a password or terminal; check NOPASSWD and TTY policy for zdb")
+		}
+		if _, remote := r.(*SSH); remote {
+			return res, errors.New("sudo -n zdb exited 1; check NOPASSWD and TTY policy if sudo requires a password or terminal")
+		}
+	}
+	if err == nil && res.Exit == 0 {
+		res.Stdout = table.out.Bytes()
+	}
+	return res, err
+}
+
+// zdb redraws progress on stderr once a second without a newline. On a
+// cancellation PTY that would become a single unbounded stdout line. Drop
+// stderr after the TTY guard, before the streams merge.
+func (s *SSH) sudoBlocks(ctx context.Context, a []string, sink *inspectionSink) (Result, error) {
+	if s.dir == "" {
+		return Result{}, fmt.Errorf("%w: closed session", ErrTransport)
+	}
+	release, err := acquireSlot(ctx, s.slots)
+	if err != nil {
+		return Result{Exit: -1}, fmt.Errorf("%w: %w", ErrTransport, err)
+	}
+	defer release()
+	command := remote(append([]string{"/bin/sh", "-c", requireTTY + " 2>/dev/null", "run-zdb"}, a...))
+	args := append(s.dedicated(), "-tt", "--", s.host, command)
+	res, err := execute(ctx, commandTimeout(s.timeout, s.zdbTimeout, a), args, false, sink)
+	if err == nil && sink.pty.refused(res.Exit) {
+		return res, fmt.Errorf("%w: %w", ErrTransport, ErrNoPTY)
+	}
+	return sshResult(res, err, nil, true)
+}
+
 func (r *Record) Unwrap() Runner { return r.next }
 
 func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
@@ -152,7 +322,13 @@ func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
 		return Result{}, err
 	}
 	e := entry{Argv: append([]string(nil), a...), Timestamp: time.Now().UTC()}
-	res, err := r.next.Run(ctx, a)
+	var res Result
+	var err error
+	if isZDB(a) {
+		res, err = RunBlocks(ctx, r.next, a)
+	} else {
+		res, err = r.next.Run(ctx, a)
+	}
 	if err != nil {
 		e.Error = err.Error()
 		e.Canceled = errors.Is(err, context.Canceled)
@@ -270,6 +446,57 @@ func (r *Replay) load() error {
 	return nil
 }
 
+// v0.4.0 recorded SSH sudo progress on the same PTY as the table.
+// Discard a redraw before charging the line and capture budgets. A CR
+// at a read boundary may still be the first half of a CRLF.
+func splitBlockLine(data []byte, eof bool) (int, []byte, error) {
+	i := bytes.IndexAny(data, "\r\n")
+	if i < 0 || data[i] == '\n' {
+		return bufio.ScanLines(data, eof)
+	}
+	if i+1 == len(data) {
+		if !eof {
+			return 0, nil, nil
+		}
+		return i + 1, data[:i], nil
+	}
+	if data[i+1] == '\n' {
+		return i + 2, data[:i], nil
+	}
+	return i + 1, data[:i+1], nil
+}
+
+func replayBlocks(ctx context.Context, f io.Reader) ([]byte, error) {
+	// Bound even discarded input. Do not treat a truncated file as EOF.
+	raw := &io.LimitedReader{R: f, N: 64<<20 + 1}
+	scan := bufio.NewScanner(raw)
+	buf := make([]byte, inspectionLine+2)
+	defer clear(buf)
+	scan.Buffer(buf, len(buf))
+	scan.Split(splitBlockLine)
+	var table blockTable
+	remaining := 4 << 20
+	for scan.Scan() {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if bytes.HasSuffix(scan.Bytes(), []byte("\r")) {
+			continue // overwritten progress
+		}
+		remaining -= len(scan.Bytes()) + 1
+		if remaining < 0 || len(scan.Bytes()) > inspectionLine {
+			return nil, errOutputLimit
+		}
+		if err := table.line(scan.Bytes()); err != nil {
+			return nil, err
+		}
+	}
+	if raw.N == 0 || scan.Err() != nil {
+		return nil, errShape
+	}
+	return table.out.Bytes(), nil
+}
+
 func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 	if err := checkBuffered(a, r.sudo); err != nil {
 		return Result{}, err
@@ -283,6 +510,24 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 	}
 	var err error
 	res := Result{Exit: e.Exit, Duration: e.Duration}
+	if isZDB(a) {
+		if e.Canceled {
+			return res, context.Canceled
+		}
+		if e.Transport {
+			return res, ErrTransport
+		}
+		if e.Error != "" {
+			return Result{}, errors.New("recorded zdb command failed")
+		}
+		f, err := r.root.Open(e.Stdout)
+		if err != nil {
+			return Result{}, err
+		}
+		defer f.Close()
+		res.Stdout, err = replayBlocks(ctx, f)
+		return res, err
+	}
 	if res.Stdout, err = r.root.ReadFile(e.Stdout); err != nil {
 		return Result{}, err
 	}

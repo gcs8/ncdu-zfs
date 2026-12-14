@@ -246,6 +246,98 @@ func TestZDB(t *testing.T) {
 	}
 }
 
+func TestZDBOverflow(t *testing.T) {
+	// One large record and one embedded BP. Only ASIZE is out of range.
+	capture := func(allocated, embedded, physical int) []byte {
+		var b strings.Builder
+		fmt.Fprintf(&b, "bp count: 2\nbp logical: 16777728\nbp physical: %d\nbp allocated: %d\n", physical, allocated)
+		fmt.Fprintf(&b, "additional, non-pointer bps of type 0: %d\n%s\n", embedded, runner.BlockHeading)
+		for _, name := range []string{"L0 Total", "Total"} {
+			fmt.Fprintf(&b, "2 16777728 %d %d 0 1.00 100.00 %s\n", physical, allocated, name)
+		}
+		b.WriteString("Block Size Histogram\n")
+		for size := 512; size < 16<<20; size *= 2 {
+			fmt.Fprintf(&b, "%d 0 0 0 0 0 0 0 0 0\n", size)
+		}
+		b.WriteString("16777216 1 16777216 16777216 1 16777216 16777216 0 0 0\n")
+		return []byte(b.String())
+	}
+	if z, err := ParseZDB(capture(32<<20, 1, 16<<20)); err != nil || z.AllocationWarning() == "" {
+		t.Fatal("expected a warning for the missing ASIZE bin", err)
+	}
+	for name, data := range map[string][]byte{
+		"undersized deficit":  capture(32<<20-512, 1, 16<<20),
+		"physical mismatch":   capture(32<<20, 1, 16<<20+512),
+		"embedded undercount": capture(32<<20, 0, 16<<20),
+	} {
+		if _, err := ParseZDB(data); err == nil {
+			t.Error("accepted", name)
+		}
+	}
+}
+
+func TestBlockCapture(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	raw, err := os.ReadFile("../../testdata/zdb/2.2.2.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := []string{"zdb", "-U", "/data/cache", "-P", "-Lbbbs", "lab pool"}
+	cut, _, _ := bytes.Cut(raw, []byte("\n262144\t"))
+	for _, bad := range [][]byte{cut, bytes.Replace(raw, []byte("160\t167772160"), []byte("159\t167772160"), 1)} {
+		if _, err := ParseZDB(bad); err == nil || !strings.Contains(err.Error(), "incomplete") {
+			t.Errorf("accepted incomplete histogram: %v", err)
+		}
+		c := Capture{End: time.Now(), Argv: argv, Stdout: bad}
+		if err := c.Save("42"); err == nil {
+			t.Error("cached incomplete histogram")
+		}
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin")
+	script := "#!/bin/sh\ncat ../../testdata/zdb/2.2.2.txt\necho PRIVATE_tail\necho PRIVATE_diagnostic >&2\n"
+	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	store := t.TempDir()
+	r, err := runner.NewRecord(store, runner.Local{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.Run(t.Context(), argv)
+	if err = errors.Join(err, r.Close()); err != nil || res.Exit != 0 {
+		t.Fatal(err, res.Exit)
+	}
+	if bytes.Contains(res.Stdout, []byte("PRIVATE_")) || len(res.Stderr) != 0 {
+		t.Fatal("retained raw zdb diagnostics")
+	}
+	if _, err := ParseZDB(res.Stdout); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"zfs":   "echo 1",
+		"zpool": `case $1 in get) echo 12;; list) printf 'NAME SIZE ALLOC HEALTH\nlab pool 80 40 ONLINE\n  disk 80 40 ONLINE\n';; esac`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	live, err := (Collector{Runner: runner.Local{}}).RunMetadata(t.Context(), MetadataPlan{Argv: argv}, "")
+	if err != nil || !bytes.Equal(live.Stdout, res.Stdout) {
+		t.Fatal("unrecorded metadata did not return the filtered table", err)
+	}
+	entries, err := os.ReadDir(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(store, e.Name()))
+		if err != nil || bytes.Contains(data, []byte("PRIVATE_")) {
+			t.Errorf("unsafe zdb recording %s: %v", e.Name(), err)
+		}
+	}
+}
+
 func TestMaxCopies(t *testing.T) {
 	if n, err := maxCopies([]byte("1\r\n3\r\n2\r\n")); err != nil || n != 3 {
 		t.Fatal(n, err)
@@ -268,20 +360,30 @@ func TestCaptureIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_CACHE_HOME", link)
-	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "lab", MaxCopies: 3, End: time.Unix(1, 0), Stdout: []byte("Traversing all blocks ...")}
+	raw, err := os.ReadFile("../../testdata/zdb/2.1.14.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Capture{Argv: []string{"zdb", "-U", "/data/cache", "-P", "-Lbbbs", "tank"}, Host: "lab", MaxCopies: 3, End: time.Unix(1, 0), Stdout: raw}
 	if err := c.Save("42"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := LatestCapture("42", ""); err != nil || got != nil {
 		t.Fatal("remote capture leaked into local results", err)
 	}
-	bad := filepath.Join(base, "ncdu-zfs", "42", "zdb-blocks-z.json")
+	bad := filepath.Join(base, "ncdu-zfs", "42", "zdb-v2-blocks-z.json")
 	if err := os.WriteFile(bad, []byte("{"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	got, err := LatestCapture("42", "lab")
-	if err != nil || got == nil || got.MaxCopies != 3 || string(got.Stdout) != "Traversing all blocks ..." {
+	if err != nil || got == nil || got.MaxCopies != 3 || len(got.Stdout) == 0 {
 		t.Fatal(got, err)
+	}
+	if err := os.Truncate(bad, 4<<20+1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LatestCapture("42", "lab"); err == nil {
+		t.Error("read oversized cache header")
 	}
 	if err := os.Remove(bad); err != nil {
 		t.Fatal(err)
@@ -318,15 +420,17 @@ func TestZDBTerminalCapture(t *testing.T) {
 	data := bytes.ReplaceAll(raw, []byte("\n"), []byte("\r\n"))
 	data = bytes.Replace(data, []byte("\tbp count:"), []byte("10%\r20%\r\tbp count:"), 1)
 	data = append([]byte("sudo: host lookup failed\r\n"), data...)
-	if z, err := ParseZDB(data); err != nil || z.Metadata == nil || z.Metadata.ASize != 37130240 {
+	data = bytes.Replace(data, []byte("Blocks\tLSIZE"), []byte("Log class: 512 used: inf%\r\nBlocks\tLSIZE"), 1)
+	if z, err := ParseZDB(data); err != nil || z.Metadata == nil || z.Metadata.ASize != 37130240 || z.Classes["Log"].Allocated != 512 {
 		t.Error("progress damaged table", err)
 	}
-	c := Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, End: time.Now(), Stdout: data}
+	data = append(data, "PRIVATE_tail\r\n"...)
+	c := Capture{Argv: []string{"zdb", "-U", "/data/cache", "-P", "-Lbbbs", "tank"}, End: time.Now(), Stdout: data}
 	if err := c.Save("42"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := LatestCapture("42", "")
-	if err != nil || got == nil || !bytes.Equal(got.Stdout, raw) {
+	if err != nil || got == nil || bytes.Contains(got.Stdout, []byte("PRIVATE_")) || bytes.Contains(got.Stdout, []byte("sudo:")) {
 		t.Fatal("cache contains terminal noise or lost data", err)
 	}
 }

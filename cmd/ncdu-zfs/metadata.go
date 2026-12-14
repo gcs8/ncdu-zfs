@@ -13,6 +13,14 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
+// Keep text and JSON reports compatible with pre-filter captures. The
+// missing ASIZE bins affect the histogram view, not the PSIZE estimates.
+func warnAllocation(z *zfs.ZDB) {
+	if note := z.AllocationWarning(); note != "" {
+		fmt.Fprintln(os.Stderr, "Warning:", note)
+	}
+}
+
 func metadataFile(out io.Writer, pool, from string, json bool) error {
 	data, err := os.ReadFile(from)
 	if err != nil {
@@ -26,6 +34,7 @@ func metadataFile(out io.Writer, pool, from string, json bool) error {
 	if err != nil {
 		return err
 	}
+	warnAllocation(z)
 	m.How["ashift"] = "offline file: no zpool get; assumed 12"
 	return (report.MetadataReport{Pool: pool, Source: from, Metadata: m}).Write(out, json)
 }
@@ -68,6 +77,7 @@ func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, p
 	if err := r.Analyze(capture); err != nil {
 		return err
 	}
+	warnAllocation(r.Blocks)
 	if execute && o.replay == "" {
 		if err := capture.Save(plan.GUID); err != nil {
 			return errors.Join(r.Write(out, json), fmt.Errorf("save metadata cache: %w", err))

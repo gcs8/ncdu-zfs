@@ -101,6 +101,9 @@ func (p *metadataPanel) analyze(capture *zfs.Capture, source string) error {
 	if err := r.Analyze(capture); err != nil {
 		return err
 	}
+	if note := r.Blocks.AllocationWarning(); note != "" {
+		r.Warnings = append(r.Warnings, note)
+	}
 	p.data, p.end, p.plan = &r, capture.End, nil
 	return nil
 }

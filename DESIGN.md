@@ -197,11 +197,12 @@ non-allocating top-level `hole` or `indirect` slots.
 
 | Source fields | Handling |
 | --- | --- |
-| Inspected host, pool name and GUID, device path, cache path, literal argv | Required for identity/confirmation. Display locally, including the exact path in the command. Cache key hashes host, source build, GUID, mode, arguments and selected member identity. No cached command or device path. |
+| Inspected host, pool name and GUID, device path, cache path, literal argv | Required for identity/confirmation. Display locally, including the exact path in the command. Cache key hashes host, source build, GUID, mode, arguments and selected member identity. No cached command or device path in these inspection snapshots. The separate pool metadata header below keeps its invocation for the report. |
 | Hostname/hostid in zdb, path, devid, serial, physical path, raw nvlist | Drop. The ordinary kernel inventory/status views still show their own device names. |
 | Config TXG, vdev kind/ID/GUID/depth, reported ashift, creation TXG, parity, ASIZE, DTL object and removing marker | Typed private snapshot. Show the tree separately from kernel data; never join by row position. Missing leaf ashift is not inherited from a pool default. An indirect vdev is not proof of current physical placement. |
 | Label copy group, config TXG and reported bad checksum; ring slot, copies, TXG, timestamp, MMP delay/mask, checkpoint TXG and optional RAIDZ reflow state | Typed snapshot. Show selected and ring observations separately. Validate but do not display `guid_sum` as a pool GUID. |
 | MOS feature IDs, reviewed GUIDs, read/write refcounts and enable TXGs | Only typed numbers and known feature identifiers. Retain the source object IDs as provenance, never as authority to execute. |
+| Pool metadata (`-P -Lbbbs`) | Retain only aggregate counters, known class and type labels, levels and size buckets. Drop device statistics, progress, object IDs, addresses and unrecognized text. The same allowlist applies to `--record` and the metadata cache. |
 | `org.illumos:checksum_salt`, ZAP salts, cryptographic material, BP/DVA text, unknown directory values and diagnostics | Discard at ingress. No raw stdout, stderr, merged PTY tail, record, log or cache entry. A bounded line scratch buffer is cleared after consumption. |
 
 Except for the log, sharing, allocator and dataset census limits below, use a 30-second maximum inspection,
@@ -726,7 +727,7 @@ start with a clean environment containing the remote PATH and `LC_ALL=C`.
   with the capture. An absent special class in that listing means none.
   During `zpool remove`, the reported used percentage still includes the
   draining vdev's full size because `-vp` does not identify evacuating vdevs.
-  Only offline files and older caches fall back to the `zdb -L` class line.
+  Only offline files fall back to the `zdb -L` class line.
   With `log_spacemap` active, per-metaslab space maps flush lazily and `-L`
   can miss recent changes. On the 16K lab run, zdb reported 156,471,296
   bytes vs 408,285,184 live even after two syncs. With log spacemaps disabled,
@@ -755,7 +756,7 @@ start with a clean environment containing the remote PATH and `LC_ALL=C`.
 - Before traversal, read `zfs get -Hp -o value -t filesystem -r copies POOL`.
   Multiply only the small-file high estimate by the highest observed value
   (1, 2 or 3). This includes child overrides, not historical settings. Fail
-  on missing or invalid readings. Offline input and older captures assume
+  on missing or invalid readings. Offline input assumes
   `copies=1` and warn that two or three copies can require 2-3x the space.
   Warn on zvol L0, ganging, deduplication and cloning. Add M to the small-file
   range. Divide by 0.75 and round up for usable capacity, then multiply by
@@ -763,13 +764,30 @@ start with a clean environment containing the remote PATH and `LC_ALL=C`.
   metadata headroom; for metadata alone 75% fill is advice, not a limit.
 - We dropped a point estimate after testing showed that aggregate block
   statistics cannot reliably recover source geometry or historical copy counts.
-- Cache successful raw stdout as `zdb-blocks-<utc>-<nonce>.txt` under
+- OpenZFS 2.1.14, 2.2.2 and 2.3.9 `dump_size_histograms` print all 16
+  buckets from 512 B through 16 MiB, with no final totals row. Check each
+  cumulative sum, equal physical/logical block counts and the physical
+  byte total. Require matching allocated counts and bytes too, except
+  that `zdb_count_block` can index past the last ASIZE bin. Warn if the
+  missing blocks average at least 32 MiB and the deficit is sector-aligned;
+  reject any other mismatch. Embedded BPs contribute to `Total`
+  count and LSIZE but not the histogram. Reconcile their counts when printed
+  (trimmed captures can omit the non-pointer section).
+- Filter lines at ingress, before recording or caching. Keep BP and class
+  counters, embedded counts, fixed DMU and zdb type/level rows, totals and
+  numeric size buckets. Discard the compressed-byte histogram, ditto and
+  indirect-vdev details, `-s` device table and diagnostics. Reject unknown
+  table rows. `--record` saves only this grammar and an empty zdb stderr.
+- Cache validated results as `zdb-v2-blocks-<utc>-<nonce>.blocks` under
   `$XDG_CACHE_HOME/ncdu-zfs/<pool-guid>/` (fallback `~/.cache`). Publish
   the JSON header last by rename (argv, SSH host if any, UTC start/end,
   duration, exit, ashift, max copies and class counters). Require an absolute
   cache home. Allow symlinked home ancestors but require
   private app and GUID directories (0700) and regular files (0600) within
-  an `os.Root`. Ignore corrupt headers. Age starts at capture end.
+  an `os.Root`. Ignore corrupt headers. Age starts at capture end. Old
+  `zdb-blocks-*.txt` files and their matching headers are ignored, not
+  deleted. They can contain raw output. Remove those pairs manually if
+  unwanted, then explicitly run a new traversal to populate the cache.
 - `zdb -U PATH -d DATASET` header object counts have a separate parser. This report
   does not run per-dataset or dedup commands.
 

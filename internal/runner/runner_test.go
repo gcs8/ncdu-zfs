@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/creack/pty"
 )
 
 // Permanent storage-safety boundary. No ZFS installation needed.
@@ -320,6 +322,41 @@ func (recordStub) Run(context.Context, []string) (Result, error) {
 	return Result{Stdout: []byte("ok\n")}, nil
 }
 
+func TestLegacyBlockReplay(t *testing.T) {
+	dir := t.TempDir()
+	a := []string{"sudo", "-n", "zdb", "-U", "/data/cache", "-P", "-Lbbbs", "tank"}
+	e := entry{Argv: a, Stdout: "out", Stderr: "err"}
+	bad := e
+	bad.Argv = append(slices.Clone(a[:len(a)-1]), "other")
+	bad.Error = "PRIVATE_failure"
+	manifest, err := json.Marshal([]entry{e, bad})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// v0.4.0 saved merged PTY progress. The last line lacks a newline.
+	progress := strings.Repeat("PRIVATE_progress completed, estimated time remaining\r", 90000)
+	for name, data := range map[string]string{
+		"manifest.json": string(manifest), "err": "PRIVATE_stderr",
+		"out": progress + "bp count: 1 PRIVATE_tail\r\nPRIVATE_device\r\nbp physical: 512",
+	} {
+		if err := create(filepath.Join(dir, name), []byte(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := NewReplay(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	res, err := r.Run(t.Context(), a)
+	if err != nil || string(res.Stdout) != "bp count: 1\nbp physical: 512\n" || len(res.Stderr) != 0 {
+		t.Error("lost counters or retained private PTY data", err)
+	}
+	if res, err := r.Run(t.Context(), bad.Argv); err == nil || strings.Contains(err.Error(), "PRIVATE") || len(res.Stdout)+len(res.Stderr) != 0 {
+		t.Error("did not redact failed recording")
+	}
+}
+
 func TestRemoteZDB(t *testing.T) {
 	dir := t.TempDir()
 	script := func(name, body string) {
@@ -356,6 +393,9 @@ func TestRemoteZDB(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "PTY refused") || r.Exit != 97 || len(r.Stdout) != 0 {
 		t.Errorf("sudo without terminal: %+v %v", r, err)
 	}
+	if _, err := RunBlocks(t.Context(), s, append([]string{"sudo", "-n"}, a...)); !errors.Is(err, ErrNoPTY) {
+		t.Error("missing block traversal PTY guard", err)
+	}
 	for _, status := range []string{"143", "137"} {
 		script("ssh", "exit "+status)
 		if _, err := s.Run(t.Context(), a); err == nil || !strings.Contains(err.Error(), "StdinNull") {
@@ -363,6 +403,28 @@ func TestRemoteZDB(t *testing.T) {
 		}
 	}
 	sudo := append([]string{"sudo", "-n"}, a...)
+	// Give the actual remote shell a terminal on stdin and merge its streams.
+	// A diagnostic resembling a valid counter must not enter the table.
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer slave.Close()
+	script("ssh", `for arg do :; done; exec /bin/sh -c "$arg" <`+Quote(slave.Name())+` 2>&1`)
+	script("sudo", `echo 'bp count: 1'; echo 'bp count: 2' >&2`)
+	if res, err := RunBlocks(t.Context(), s, sudo); err != nil || res.Exit != 0 || string(res.Stdout) != "bp count: 1\n" {
+		t.Error("sudo block output lost or merged stderr", err)
+	}
+	for _, refusal := range []string{"a password is required", "a terminal is required"} {
+		script("sudo", `echo 'sudo: `+refusal+` PRIVATE' >&2; exit 1`)
+		for _, backend := range []Runner{Local{Sudo: true}, s} {
+			res, err := RunBlocks(t.Context(), backend, sudo)
+			if err == nil || !strings.Contains(err.Error(), "NOPASSWD") || strings.Contains(err.Error(), "PRIVATE") || len(res.Stderr) != 0 {
+				t.Errorf("%T: expected safe sudo hint", backend)
+			}
+		}
+	}
 	script("ssh", `echo partial; echo disconnected >&2; exit 255`)
 	if _, err := s.Run(t.Context(), sudo); err == nil || !strings.Contains(err.Error(), "disconnected") {
 		t.Errorf("lost SSH diagnostic: %v", err)
