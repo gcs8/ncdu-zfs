@@ -1189,24 +1189,18 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 			fmt.Fprintf(&b, "%s\x09%s\x09%s\x09%s\n", ds, kind, guid, origin)
 		}
 		return ok(b.String())
-	case len(a) > 9 && reflect.DeepEqual(a[:9], []string{"zfs", "list", "-Hp", "-t", "filesystem,volume,snapshot", "-d", "1", "-o", "name,guid,createtxg,origin"}):
+	case len(a) > 9 && reflect.DeepEqual(a[:9], []string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,guid,createtxg"}):
 		var b strings.Builder
 		for _, ds := range a[9:] {
-			guid := map[string]string{"tank": "10", "tank/d": "11", "tank/zero": "12", "tank/empty": "13"}[ds]
-			origin := "-"
-			if ds == "tank/d" {
-				origin = "tank@orig"
-			}
-			fmt.Fprintf(&b, "%s	%s	1	%s\n", ds, guid, origin)
 			if drift == "aba" && ds == "tank/d" && len(a) == 10 {
-				return ok(b.String() + "tank/d@other	1	10	-\n") // same short name and TXG, restored GUID
+				return ok("tank/d@other	1	10\n") // same short name and TXG, restored GUID
 			}
 			if data, found := l.snapsByDS[ds]; found {
 				for line := range strings.Lines(data) {
-					b.WriteString(strings.Join(strings.SplitN(line, "	", 4)[:3], "	") + "	-\n")
+					b.WriteString(strings.Join(strings.SplitN(line, "	", 4)[:3], "	") + "\n")
 				}
 			} else if ds != "tank/empty" {
-				b.WriteString(ds + "@s1	1	10	-\n")
+				b.WriteString(ds + "@s1	1	10\n")
 			}
 		}
 		return ok(b.String())

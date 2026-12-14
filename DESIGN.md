@@ -828,10 +828,16 @@ Views:
    `T` finds minimal N. Space toggles marks; `v` extends a range. Enter measures
    the marked range. `c` previews commands; `y` requests clipboard copy only.
 5. **Ancestry** (`o`): origin chain and clones.
-   On-demand snapshot loading (`t` and `o`) verifies dataset type and GUID
-   before and after `zfs list -t snapshot -d 1`. Because those checks span
-   several commands, a full rename cycle (ABA) inside that window is a known
-   limitation tracked in [issue #46](https://github.com/gcs8/ncdu-zfs/issues/46).
+   On-demand loads (`t` and `o`) check dataset type, GUID and origin before
+   and after listing snapshots, recheck snapshot identities, then read dataset
+   identities once more. These separate reads are best-effort, not atomic
+   ([#46](https://github.com/gcs8/ncdu-zfs/issues/46),
+   [#52](https://github.com/gcs8/ncdu-zfs/issues/52)). Someone with rename
+   and promote rights could promote a clone, swap names for the listing,
+   swap back and promote the original dataset before the next identity read.
+   Shared snapshots retain their identities, so the differences can look like
+   routine creation and pruning. One panel can show the wrong snapshots until
+   you refresh with `R`. Report numbers are unaffected.
 6. **Metadata** (`M`): open cached results for the pool or preview zdb.
    Enter twice confirms a read-only traversal. Esc cancels, `r` previews
    another traversal and `?`/`h` toggles the calculations.

@@ -591,23 +591,25 @@ func TestSnapshotRecheck(t *testing.T) {
 		},
 		{Name: "tank/empty"}: nil,
 	}
-	ids := map[string]DatasetID{"tank/d": {GUID: "5", Origin: "-"}, "tank/empty": {GUID: "6", Origin: "-"}}
-	const datasets = "tank/d	5	1	-\ntank/empty	6	2	-\n"
-	const keep = "tank/d@keep	2	10	-\n"
+	ids := map[string]DatasetID{"tank/d": {"filesystem", "5", "-"}, "tank/empty": {"filesystem", "6", "-"}}
+	const keep = "tank/d@keep\t2\t10\n"
 	for _, tc := range []struct {
 		rows string
 		want error
 	}{
-		{keep + "tank/d@auto	3	11	-\n", nil}, // create and prune
+		{keep + "tank/d@auto\t3\t11\n", nil}, // create and prune
 		{keep, nil},
-		{keep + "tank/d@old	1	11	-\n", ErrDatasetChanged},
-		{keep + "tank/d@new	3	10	-\n", ErrDatasetChanged},
-		{keep + "tank/empty@new	4	12	-\n", ErrDatasetChanged},
-		{"tank/d@auto	3	11	-\n", ErrDatasetChanged},
+		{keep + "tank/d@old\t1\t11\n", ErrDatasetChanged},
+		{keep + "tank/d@new\t3\t10\n", ErrDatasetChanged},
+		{keep + "tank/empty@new\t4\t12\n", ErrDatasetChanged},
+		{"tank/d@auto\t3\t11\n", ErrDatasetChanged},
 		{"", ErrDatasetChanged},
 	} {
-		c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
-			return runner.Result{Stdout: []byte(datasets + tc.rows)}, nil
+		c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+			if a[3] == "-d" {
+				return runner.Result{Stdout: []byte("tank/d\tfilesystem\t5\t-\ntank/empty\tfilesystem\t6\t-\n")}, nil
+			}
+			return runner.Result{Stdout: []byte(tc.rows)}, nil
 		})}
 		if err := c.CheckSnapshotIdentities(t.Context(), ids, listed); !errors.Is(err, tc.want) {
 			t.Errorf("recheck %q: got %v, want %v", tc.rows, err, tc.want)
@@ -626,12 +628,41 @@ func TestSnapshotRecheckAfterPromotion(t *testing.T) {
 			{Bookmark: model.Bookmark{Name: "tank/T@s3", GUID: "3", CreateTXG: new(int64(12))}},
 		},
 	}
-	ids := map[string]DatasetID{"tank/T": {GUID: "5", Origin: "tank/S@x"}}
-	c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
-		return runner.Result{Stdout: []byte("tank/T	5	13	-\ntank/T@s1	1	10	-\ntank/T@x	2	11	-\ntank/T@t1	4	14	-\n")}, nil
-	})}
-	if err := c.CheckSnapshotIdentities(t.Context(), ids, listed); !errors.Is(err, ErrDatasetChanged) {
-		t.Fatalf("accepted substituted listing after promotion: %v", err)
+	initial := DatasetID{Type: "filesystem", GUID: "5", Origin: "tank/S@x"}
+	before := map[string]DatasetID{"tank/T": initial}
+	for _, tc := range []struct {
+		name   string
+		after  DatasetID
+		during bool
+		want   error
+	}{
+		{"churn", initial, false, nil},
+		{"promote after identity", DatasetID{"filesystem", "5", "-"}, false, ErrDatasetChanged},
+		{"promote during recheck", DatasetID{"filesystem", "5", "-"}, true, ErrDatasetChanged},
+		{"GUID", DatasetID{"filesystem", "6", "tank/S@x"}, false, ErrDatasetChanged},
+		{"origin rename", DatasetID{"filesystem", "5", "tank/S@y"}, false, ErrDatasetChanged},
+		{"type", DatasetID{"volume", "5", "tank/S@x"}, false, ErrDatasetChanged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := tc.after
+			if tc.during {
+				current = initial
+			}
+			c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+				if a[3] == "-d" {
+					return runner.Result{Stdout: fmt.Appendf(nil, "tank/T\t%s\t%s\t%s\n", current.Type, current.GUID, current.Origin)}, nil
+				}
+				// A promotion here must be visible to a later identity read.
+				if a[4] != "snapshot" {
+					t.Fatalf("unexpected recheck: %v", a)
+				}
+				current = tc.after
+				return runner.Result{Stdout: []byte("tank/T@s1\t1\t10\ntank/T@x\t2\t11\ntank/T@t1\t4\t14\n")}, nil
+			})}
+			if err := c.CheckSnapshotIdentities(t.Context(), before, listed); !errors.Is(err, tc.want) {
+				t.Fatalf("recheck: got %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -640,25 +671,17 @@ func TestSnapshotRecheckBatches(t *testing.T) {
 	for n := range 100 {
 		listed[&model.Dataset{Name: fmt.Sprintf("tank/%s%d", strings.Repeat("x", 200), n)}] = nil
 	}
-	ids := map[string]DatasetID{}
-	for d := range listed {
-		ids[d.Name] = DatasetID{GUID: "10", Origin: "-"}
-	}
 	remaining := len(listed)
 	c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
 		if len(strings.Join(a[9:], " ")) > maxBatchArgBytes {
 			t.Error("oversized snapshot check")
 		}
 		if remaining -= len(a[9:]); remaining > 0 {
-			var rows strings.Builder
-			for _, name := range a[9:] {
-				fmt.Fprintf(&rows, "%s	10	1	-\n", name)
-			}
-			return runner.Result{Stdout: []byte(rows.String())}, nil
+			return runner.Result{}, nil
 		}
 		return runner.Result{Exit: 1, Stderr: []byte("cannot open '" + a[9] + "': dataset does not exist\n")}, nil
 	})}
-	if err := c.CheckSnapshotIdentities(t.Context(), ids, listed); remaining != 0 || !errors.Is(err, ErrDatasetChanged) {
+	if err := c.CheckSnapshotIdentities(t.Context(), nil, listed); remaining != 0 || !errors.Is(err, ErrDatasetChanged) {
 		t.Errorf("missing dataset: %v", err)
 	}
 }
