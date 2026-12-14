@@ -3,6 +3,9 @@ package analyze
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -10,6 +13,7 @@ import (
 	"testing/synctest"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -277,7 +281,68 @@ func TestReclaimConcurrencyCapAndCancel(t *testing.T) {
 	if !has455 || has122 {
 		t.Fatalf("sampled walk diverged from base: has455=%v has122=%v", has455, has122)
 	}
+	// ErrRecord from exclusive output collision must win over concurrent exit 1.
+	recErrDir := filepath.Join(t.TempDir(), "rec-err")
+	entered2 := make(chan struct{})
+	recErr, err := runner.NewRecord(recErrDir, reclaimRunFunc(func(ctx context.Context, a []string) (runner.Result, error) {
+		if strings.HasSuffix(a[len(a)-1], "%1") {
+			<-entered2
+			return runner.Result{Exit: 1, Stderr: []byte("dataset unavailable")}, nil
+		}
+		close(entered2)
+		<-ctx.Done()
+		return runner.Result{Exit: -1}, fmt.Errorf("%w: %w", runner.ErrTransport, ctx.Err())
+	}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(recErrDir, "0001.stdout"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Reclaim(t.Context(), history(2), zfs.Collector{Runner: recErr}.DryRun, Options{}); !errors.Is(err, runner.ErrRecord) {
+		t.Fatalf("ErrRecord masked by concurrent exit 1: %v", err)
+	}
+	// Failing reclaim recordings must replay deterministically (0/200 divergence)
+	// in both sequential replay mode and default Options{} mode.
+	recReplayDir := filepath.Join(t.TempDir(), "rec-replay")
+	var liveActive atomic.Int32
+	allIn := make(chan struct{})
+	recReplay, err := runner.NewRecord(recReplayDir, reclaimRunFunc(func(ctx context.Context, a []string) (runner.Result, error) {
+		if liveActive.Add(1) == 3 {
+			close(allIn)
+		}
+		<-allIn
+		if strings.HasSuffix(a[len(a)-1], "%1") {
+			return runner.Result{Exit: 1, Stderr: []byte("intended error")}, nil
+		}
+		<-ctx.Done()
+		return runner.Result{Exit: -1}, fmt.Errorf("%w: %w", runner.ErrTransport, ctx.Err())
+	}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, liveErr := Reclaim(t.Context(), history(9), zfs.Collector{Runner: recReplay}.DryRun, Options{})
+	if liveErr == nil || !strings.Contains(liveErr.Error(), "intended error") {
+		t.Fatalf("unexpected live error: %v", liveErr)
+	}
+	for _, seq := range []bool{true, false} {
+		for i := range 200 {
+			rp, err := runner.NewReplay(recReplayDir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = Reclaim(t.Context(), history(9), zfs.Collector{Runner: rp}.DryRun, Options{Sequential: seq})
+			rp.Close()
+			if err == nil || !strings.Contains(err.Error(), "intended error") || errors.Is(err, runner.ErrNotRecorded) {
+				t.Fatalf("replay diverged (seq=%v iter=%d): %v", seq, i, err)
+			}
+		}
+	}
 }
+
+type reclaimRunFunc func(context.Context, []string) (runner.Result, error)
+
+func (f reclaimRunFunc) Run(ctx context.Context, a []string) (runner.Result, error) { return f(ctx, a) }
 
 func BenchmarkReclaimSampled50k(b *testing.B) {
 	d := history(50000)

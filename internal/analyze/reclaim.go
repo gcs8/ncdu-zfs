@@ -2,23 +2,21 @@ package analyze
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
-
-const maxReclaimWorkers = 3
 
 type DryRun func(ctx context.Context, dataset, first, last string) (int64, error)
 
 type Options struct {
 	Exact      bool
 	SearchOnly bool // bisect to a target without refining unrelated jumps
+	Sequential bool // probe sequentially (used under replay for deterministic errors)
 	Target     int64
 	Budget     int // sampled mode only
 	Threshold  int64
@@ -103,68 +101,19 @@ func Reclaim(ctx context.Context, d *model.Dataset, run DryRun, opt Options) (Cu
 		if len(todo) == 0 {
 			return ctx.Err()
 		}
-		if len(todo) == 1 {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			v, err := run(ctx, d.Name, snaps[0].ShortName(), snaps[todo[0]-1].ShortName())
-			if err != nil {
-				return fmt.Errorf("oldest %d: %w", todo[0], err)
-			}
-			values[todo[0]] = v
-			return nil
-		}
-		bctx, cancel := context.WithCancel(ctx)
-		defer cancel()
 		vals := make([]int64, len(todo))
-		var mu sync.Mutex
-		var firstErr, firstCancel error
-		sem := make(chan struct{}, maxReclaimWorkers)
-		var wg sync.WaitGroup
+		tasks := make([]func(context.Context) error, len(todo))
 		for i, n := range todo {
-			select {
-			case <-bctx.Done():
-				continue
-			case sem <- struct{}{}:
-			}
-			if bctx.Err() != nil {
-				<-sem
-				continue
-			}
-			wg.Add(1)
-			go func(idx, n int) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				v, err := run(bctx, d.Name, snaps[0].ShortName(), snaps[n-1].ShortName())
+			tasks[i] = func(pctx context.Context) error {
+				v, err := run(pctx, d.Name, snaps[0].ShortName(), snaps[n-1].ShortName())
 				if err != nil {
-					wrapped := fmt.Errorf("oldest %d: %w", n, err)
-					mu.Lock()
-					if errors.Is(err, context.Canceled) {
-						if firstCancel == nil {
-							firstCancel = wrapped
-						}
-					} else {
-						if firstErr == nil {
-							firstErr = wrapped
-						}
-					}
-					mu.Unlock()
-					if !errors.Is(err, context.Canceled) {
-						cancel()
-					}
-					return
+					return fmt.Errorf("oldest %d: %w", n, err)
 				}
-				vals[idx] = v
-			}(i, n)
+				vals[i] = v
+				return nil
+			}
 		}
-		wg.Wait()
-		if firstErr != nil {
-			return firstErr
-		}
-		if firstCancel != nil {
-			return firstCancel
-		}
-		if err := ctx.Err(); err != nil {
+		if err := zfs.RunTasks(ctx, opt.Sequential, tasks); err != nil {
 			return err
 		}
 		for i, n := range todo {

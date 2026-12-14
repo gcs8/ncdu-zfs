@@ -1524,6 +1524,63 @@ func TestReclaimFailedBatchDoesNotSeedCache(t *testing.T) {
 	if res.err != nil || res.curve == nil || res.curve.Minimum == nil || res.curve.Minimum.Reclaim != 100<<20 || p.cached.Load() != 0 {
 		t.Fatalf("failed batch seeded cache: err=%v cached=%d curve=%+v", res.err, p.cached.Load(), res.curve)
 	}
+	// Rejected measurement (Esc before delivery) must not seed cache ranges or curves.
+	var reply int64 = 10 << 20
+	var calls int
+	r2 := &reclaimStub{fn: func([]string) runner.Result {
+		calls++
+		return runner.Result{Stdout: fmt.Appendf(nil, "reclaim\x09%d\n", reply)}
+	}}
+	d1 := &model.Dataset{
+		Name:      "tank/d",
+		Snapshots: []*model.Snapshot{{Bookmark: model.Bookmark{Name: "tank/d@s1", GUID: "201", CreateTXG: &txg1}, UserRefs: new(int64)}},
+	}
+	m := newBrowser(t.Context(), zfs.Collector{Runner: r2}, "tank/d")
+	m.inv = &model.Inventory{Datasets: map[string]*model.Dataset{"tank/d": d1}}
+	m.setPanel("Snapshots")
+	runWork := func(cmd tea.Cmd) result {
+		for _, sub := range cmd().(tea.BatchMsg) {
+			if msg, ok := sub().(result); ok {
+				return msg
+			}
+		}
+		t.Fatal("missing result")
+		return result{}
+	}
+	enterTarget := func() tea.Cmd {
+		m.key("T")
+		for _, ch := range "50MiB" {
+			m.key(string(ch))
+		}
+		return m.key("enter")
+	}
+	// Run work to completion with 10 MiB, press Esc before delivery, then deliver stale result.
+	stale := runWork(enterTarget())
+	m.key("esc")
+	m.finish(stale)
+	if m.notice != "Dry run canceled" || m.curve != nil || len(m.cache.ranges) != 0 || len(m.cache.curves) != 0 {
+		t.Fatalf("Esc before delivery seeded cache: notice=%q curve=%v ranges=%d curves=%d", m.notice, m.curve, len(m.cache.ranges), len(m.cache.curves))
+	}
+	// Also verify marked-range Esc before delivery does not seed cache.ranges.
+	m.key(" ")
+	staleMark := runWork(m.key("enter"))
+	m.key("esc")
+	m.finish(staleMark)
+	if len(m.cache.ranges) != 0 {
+		t.Fatalf("rejected marked-range seeded cache: %d", len(m.cache.ranges))
+	}
+	m.key("u")
+	// Retry with 100 MiB backend: must not reuse rejected 10 MiB result and must reach 50 MiB target.
+	reply = 100 << 20
+	m.finish(runWork(enterTarget()))
+	if m.curve == nil || m.curve.Minimum == nil || m.curve.Minimum.Reclaim != 100<<20 || m.progress.cached.Load() != 0 {
+		t.Fatalf("retry reused rejected cache: curve=%+v cached=%d calls=%d", m.curve, m.progress.cached.Load(), calls)
+	}
+	// Now that the 100 MiB measurement was accepted, repeating the same target must hit cache.
+	m.finish(runWork(enterTarget()))
+	if m.progress.cached.Load() == 0 {
+		t.Fatal("accepted measurement did not populate cache")
+	}
 }
 
 type reclaimStub struct{ fn func([]string) runner.Result }

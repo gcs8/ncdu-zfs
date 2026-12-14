@@ -93,6 +93,7 @@ type result struct {
 	files     *filePanel
 	curve     *analyze.Curve
 	freed     *int64
+	reclaim   *reclaimUpdate
 	err       error
 }
 type tick struct{ job context.Context }
@@ -490,6 +491,12 @@ func (m *browser) finish(r result) tea.Cmd {
 	if r.err != nil {
 		m.notice = r.err.Error()
 		return nil
+	}
+	if r.reclaim != nil && r.reclaim.cache == m.cache {
+		maps.Copy(m.cache.ranges, r.reclaim.ranges)
+		if r.reclaim.curve != nil {
+			m.cache.curves[r.reclaim.key] = r.reclaim.curve
+		}
 	}
 	if r.freed != nil {
 		m.freed = r.freed
