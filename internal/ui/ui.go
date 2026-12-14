@@ -56,7 +56,8 @@ type browser struct {
 	helpScroll    cursor
 	snapshotState
 
-	summaries map[*model.Dataset]model.Properties // original properties of lazily expanded rows
+	summaries      map[*model.Dataset]model.Properties // original properties of lazily expanded rows
+	verifyingCache bool                                // waiting for identity checks on cached rows, including ancestors
 
 	metadata MetadataOptions
 	meta     metadataPanel
@@ -160,6 +161,7 @@ func (m *browser) stop() {
 		m.active = nil
 		m.collecting = false
 		m.loading = false
+		m.verifyingCache = false
 	}
 }
 
@@ -254,6 +256,7 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 	m.stop()
 	m.loadFailed = false
 	m.loading = true
+	m.verifyingCache = len(cached) != 0 || m.inspector != nil && m.summaries[d] != nil
 	m.panelLines()
 	return m.background(func(ctx context.Context) result {
 		det := &datasetDetails{inv: inv, target: d}
@@ -307,7 +310,8 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 }
 
 // A cached snapshot can be another row's origin and a reclaim blocker.
-// Unlink both sides before letting a later load repopulate the panel.
+// Clear origin pointers involving this row. Keep the ZFS clone lists
+// on other rows intact until their own snapshots are reloaded.
 func (m *browser) discardDetails(d *model.Dataset) {
 	for _, s := range d.Snapshots {
 		for _, name := range s.Clones {
@@ -328,6 +332,20 @@ func (m *browser) discardDetails(d *model.Dataset) {
 	m.cache = newCache()
 	m.open(m.dir, m.focusID())
 	m.mapCache = treemap{}
+}
+
+func (m *browser) cachedOrigin(origin string) *model.Snapshot {
+	name, _, ok := strings.Cut(origin, "@")
+	parent := m.inv.Datasets[name]
+	if !ok || parent == nil {
+		return nil
+	}
+	for _, s := range parent.Snapshots {
+		if s.Name == origin {
+			return s
+		}
+	}
+	return nil
 }
 
 func normalizedOrigin(v string) string {
@@ -390,13 +408,14 @@ func (m *browser) finish(r result) tea.Cmd {
 	if r.job != m.active {
 		return nil
 	}
+	verifyingCache := m.verifyingCache
 	m.stop()
 	if r.details != nil {
 		if r.details.inv != m.inv || m.inv == nil || m.inv.Datasets[r.details.target.Name] != r.details.target {
 			return nil
 		}
 		fail := func(err error) tea.Cmd {
-			if m.summaries[r.details.target] != nil || m.inspector != nil {
+			if verifyingCache || m.inspector != nil {
 				m.inspector = nil
 				m.setPanel("")
 			}
@@ -455,7 +474,13 @@ func (m *browser) finish(r result) tea.Cmd {
 				}
 			}
 			for _, ds := range m.inv.Datasets {
-				if orig := byName[ds.OriginProp()]; orig != nil && slices.Contains(orig.Clones, ds.Name) {
+				origin := ds.OriginProp()
+				orig := byName[origin]
+				// A discarded clone can reload while its parent stays cached.
+				if _, loaded := r.details.snaps[ds]; loaded && orig == nil && ds.Origin == nil {
+					orig = m.cachedOrigin(origin)
+				}
+				if orig != nil && slices.Contains(orig.Clones, ds.Name) {
 					ds.Origin = orig
 				}
 			}
@@ -701,7 +726,7 @@ var panels = map[string]string{"i": "Properties", "o": "Ancestry", "t": "Snapsho
 
 func (m *browser) key(k string) tea.Cmd {
 	// Canceling verification must not expose the unchecked cache.
-	if m.loading && m.summaries[m.selected()] != nil && !m.help &&
+	if m.verifyingCache && !m.help &&
 		(k == "esc" || k == "q" || k == "R" || k == "i" && m.inspector != nil) {
 		m.inspector = nil
 		m.setPanel("")

@@ -97,7 +97,7 @@ func (m *browser) view() string {
 	if m.height < 10 {
 		return clip("Enlarge terminal  ·  q quit", m.width)
 	}
-	if !m.help && (m.loading && m.summaries[m.selected()] != nil || m.loadFailed && m.panel != "") {
+	if !m.help && m.verifyingCache {
 		return m.screen("Dataset", "", "", nil, "", "", "R refresh")
 	}
 	if m.inspector != nil {
