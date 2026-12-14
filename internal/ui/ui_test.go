@@ -1088,7 +1088,7 @@ func TestMeterARCOverTarget(t *testing.T) {
 type lazyRunner struct {
 	mu           sync.Mutex
 	seen         []string
-	drift        string // "", "guid", "type", "origin", "promote", "pre-restore", "post-drift"
+	drift        string // "", "guid", "type", "origin", "promote", "pre-restore", "post-drift", "aba"
 	idCalls      int
 	snapsPayload string
 	snapsByDS    map[string]string
@@ -1187,7 +1187,22 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 			fmt.Fprintf(&b, "%s\x09%s\x09%s\x09%s\n", ds, kind, guid, origin)
 		}
 		return ok(b.String())
-	case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot -d 1"):
+	case len(a) > 9 && reflect.DeepEqual(a[:9], []string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,guid,createtxg"}):
+		var b strings.Builder
+		for _, ds := range a[9:] {
+			if drift == "aba" && ds == "tank/d" && len(a) == 10 {
+				return ok("tank/d@other	1	10\n") // same short name and TXG, restored GUID
+			}
+			if data, found := l.snapsByDS[ds]; found {
+				for line := range strings.Lines(data) {
+					b.WriteString(strings.Join(strings.SplitN(line, "	", 4)[:3], "	") + "\n")
+				}
+			} else if ds != "tank/empty" {
+				b.WriteString(ds + "@s1	1	10\n")
+			}
+		}
+		return ok(b.String())
+	case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot -d 1 -s createtxg "):
 		ds := a[len(a)-1]
 		if hasDSSnap {
 			return ok(dsSnapOut)
@@ -1326,7 +1341,7 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 		t.Fatalf("accepted origin-drifted props: partial=%v used=%q summary=%q notice=%q", d.PartialProps, d.Props["used"].Value, d.SummaryOrigin, m.notice)
 	}
 	m.setPanel("")
-	for _, mode := range []string{"guid", "type", "origin", "pre-restore", "post-drift"} {
+	for _, mode := range []string{"guid", "type", "origin", "pre-restore", "post-drift", "aba"} {
 		lr.drift, lr.idCalls = mode, 0
 		lr.snapsPayload = "tank/d@other\x099\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n"
 		runCmd(m, m.key("t"))
@@ -1474,6 +1489,43 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 			t.Fatalf("stable clone missing real reclaim blocker: %+v", b.curve)
 		}
 	})
+	for _, key := range []string{"t", "o", "i"} {
+		t.Run("cached_"+key, func(t *testing.T) {
+			r := &lazyRunner{snapsByDS: map[string]string{
+				"tank": "tank@orig	1	10	1700000000	0	4096	0	4096	1.00	0	tank/d	off\n",
+			}}
+			b := newBrowser(t.Context(), zfs.Collector{Runner: r}, "")
+			runCmd(b, b.Init())
+			b.open("tank", "tank/d")
+			runCmd(b, b.key("o"))
+			b.setPanel("")
+			runCmd(b, b.key("i"))
+			b.setPanel("")
+			if key == "t" {
+				b.open("", "tank") // only the clone's origin changes, not the source ID
+			}
+			d := b.selected()
+			if len(d.Snapshots) != 1 || b.inv.Datasets["tank/d"].PartialProps {
+				t.Fatalf("failed to prime %s cache", key)
+			}
+			snap, calls, ids := d.Snapshots[0], len(r.seen), r.idCalls
+			runCmd(b, b.key(key))
+			if b.notice != "" || len(d.Snapshots) != 1 || d.Snapshots[0] != snap || len(r.seen) != calls+1 || r.idCalls != ids+1 {
+				t.Errorf("stable reopen: notice=%q calls=%v", b.notice, r.seen[calls:])
+			}
+			b.setPanel("")
+			r.drift = "origin"
+			cmd := b.key(key)
+			if strings.Contains(b.View(), "@orig") {
+				t.Error("rendered cached origin before checking it")
+			}
+			runCmd(b, cmd)
+			if b.notice != datasetChangedNotice || !d.SnapsPending || len(d.Snapshots) != 0 || !d.PartialProps ||
+				b.inv.Datasets["tank/d"].Origin != nil || strings.Contains(b.View(), "@orig") {
+				t.Fatalf("kept stale %s details: notice=%q pending=%v partial=%v", key, b.notice, d.SnapsPending, d.PartialProps)
+			}
+		})
+	}
 	// Legacy Replay through start(nil) still uses legacy path.
 	rp, err := runner.NewReplay("../../testdata/lab-zfs-2.2.2/report", false)
 	if err != nil {

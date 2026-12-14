@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -293,6 +294,9 @@ func collectChunks[T any](ctx context.Context, c Collector, items []string, fn f
 	return parts, c.runTasks(ctx, tasks)
 }
 
+// ErrDatasetChanged means a lazy read no longer describes the selected inventory row.
+var ErrDatasetChanged = errors.New("dataset changed")
+
 // DatasetID identifies a dataset instance by its type, immutable GUID, and clone origin.
 type DatasetID struct {
 	Type, GUID, Origin string
@@ -308,17 +312,23 @@ func (c Collector) DatasetIdentities(ctx context.Context, names ...string) (map[
 			return nil, fmt.Errorf("invalid dataset %q", name)
 		}
 	}
-	r, err := c.run(ctx, append([]string{"zfs", "list", "-Hp", "-d", "0", "-o", "name,type,guid,origin"}, names...))
-	if err != nil {
-		return nil, err
-	}
 	ids := make(map[string]DatasetID, len(names))
-	err = rows(r.Stdout, 4, func(f []string) error {
-		ids[f[0]] = DatasetID{Type: f[1], GUID: f[2], Origin: f[3]}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("parse dataset identities: %w", err)
+	// A cached source may have more dependent clones than fit in one argv.
+	for _, batch := range chunkOperands(names, 1) {
+		r, err := c.run(ctx, append([]string{"zfs", "list", "-Hp", "-d", "0", "-o", "name,type,guid,origin"}, batch...))
+		if err != nil {
+			if canFallback(ctx, err) && bytes.HasSuffix(bytes.TrimSpace(r.Stderr), []byte(": dataset does not exist")) {
+				return nil, ErrDatasetChanged
+			}
+			return nil, err
+		}
+		err = rows(r.Stdout, 4, func(f []string) error {
+			ids[f[0]] = DatasetID{Type: f[1], GUID: f[2], Origin: f[3]}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("parse dataset identities: %w", err)
+		}
 	}
 	return ids, nil
 }
@@ -355,6 +365,49 @@ func (c Collector) DatasetSnapshots(ctx context.Context, name string) ([]*model.
 		}
 	}
 	return snaps, nil
+}
+
+// CheckSnapshotIdentities rechecks a batch after the dataset post-check.
+// An entire rename-and-restore can fit between the two dataset reads.
+func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*model.Dataset][]*model.Snapshot) error {
+	if len(listed) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(listed))
+	want := make(map[string]*model.Snapshot)
+	for ds, snaps := range listed {
+		if !runner.ValidDataset(ds.Name) {
+			return fmt.Errorf("invalid dataset %q", ds.Name)
+		}
+		names = append(names, ds.Name)
+		for _, s := range snaps {
+			if want[s.Name] != nil || s.GUID == "" || s.GUID == "-" || s.CreateTXG == nil {
+				return ErrDatasetChanged
+			}
+			want[s.Name] = s
+		}
+	}
+	slices.Sort(names) // stable argv for record/replay
+	argv := append([]string{"zfs", "list", "-Hp", "-t", "snapshot", "-d", "1", "-o", "name,guid,createtxg"}, names...)
+	if useLegacy(c.Runner, argv) {
+		return nil // older recordings have no independent second listing
+	}
+	r, err := c.run(ctx, argv)
+	if err != nil {
+		return err
+	}
+	err = rows(r.Stdout, 3, func(f []string) error {
+		s := want[f[0]]
+		if s == nil || s.GUID != f[1] || f[2] != strconv.FormatInt(*s.CreateTXG, 10) {
+			return ErrDatasetChanged
+		}
+		delete(want, f[0])
+		return nil
+	})
+	if err == nil && len(want) != 0 {
+		return ErrDatasetChanged
+	}
+	return err
 }
 
 // Dataset reads only the requested dataset and its immediate snapshots.

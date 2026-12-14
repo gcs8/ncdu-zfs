@@ -55,6 +55,9 @@ type browser struct {
 	help          bool
 	helpScroll    cursor
 	snapshotState
+
+	summaries map[*model.Dataset]model.Properties // original properties of lazily expanded rows
+
 	metadata MetadataOptions
 	meta     metadataPanel
 	evidence poolPanel
@@ -72,8 +75,6 @@ type browser struct {
 }
 
 const datasetChangedNotice = "Dataset changed; press R to refresh"
-
-var errDatasetChanged = errors.New("dataset changed; press R to refresh")
 
 type datasetDetails struct {
 	inv    *model.Inventory
@@ -217,40 +218,39 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 		return nil
 	}
 	fetchProps := needProps && d.PartialProps
+	c, inv := m.collector, m.inv
 	var snapTargets []*model.Dataset
+	var cached []string
+	replay := zfs.IsReplay(c.Runner)
 	seen := map[*model.Dataset]bool{}
-	if needSnaps && d.SnapsPending {
-		snapTargets = append(snapTargets, d)
-		seen[d] = true
-	}
-	if needAncestry && m.inv != nil {
-		cur := d
-		visited := map[*model.Dataset]bool{}
-		for cur != nil && !visited[cur] {
-			visited[cur] = true
-			origin := cur.OriginProp()
-			if origin == "" || origin == "-" {
-				break
-			}
-			parentName, _, ok := strings.Cut(origin, "@")
-			if !ok {
-				break
-			}
-			parent := m.inv.Datasets[parentName]
-			if parent == nil {
-				break
-			}
-			if parent.SnapsPending && !seen[parent] {
-				snapTargets = append(snapTargets, parent)
-				seen[parent] = true
-			}
-			cur = parent
+	for cur := d; cur != nil && !seen[cur]; {
+		seen[cur] = true
+		if needSnaps && cur.SnapsPending {
+			snapTargets = append(snapTargets, cur)
+		} else if !fetchProps && m.summaries[cur] != nil && !replay {
+			cached = append(cached, cur.Name)
 		}
+		parent, _, ok := strings.Cut(cur.OriginProp(), "@")
+		if !needAncestry || !ok || inv == nil {
+			break
+		}
+		cur = inv.Datasets[parent]
 	}
-	if !fetchProps && len(snapTargets) == 0 {
+	if !fetchProps && len(snapTargets) == 0 && len(cached) == 0 {
 		return nil
 	}
-	c, inv := m.collector, m.inv
+	// Renaming an origin snapshot changes the clone's origin, not the
+	// source dataset's identity. Check its linked clones in the same read.
+	if needSnaps && !d.SnapsPending && len(cached) != 0 {
+		for _, s := range d.Snapshots {
+			for _, name := range s.Clones {
+				if clone := inv.Datasets[name]; clone != nil && !seen[clone] {
+					cached = append(cached, name)
+					seen[clone] = true
+				}
+			}
+		}
+	}
 	m.stop()
 	m.loadFailed = false
 	m.loading = true
@@ -263,21 +263,25 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 				return result{job: ctx, details: det, err: err}
 			}
 		}
-		if len(snapTargets) > 0 {
-			det.snaps = make(map[*model.Dataset][]*model.Snapshot, len(snapTargets))
+		if len(snapTargets) > 0 || len(cached) > 0 {
 			snapNames := make([]string, len(snapTargets))
 			for i, target := range snapTargets {
 				snapNames[i] = target.Name
 			}
-			before, idErr := c.DatasetIdentities(ctx, snapNames...)
+			names := append(snapNames, cached...)
+			before, idErr := c.DatasetIdentities(ctx, names...)
 			if idErr != nil {
 				return result{job: ctx, details: det, err: idErr}
 			}
-			for _, target := range snapTargets {
-				if id, ok := before[target.Name]; !ok || !identityMatches(target, id.Type, id.GUID, id.Origin) {
-					return result{job: ctx, details: det, err: errDatasetChanged}
+			for _, name := range names {
+				if id, ok := before[name]; !ok || !identityMatches(inv.Datasets[name], id.Type, id.GUID, id.Origin) {
+					return result{job: ctx, details: det, err: zfs.ErrDatasetChanged}
 				}
 			}
+			if len(snapTargets) == 0 {
+				return result{job: ctx, details: det}
+			}
+			det.snaps = make(map[*model.Dataset][]*model.Snapshot, len(snapTargets))
 			for _, target := range snapTargets {
 				snaps, sErr := c.DatasetSnapshots(ctx, target.Name)
 				if sErr != nil {
@@ -291,12 +295,39 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 			}
 			for _, target := range snapTargets {
 				if id, ok := after[target.Name]; !ok || id != before[target.Name] {
-					return result{job: ctx, details: det, err: errDatasetChanged}
+					return result{job: ctx, details: det, err: zfs.ErrDatasetChanged}
 				}
+			}
+			if err := c.CheckSnapshotIdentities(ctx, det.snaps); err != nil {
+				return result{job: ctx, details: det, err: err}
 			}
 		}
 		return result{job: ctx, details: det}
 	})
+}
+
+// A cached snapshot can be another row's origin and a reclaim blocker.
+// Unlink both sides before letting a later load repopulate the panel.
+func (m *browser) discardDetails(d *model.Dataset) {
+	for _, s := range d.Snapshots {
+		for _, name := range s.Clones {
+			if clone := m.inv.Datasets[name]; clone != nil && clone.Origin == s {
+				clone.Origin = nil
+			}
+		}
+	}
+	d.Origin = nil
+	props := m.summaries[d]
+	if props == nil {
+		return
+	}
+	d.Props, d.SummaryOrigin, d.PartialProps = props, "", true
+	delete(m.summaries, d)
+	d.Snapshots, d.SnapsPending = nil, true
+	delete(m.history, d)
+	m.cache = newCache()
+	m.open(m.dir, m.focusID())
+	m.mapCache = treemap{}
 }
 
 func normalizedOrigin(v string) string {
@@ -361,20 +392,25 @@ func (m *browser) finish(r result) tea.Cmd {
 	}
 	m.stop()
 	if r.details != nil {
-		fail := func(msg string) tea.Cmd {
+		if r.details.inv != m.inv || m.inv == nil || m.inv.Datasets[r.details.target.Name] != r.details.target {
+			return nil
+		}
+		fail := func(err error) tea.Cmd {
+			if m.summaries[r.details.target] != nil || m.inspector != nil {
+				m.inspector = nil
+				m.setPanel("")
+			}
 			m.loadFailed = true
-			m.notice = msg
+			m.notice = err.Error()
+			if errors.Is(err, zfs.ErrDatasetChanged) {
+				m.discardDetails(r.details.target)
+				m.notice = datasetChangedNotice
+			}
 			m.panelLines()
 			return nil
 		}
 		if r.err != nil {
-			if errors.Is(r.err, errDatasetChanged) {
-				return fail(datasetChangedNotice)
-			}
-			return fail(r.err.Error())
-		}
-		if r.details.inv != m.inv || m.inv == nil || m.inv.Datasets[r.details.target.Name] != r.details.target {
-			return nil
+			return fail(r.err)
 		}
 		for ds := range r.details.snaps {
 			if m.inv.Datasets[ds.Name] != ds {
@@ -383,7 +419,10 @@ func (m *browser) finish(r result) tea.Cmd {
 		}
 		// Validate dataset identity (type, GUID, and clone origin) before mutating inventory state.
 		if r.details.props != nil && !identityMatches(r.details.target, r.details.props["type"].Value, r.details.props["guid"].Value, r.details.props["origin"].Value) {
-			return fail(datasetChangedNotice)
+			return fail(zfs.ErrDatasetChanged)
+		}
+		if m.summaries == nil {
+			m.summaries = make(map[*model.Dataset]model.Properties)
 		}
 		if r.details.props != nil {
 			// Keep T0 inventory summary properties immutable so directory rows,
@@ -393,6 +432,7 @@ func (m *browser) finish(r result) tea.Cmd {
 			if orig := r.details.target.Props["origin"].Value; orig != "" {
 				r.details.target.SummaryOrigin = orig
 			}
+			m.summaries[r.details.target] = r.details.target.Props
 			merged := maps.Clone(r.details.props)
 			for k, v := range r.details.target.Props {
 				if _, ok := merged[k]; ok {
@@ -405,6 +445,9 @@ func (m *browser) finish(r result) tea.Cmd {
 		if len(r.details.snaps) > 0 {
 			byName := make(map[string]*model.Snapshot)
 			for ds, snaps := range r.details.snaps {
+				if ds.PartialProps {
+					m.summaries[ds] = ds.Props
+				}
 				ds.Snapshots = snaps
 				ds.SnapsPending = false
 				for _, s := range snaps {
@@ -523,6 +566,7 @@ func (m *browser) finish(r result) tea.Cmd {
 	}
 	focus := m.focusID()
 	m.inv = r.inventory
+	m.summaries = nil
 	m.mapCache = treemap{} // release the old inventory even if the map is hidden
 	m.baseline = r.baseline
 	if m.dir != "" && m.inv.Datasets[m.dir] == nil {
@@ -656,6 +700,15 @@ func (m *browser) setPanel(panel string) {
 var panels = map[string]string{"i": "Properties", "o": "Ancestry", "t": "Snapshots", "A": "ARC", "M": "Metadata"}
 
 func (m *browser) key(k string) tea.Cmd {
+	// Canceling verification must not expose the unchecked cache.
+	if m.loading && m.summaries[m.selected()] != nil && !m.help &&
+		(k == "esc" || k == "q" || k == "R" || k == "i" && m.inspector != nil) {
+		m.inspector = nil
+		m.setPanel("")
+		if k != "R" {
+			return nil
+		}
+	}
 	if m.inspector != nil {
 		return m.inspectorKey(k)
 	}
