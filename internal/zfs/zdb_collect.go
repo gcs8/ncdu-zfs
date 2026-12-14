@@ -154,9 +154,12 @@ func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string)
 	}
 	classes := model.ClassSpaceByName(trees[pool])
 	start := time.Now().UTC()
-	result, err := c.run(ctx, p.Argv)
+	result, err := runner.RunBlocks(ctx, c.Runner, p.Argv)
 	if err != nil {
 		return nil, err
+	}
+	if result.Exit != 0 {
+		return nil, &exitError{argv: p.Argv, exit: result.Exit}
 	}
 	return &Capture{Argv: p.Argv, Host: host, Start: start, End: time.Now().UTC(),
 		Duration: result.Duration, Exit: result.Exit, Ashift: ashift, MaxCopies: copies,
