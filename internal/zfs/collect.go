@@ -362,36 +362,21 @@ func (c Collector) Dataset(ctx context.Context, name string) (*model.Dataset, er
 	if !runner.ValidDataset(name) {
 		return nil, fmt.Errorf("invalid dataset %q", name)
 	}
-	dctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	var (
-		props         map[string]model.Properties
-		snaps         []*model.Snapshot
-		propErr, sErr error
-		wg            sync.WaitGroup
+		props map[string]model.Properties
+		snaps []*model.Snapshot
 	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		props, propErr = c.properties(dctx, datasetGet, map[string]bool{name: true}, nil, name)
-		if propErr != nil {
-			cancel()
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		snaps, sErr = collect(dctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, name)
-		if sErr != nil {
-			cancel()
-		}
-	}()
-	wg.Wait()
-	for _, err := range []error{propErr, sErr} {
-		if err != nil && !errors.Is(err, context.Canceled) {
-			return nil, err
-		}
-	}
-	if err := errors.Join(propErr, sErr, ctx.Err()); err != nil {
+	err := c.runTasks(ctx, []func(context.Context) error{
+		func(ctx context.Context) (e error) {
+			props, e = c.properties(ctx, datasetGet, map[string]bool{name: true}, nil, name)
+			return e
+		},
+		func(ctx context.Context) (e error) {
+			snaps, e = collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, name)
+			return e
+		},
+	})
+	if err != nil {
 		return nil, err
 	}
 	p, ok := props[name]

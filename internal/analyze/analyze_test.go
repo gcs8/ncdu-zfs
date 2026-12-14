@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
@@ -209,34 +210,38 @@ func TestRaidzPadding(t *testing.T) {
 
 func TestReclaimConcurrencyCapAndCancel(t *testing.T) {
 	d := history(12)
-	var cur, peak atomic.Int32
-	gate, started := make(chan struct{}), make(chan struct{}, 12)
-	dry := func(_ context.Context, _, _, last string) (int64, error) {
-		n := cur.Add(1)
-		defer cur.Add(-1)
-		for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+	synctest.Test(t, func(t *testing.T) {
+		var cur, peak atomic.Int32
+		gate := make(chan struct{})
+		dry := func(_ context.Context, _, _, last string) (int64, error) {
+			n := cur.Add(1)
+			defer cur.Add(-1)
+			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+			}
+			<-gate
+			v, _ := strconv.ParseInt(last, 10, 64)
+			return v * 1024, nil
 		}
-		started <- struct{}{}
-		<-gate
-		v, _ := strconv.ParseInt(last, 10, 64)
-		return v * 1024, nil
-	}
-	done := make(chan Curve, 1)
-	go func() {
-		c, err := Reclaim(t.Context(), d, dry, Options{})
-		if err != nil {
-			t.Errorf("reclaim: %v", err)
+		done := make(chan Curve, 1)
+		go func() {
+			c, err := Reclaim(t.Context(), d, dry, Options{})
+			if err != nil {
+				t.Errorf("reclaim: %v", err)
+			}
+			done <- c
+		}()
+		synctest.Wait()
+		if got := cur.Load(); got != 3 {
+			close(gate)
+			<-done
+			t.Fatalf("cap=%d want 3", got)
 		}
-		done <- c
-	}()
-	for range maxReclaimWorkers {
-		<-started
-	}
-	close(gate)
-	c := <-done
-	if peak.Load() > maxReclaimWorkers || len(c.Points) != 12 || c.Points[11].Reclaim != 12*1024 {
-		t.Fatalf("cap=%d points=%d", peak.Load(), len(c.Points))
-	}
+		close(gate)
+		c := <-done
+		if peak.Load() > 3 || len(c.Points) != 12 || c.Points[11].Reclaim != 12*1024 {
+			t.Fatalf("cap=%d points=%d", peak.Load(), len(c.Points))
+		}
+	})
 	boom := errors.New("probe failed")
 	var sibCanceled atomic.Bool
 	_, err := Reclaim(t.Context(), d, func(ctx context.Context, _, _, last string) (int64, error) {
@@ -249,6 +254,28 @@ func TestReclaimConcurrencyCapAndCancel(t *testing.T) {
 	}, Options{})
 	if !sibCanceled.Load() || !errors.Is(err, boom) {
 		t.Fatalf("cancel=%v err=%v", sibCanceled.Load(), err)
+	}
+	// Sampled adaptive selection must match base's sequential walk (Astra 458-snap curve:
+	// resolves point 455 and does not select 122).
+	curve458 := history(458)
+	got458, err := Reclaim(t.Context(), curve458, func(_ context.Context, _, _, last string) (int64, error) {
+		n, _ := strconv.Atoi(last)
+		extra := 0
+		if n >= 455 {
+			extra = 60
+		}
+		return int64(2*n+30*(n/5)+extra) << 20, nil
+	}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	has455, has122 := false, false
+	for _, p := range got458.Points {
+		has455 = has455 || p.N == 455
+		has122 = has122 || p.N == 122
+	}
+	if !has455 || has122 {
+		t.Fatalf("sampled walk diverged from base: has455=%v has122=%v", has455, has122)
 	}
 }
 

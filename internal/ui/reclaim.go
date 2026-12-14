@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math/big"
 	"math/bits"
 	"strings"
@@ -175,17 +176,24 @@ func (p *progress) status() string {
 	return fmt.Sprintf("Dry runs %d/%s  ·  %d cached  ·  Esc cancel", p.calls.Load()+hits, count, hits)
 }
 
-// Only the background command touches the cache or calls ZFS. Never cache
-// failed probes or infer an unknown value from the absence of a cache entry.
+// Only the background command touches the cache or calls ZFS. Stage probe
+// results per measurement and publish only after validation and checks pass.
 func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *model.Dataset, opt analyze.Options, marked *span, p *progress) result {
 	out := result{job: ctx}
 	snaps := d.Snapshots
+	var stageMu sync.Mutex
+	staged := make(map[rangeKey]int64)
 	probe := func(pctx context.Context, r span) (int64, error) {
 		key, ok := keyFor(d, r)
 		if ok {
 			cache.mu.Lock()
 			v, found := cache.ranges[key]
 			cache.mu.Unlock()
+			if !found {
+				stageMu.Lock()
+				v, found = staged[key]
+				stageMu.Unlock()
+			}
 			if found {
 				p.cached.Add(1)
 				return v, nil
@@ -199,9 +207,9 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 		p.elapsed.Add(int64(time.Since(start)))
 		p.calls.Add(1)
 		if ok {
-			cache.mu.Lock()
-			cache.ranges[key] = n
-			cache.mu.Unlock()
+			stageMu.Lock()
+			staged[key] = n
+			stageMu.Unlock()
 		}
 		return n, nil
 	}
@@ -215,7 +223,18 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 			return out
 		}
 		n, err := probe(ctx, *marked)
-		out.freed, out.err = &n, err
+		if err != nil {
+			out.err = err
+			return out
+		}
+		if err := ctx.Err(); err != nil {
+			out.err = err
+			return out
+		}
+		cache.mu.Lock()
+		maps.Copy(cache.ranges, staged)
+		cache.mu.Unlock()
+		out.freed = &n
 		return out
 	}
 	k := prefix(d)
@@ -224,7 +243,10 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 	if k > 0 {
 		key.rangeKey, valid = keyFor(d, span{0, k - 1})
 	}
-	if saved := cache.curves[key]; valid && saved != nil && (!saved.Sampled || saved.Target == opt.Target) {
+	cache.mu.Lock()
+	saved := cache.curves[key]
+	cache.mu.Unlock()
+	if valid && saved != nil && (!saved.Sampled || saved.Target == opt.Target) {
 		// A full curve answers every new target without dropping known held values.
 		curve := *saved
 		curve.Target, curve.Minimum = opt.Target, nil
@@ -264,9 +286,12 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 		out.err = err
 		return out
 	}
+	cache.mu.Lock()
+	maps.Copy(cache.ranges, staged)
 	if valid {
 		cache.curves[key] = &curve
 	}
+	cache.mu.Unlock()
 	out.curve = &curve
 	return out
 }

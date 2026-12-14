@@ -1,7 +1,6 @@
 package analyze
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -118,19 +117,18 @@ func Reclaim(ctx context.Context, d *model.Dataset, run DryRun, opt Options) (Cu
 		bctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 		vals := make([]int64, len(todo))
-		errs := make([]error, len(todo))
+		var mu sync.Mutex
+		var firstErr, firstCancel error
 		sem := make(chan struct{}, maxReclaimWorkers)
 		var wg sync.WaitGroup
 		for i, n := range todo {
 			select {
 			case <-bctx.Done():
-				errs[i] = bctx.Err()
 				continue
 			case sem <- struct{}{}:
 			}
-			if err := bctx.Err(); err != nil {
+			if bctx.Err() != nil {
 				<-sem
-				errs[i] = err
 				continue
 			}
 			wg.Add(1)
@@ -139,25 +137,29 @@ func Reclaim(ctx context.Context, d *model.Dataset, run DryRun, opt Options) (Cu
 				defer func() { <-sem }()
 				v, err := run(bctx, d.Name, snaps[0].ShortName(), snaps[n-1].ShortName())
 				if err != nil {
-					errs[idx] = fmt.Errorf("oldest %d: %w", n, err)
-					cancel()
+					wrapped := fmt.Errorf("oldest %d: %w", n, err)
+					mu.Lock()
+					if errors.Is(err, context.Canceled) {
+						if firstCancel == nil {
+							firstCancel = wrapped
+						}
+					} else {
+						if firstErr == nil {
+							firstErr = wrapped
+						}
+					}
+					mu.Unlock()
+					if !errors.Is(err, context.Canceled) {
+						cancel()
+					}
 					return
 				}
 				vals[idx] = v
 			}(i, n)
 		}
 		wg.Wait()
-		var firstCancel error
-		for _, err := range errs {
-			if err == nil {
-				continue
-			}
-			if !errors.Is(err, context.Canceled) {
-				return err
-			}
-			if firstCancel == nil {
-				firstCancel = err
-			}
+		if firstErr != nil {
+			return firstErr
 		}
 		if firstCancel != nil {
 			return firstCancel
@@ -234,13 +236,9 @@ func sample(k int, opt Options, values map[int]int64, probeMany func([]int) erro
 	if threshold <= 0 {
 		threshold = max(1<<20, values[k]/64)
 	}
-	type jump struct {
-		lo, mid int
-		delta   int64
-	}
 	for {
-		var targetMid int
-		var jumps []jump
+		var mid int
+		jump := threshold
 		points := slices.Sorted(maps.Keys(values))
 		for i, hi := range points[1:] {
 			lo := points[i]
@@ -251,32 +249,17 @@ func sample(k int, opt Options, values map[int]int64, probeMany func([]int) erro
 				if len(values)-1 >= budget {
 					return fmt.Errorf("sampling budget exhausted resolving target; use --exact")
 				}
-				targetMid = (lo + hi) / 2
+				mid = (lo + hi) / 2
 				break
 			}
-			if delta := values[hi] - values[lo]; !opt.SearchOnly && delta > threshold {
-				jumps = append(jumps, jump{lo: lo, mid: (lo + hi) / 2, delta: delta})
+			if delta := values[hi] - values[lo]; !opt.SearchOnly && delta > jump && len(values)-1 < budget {
+				jump, mid = delta, (lo+hi)/2
 			}
 		}
-		if targetMid != 0 {
-			if err := probeMany([]int{targetMid}); err != nil {
-				return err
-			}
-			continue
-		}
-		remaining := budget - (len(values) - 1)
-		if len(jumps) == 0 || remaining <= 0 {
+		if mid == 0 {
 			break
 		}
-		slices.SortFunc(jumps, func(a, b jump) int {
-			return cmp.Or(cmp.Compare(b.delta, a.delta), cmp.Compare(a.lo, b.lo))
-		})
-		take := min(maxReclaimWorkers, remaining, len(jumps))
-		batch := make([]int, take)
-		for i := range take {
-			batch[i] = jumps[i].mid
-		}
-		if err := probeMany(batch); err != nil {
+		if err := probeMany([]int{mid}); err != nil {
 			return err
 		}
 	}

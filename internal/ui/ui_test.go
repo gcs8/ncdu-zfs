@@ -1485,3 +1485,47 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 		t.Fatal("legacy replay did not use legacy path")
 	}
 }
+
+func TestReclaimFailedBatchDoesNotSeedCache(t *testing.T) {
+	txg1, txg2 := int64(1), int64(2)
+	d := &model.Dataset{
+		Name: "tank/f",
+		Snapshots: []*model.Snapshot{
+			{Bookmark: model.Bookmark{Name: "tank/f@s1", GUID: "101", CreateTXG: &txg1}, UserRefs: new(int64)},
+			{Bookmark: model.Bookmark{Name: "tank/f@s2", GUID: "102", CreateTXG: &txg2}, UserRefs: new(int64)},
+		},
+	}
+	var attempt int
+	n2Done := make(chan struct{})
+	r := &reclaimStub{fn: func(a []string) runner.Result {
+		target := a[len(a)-1]
+		if attempt == 1 {
+			if strings.HasSuffix(target, "%s2") {
+				close(n2Done)
+				return runner.Result{Stdout: []byte("reclaim\x0910485760\n")}
+			}
+			<-n2Done
+			return runner.Result{Exit: 1, Stderr: []byte("transient")}
+		}
+		if strings.HasSuffix(target, "%s2") {
+			return runner.Result{Stdout: []byte("reclaim\x09104857600\n")}
+		}
+		return runner.Result{Stdout: []byte("reclaim\x090\n")}
+	}}
+	cache := newCache()
+	opt := analyze.Options{Target: 50 << 20, SearchOnly: true}
+	attempt = 1
+	if res := cache.measure(t.Context(), zfs.Collector{Runner: r}, d, opt, nil, &progress{}); res.err == nil {
+		t.Fatal("first attempt should fail")
+	}
+	attempt = 2
+	p := &progress{}
+	res := cache.measure(t.Context(), zfs.Collector{Runner: r}, d, opt, nil, p)
+	if res.err != nil || res.curve == nil || res.curve.Minimum == nil || res.curve.Minimum.Reclaim != 100<<20 || p.cached.Load() != 0 {
+		t.Fatalf("failed batch seeded cache: err=%v cached=%d curve=%+v", res.err, p.cached.Load(), res.curve)
+	}
+}
+
+type reclaimStub struct{ fn func([]string) runner.Result }
+
+func (s *reclaimStub) Run(_ context.Context, a []string) (runner.Result, error) { return s.fn(a), nil }
