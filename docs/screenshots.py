@@ -4,6 +4,8 @@ Rendered with Go 1.26.12, tmux 3.4, Python 3.12.3, Pillow 10.2.0 and
 DejaVu Sans Mono. Only the bundled synthetic replay is used.
 """
 
+import contextlib
+from functools import partial
 import os
 from pathlib import Path
 import re
@@ -65,11 +67,23 @@ def capture(tmp):
     for key in ('TMUX', 'NO_COLOR', 'COLORTERM'):
         env.pop(key, None)
 
-    def tmux(*args):
-        return subprocess.check_output(['tmux', '-S', tmp / 'socket', '-f', '/dev/null',
-                                        *args], env=env, text=True)
+    @contextlib.contextmanager
+    def session(name, rows, *args):
+        """Run the app in a fresh tmux server; reusing a socket races kill-server."""
+        def tmux(*command):
+            return subprocess.check_output(['tmux', '-S', tmp / name, '-f', '/dev/null',
+                                            *command], env=env, text=True)
 
-    def screen(name, marker, *keys):
+        tmux('new-session', '-d', '-x', '120', '-y', str(rows), *app, *args)
+        try:
+            yield partial(capture_screen, tmux)
+        finally:
+            tmux('kill-server')
+
+    def capture_screen(tmux, name, marker, *keys, trim=False):
+        """Send keys, wait for marker, then render the frame unless name is None.
+
+        trim drops the blank rows around a centered dialog."""
         if keys:
             tmux('send-keys', *keys)
         deadline = time.monotonic() + 10
@@ -78,21 +92,39 @@ def capture(tmp):
             if 'unsafe config' in frame:
                 raise RuntimeError('unexpected configuration warning')
             if marker in frame:
-                render(name, frame)
+                if name:
+                    render(name, frame.strip('\n') + '\n' if trim else frame)
                 return
             time.sleep(0.05)
-        raise RuntimeError(f'{name}: did not see {marker}')
+        raise RuntimeError(f'{name or "wait"}: did not see {marker}')
 
     OUTPUT.mkdir(exist_ok=True)
     render('report', subprocess.check_output([*app, 'report', 'tank/snaptest2'], env=env, text=True))
-    tmux('new-session', '-d', '-x', '120', '-y', '30', *app, 'tank')
-    try:
+    with session('pools', 12) as screen:
+        screen('pools', 'Top-level vdevs')
+    with session('browser', 30, 'tank') as screen:
         screen('browser', '11 children')
+    with session('properties', 30, 'tank') as screen:
+        screen(None, '11 children')
         screen('properties', 'usedbysnapshots', 'j', 'j', 'j', 'i')
-        screen('snapshots', '399.96 MiB', 'q', 't', 'r')
-        screen('treemap', 'Area: USED', 'q', 'F2', *(['Down'] * 6), 'Space', 'Enter')
-    finally:
-        tmux('kill-server')
+    for name in ('snapshots', 'command'):
+        with session(name, 30, 'tank') as screen:
+            screen(None, '11 children')
+            screen(name if name == 'snapshots' else None, '399.96 MiB', 'j', 'j', 'j', 't', 'r')
+            if name == 'command':
+                screen(None, 'Reclaim target', 'T')
+                screen(None, 'frees 200.06 MiB', '200MiB', 'Enter')
+                screen(name, 'never runs this', 'c', trim=True)
+    with session('setup', 30, 'tank') as screen:
+        screen(None, '11 children')
+        screen('setup', 'Settings never authorize', 'F2')
+    with session('treemap', 30, 'tank') as screen:
+        screen(None, '11 children')
+        screen('treemap', 'Area: USED', 'j', 'j', 'j', 'F2', *(['Down'] * 6), 'Space', 'Enter')
+    for name, marker, key in (('waterfall', 'Pool accounting', 'W'), ('topology', 'Kernel inventory', 'V')):
+        with session(name, 30, 'tank') as screen:
+            screen(None, '11 children')
+            screen(name, marker, 'j', 'j', 'j', 'F2', 'Space', 'Enter', key)
 
 
 if __name__ == '__main__':

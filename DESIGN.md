@@ -8,16 +8,15 @@ would need to hold it.
 
 It is a **read-only** tool. It never changes pool or dataset state.
 
-[M6: on-disk evidence](docs/ONDISK.md) catalogs the structures and proposed
+[On-disk evidence](docs/ONDISK.md) catalogs the structures and proposed
 views. It does not expand the current command allowlist.
 
-The proposed [F2 setup screen](docs/ONDISK.md#advanced-mode-and-setup-screen)
-writes `~/.config/ncdu-zfs/config` only on explicit Save. This is the only
+The [F2 setup screen](docs/ONDISK.md#advanced-mode-and-setup-screen)
+writes `~/.config/ncdu-zfs/config` by default, only on explicit Save. This is the only
 persistent application state besides local caches and explicitly requested
 recordings (`--record`). No configuration is written on an SSH peer. `i`
 opens an [info overlay](docs/ONDISK.md#block-inspector), never a traversal.
-Advanced mode and live meters do not grant zdb consent. The explicit-cache
-safety contract below depends on [PR #23](https://github.com/gcs8/ncdu-zfs/pull/23).
+Advanced mode and live meters do not grant zdb consent. The [cache checks](internal/zfs/zdb_collect.go) require an explicit `-U` path.
 MOS ZAP, history, intent-log and detailed object modes refuse
 raw `--record` before launch. Their stdout can contain checksum salts, ioctl
 payloads, xattr values and symlink targets.
@@ -27,13 +26,13 @@ payloads, xattr values and symlink targets.
 | Platform | ZFS | Notes |
 | --- | --- | --- |
 | TrueNAS SCALE, generic Linux | OpenZFS 2.1 – 2.4 | `/proc/spl/kstat/zfs/arcstats` |
-| TrueNAS CORE, FreeBSD 13/14 | OpenZFS 2.1 – 2.2 (FreeBSD base or ports) | `sysctl kstat.zfs.misc.arcstats.*` |
+| TrueNAS CORE, FreeBSD 13/14 | OpenZFS 2.1 – 2.2 (FreeBSD base or ports) | `sysctl -q kstat.zfs.misc.arcstats` |
 | OSNEXUS QuantaStor 6/7 (Ubuntu) | `zfs-2.3.9+qs` observed | GUID pool/dataset names; friendly names in user props |
 
 One static Go binary per OS/arch (`CGO_ENABLED=0`), `linux/amd64`,
-`linux/arm64`, `freebsd/amd64`. No libzfs linkage: all data comes from the
-installed `zfs`, `zpool`, `zdb` command-line tools with `-H -p` (scripted,
-exact bytes) and `LC_ALL=C`. Do not depend on `-j` JSON output (2.3+ only).
+`linux/arm64`, `freebsd/amd64`. No libzfs linkage: inventory queries use the installed
+`zfs` and `zpool` tools, with `-H -p` where supported (scripted output,
+exact bytes) and `LC_ALL=C`. See [all query families](docs/REFERENCE.md#commands-ncdu-zfs-runs). Do not depend on `-j` JSON output (2.3+ only).
 
 ## Safety contract (hard boundary)
 
@@ -41,14 +40,14 @@ All external commands go through one `Runner`. The runner enforces an
 allowlist **before** executing anything; a rejected argv is a programming
 error and returns an error without running.
 
-Allowed:
+Allowed forms (some have no current caller):
 
 - `zfs list`, `zfs get`, `zfs version`, `zfs userspace|groupspace|projectspace`,
-  `zfs holds`, `zfs diff` (on explicit user request only).
+  `zfs holds`, `zfs diff`.
 - `zfs destroy` **only** when a single-dash flag cluster before the target
   contains `n` (dry run) and the argv contains no other subcommand-like
-  arguments. `zfs destroy -nvp pool/ds@a%b` is the only form the code builds.
-  Anything else is rejected.
+  arguments. The collector generates `-nvp` followed by one snapshot or
+  a range such as `pool/ds@a%b`.
 - `zpool history POOL` only, or `sudo -n zpool history POOL` with
   `--sudo`. Require one validated pool and a sealed streaming plan. No
   flags, dataset arguments, buffered execution, recording or replay.
@@ -57,7 +56,7 @@ Allowed:
   `-Hpvy`, `-Hpvly`, `-Hpvqy`, `-Hpvry` or `-Hpvwy`. These skip the first
   report and exit after one interval. Keep the original `iostat -v P`
   one-shot. No script flags, arbitrary counts or interval loops.
-- `zdb` uses fixed templates: buffered `-P -Lbbbs POOL`,
+- `zdb` uses fixed templates: filtered `-P -Lbbbs POOL`,
   plus [streaming evidence](#pool-evidence-boundary) and the
   [dataset census](#dataset-census-boundary).
   Require leading `-U` with a
@@ -79,17 +78,16 @@ Allowed:
   pool name, never a path or option. Reject dotted sysctl components.
 - [Live meters](README.md#live-meters-l) require both F2 gates. One visible
   feed at a time, 1–60 seconds, bounded samples, no background inventory.
-  This supersedes the initial design's proposed two-second minimum.
+  Status, histograms and interval I/O have [longer minimum periods](docs/REFERENCE.md#meters).
 
-The allowlist has a permanent unit test (storage-safety boundary, keep bar
-met). The tool also prints, never executes, real destroy commands the user
-may choose to copy (clearly labelled).
+Unit tests cover the allowlist. The user can copy a clearly labelled
+manual destroy command, but the tool never executes it.
 
 ## Pool evidence boundary
 
-M6a-2 uses a streaming-only runner separate from ordinary buffered `Run`.
+Pool evidence uses a streaming-only runner separate from ordinary buffered `Run`.
 Prefix every zdb inspection with `zdb -U CACHE -P` (optional leading `sudo -n`
-only when explicitly enabled). Use the same cache resolver as M4. `CACHE`
+only when explicitly enabled). Use the same cache resolver as pool metadata. `CACHE`
 is a clean absolute path, with `-`/empty mapped to `/etc/zfs/zpool.cache`.
 Require `test -f` and `test -s` on the inspected host, never `-e` or `-p`.
 No device enumeration on a cold panel. Only these complete suffixes exist:
@@ -207,9 +205,9 @@ non-allocating top-level `hole` or `indirect` slots.
 
 Except for the log, sharing, allocator and dataset census limits below, use a 30-second maximum inspection,
 4 MiB stdout and 64 KiB line limit.
-Keep M4’s dedicated SSH watchdog or sudo PTY cancellation path. Each new
+Use a dedicated SSH watchdog or sudo PTY for cancellation. Each streaming
 inspection refuses recording and replay before launch. Typed snapshots use
-M4’s local owner-only directory, 0600 exclusive temporary file and atomic
+the same private cache directory as pool metadata, 0600 exclusive temporary file and atomic
 rename. Failed or incomplete reads never replace good evidence. The version
 comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
 
@@ -450,8 +448,8 @@ existing `sudo -n` gate. Allow only `-d D`, `-dd D`, `-ddd D`, where D is
 the selected filesystem, zvol or snapshot (`P/` for the root filesystem).
 No recursive pool verbosity, explicit object IDs, raw list entries, ZIL
 mode, or automatic promotion to a BP scan. Block inspector selection and
-M3 dry-run commands remain independent. Record, replay and buffered Run
-cannot launch these templates. Remove the obsolete buffered `-dd` variant.
+snapshot dry runs remain independent. Record, replay and buffered Run
+cannot launch these templates.
 
 Make one preflight per selected objset. Require the same pool GUID, explicit
 cachefile, target name/GUID, objset ID, type, origin and preceding snapshot
@@ -490,7 +488,7 @@ path, including 2.1.14. Feature availability alone does not imply a list.
 
 ## Object inspection boundary
 
-The [M6f contract](docs/ONDISK.md#block-inspector) uses the M6a-2 gate,
+The [block inspector](docs/ONDISK.md#block-inspector) uses the streaming runner,
 not an address reader or a pool-wide block census. `-U CACHE -P` is
 mandatory, with optional leading `sudo -n` only under `--sudo`.
 
@@ -569,17 +567,20 @@ creation TXG and capture time. No BRT lookup or per-file savings claim.
 - **SSH**: `--ssh [user@]host` runs the same allowlisted argv on a remote host
   through the system `ssh` binary (BatchMode, argv shell-quoted). This is the
   main way to inspect TrueNAS/QuantaStor without copying the binary there.
-  File scans use a separate non-PTY session and the same EOF watchdog as zdb.
+  File scans use a separate non-PTY session and an EOF watchdog for the process group.
 - **Record**: `--record DIR` tees ordinary commands (argv, stdout, stderr, exit,
   duration, timestamp) into `DIR` with a `manifest.json`.
 - **Replay**: `--replay DIR` answers commands from a recording; unknown argv
   is an error. Tests and demos use replay fixtures.
 
-Privilege: everything except `zdb` and `zfs diff` works unprivileged on
-Linux/FreeBSD/QuantaStor where `/dev/zfs` is readable. Where a command needs
-root the UI says so and offers the `sudo -n` prefix only if `--sudo` was given.
+Ordinary queries use the login account. With `--sudo`, only cache tests,
+`zdb` and requested command history use `sudo -n` in current views.
+The allowlist also accepts `zfs diff`, which has no current caller.
 
-## Data collection (cheap tier, always)
+## Inventory queries
+
+The browser loads details on demand. Reports request the fields and
+snapshot candidates needed for ranking. Legacy replays can use full listings.
 
 | Data | Command |
 | --- | --- |
@@ -587,10 +588,10 @@ root the UI says so and offers the `sudo -n` prefix only if `--sudo` was given.
 | Pools | `zpool list -Hp -o name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid` |
 | Vdev tree + allocation per class | `zpool list -vp` **without** `-H` and `-o` (see quirks below) |
 | Pool properties/features | `zpool get -Hp -o name,property all`, then two explicit value lists |
-| Dataset names | `zfs list -H -o name -t filesystem,volume` |
+| Dataset names | `zfs list -H -o name -t filesystem,volume -d 2` for batched discovery |
 | Datasets (fs + volumes), all props incl. user props | `zfs get -Hp -o name,property -t filesystem,volume all`, then explicit value lists |
 | Snapshots | `zfs list -Hp -t snapshot -s createtxg -o name,guid,createtxg,creation,used,referenced,written,logicalreferenced,compressratio,userrefs,clones,defer_destroy` |
-| Bookmarks | `zfs list -Hp -t bookmark -o name,guid,createtxg,creation` (tolerate unsupported) |
+| Bookmarks (legacy replay) | `zfs list -Hp -t bookmark -o name,guid,createtxg,creation` (tolerate unsupported) |
 | ARC | arcstats (platform specific) |
 
 Observed `zpool list` quirks (zfs-2.3.9, QuantaStor):
@@ -793,8 +794,8 @@ start with a clean environment containing the remote PATH and `LC_ALL=C`.
   range. Divide by 0.75 and round up for usable capacity, then multiply by
   two or three for raw disk. The 25% reserve stops small data spilling into
   metadata headroom; for metadata alone 75% fill is advice, not a limit.
-- We dropped a point estimate after testing showed that aggregate block
-  statistics cannot reliably recover source geometry or historical copy counts.
+- The sizing view gives ranges because aggregate block statistics cannot
+  reliably recover source geometry or historical copy counts.
 - OpenZFS 2.1.14, 2.2.2 and 2.3.9 `dump_size_histograms` print all 16
   buckets from 512 B through 16 MiB, with no final totals row. Check each
   cumulative sum, equal physical/logical block counts and the physical
@@ -883,8 +884,7 @@ Views:
    Before a new walk, drop cached trees above an estimated 64 MiB total
    (170 bytes per entry, including inspector identity). `R` requests a new walk.
 
-Every computed figure can show its source command and formula (`?` on the
-row / "how" panel). Unknown values render as `?`, never `0`.
+On metadata results, `?` explains the calculations. Unknown values render as `?`, never `0`.
 
 ## CLI
 
@@ -892,7 +892,7 @@ row / "how" panel). Unknown values render as `?`, never `0`.
 ncdu-zfs [flags] [pool|dataset]          interactive
 ncdu-zfs report [--json] [pool|dataset]  non-interactive summary
 ncdu-zfs files [--json] DATASET          largest top-level entries
-ncdu-zfs snapshots [--json] DATASET      reclaim curve report
+ncdu-zfs snapshots [--json] [--exact] [--target SIZE] DATASET      reclaim curve report
 ncdu-zfs metadata [--json] [--run | --from FILE] [--sudo] POOL
 flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR  --scan-timeout DUR  --zdb-timeout DUR
 ```
@@ -913,11 +913,8 @@ testdata/            replay fixtures (synthetic or scrubbed; no private names)
 
 ## Testing
 
-- Parsers: table tests over fixture bytes captured from real systems
-  (scrubbed) and the disposable test VM.
-- Allowlist: permanent test.
-- Reclaim math: unit tests on synthetic curves; integration on the test VM
-  with a real pool where expected values are known.
-- Real-system checks: test VM (Linux), TrueNAS CORE/FreeBSD, QuantaStor via
-  `--ssh` read-only. Live dry runs and zdb only on the test VM unless the owner
-  approves otherwise.
+Use reduced OpenZFS output and synthetic recordings to exercise the parsers,
+command allowlist and reclaim calculations. For integration tests, compare
+reclaim estimates with known snapshot ranges on a disposable pool. Test
+local and SSH execution separately, including cancellation and missing
+permissions. Schedule expensive reads only on suitable test systems.
