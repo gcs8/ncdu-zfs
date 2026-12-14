@@ -33,6 +33,7 @@ func BenchmarkRecord256(b *testing.B) {
 				b.Fatal(err)
 			}
 		}
+		r.Close()
 		b.StopTimer()
 		if err := os.RemoveAll(dir); err != nil {
 			b.Fatal(err)

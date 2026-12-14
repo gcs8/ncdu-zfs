@@ -4,7 +4,6 @@ package zfs
 import (
 	"bytes"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
@@ -17,10 +16,6 @@ func ParseVersion(data []byte) string {
 }
 
 func trimLine(s string) string { return strings.TrimSuffix(strings.TrimSuffix(s, "\n"), "\r") }
-
-func trimBytes(raw []byte) []byte {
-	return bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
-}
 
 func rows(data []byte, columns int, add func([]string) error) error {
 	line := 0
@@ -61,33 +56,125 @@ func ParsePools(data []byte) ([]*model.Pool, error) {
 	return pools, err
 }
 
+// trimBytes drops one trailing newline and carriage return (used by the
+// two-column snapshot probe parser in collect.go).
+func trimBytes(raw []byte) []byte {
+	return bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte("\n")), []byte("\r"))
+}
+
+func nextLine(rem []byte) (line, next []byte) {
+	if nl := bytes.IndexByte(rem, '\n'); nl >= 0 {
+		line, next = rem[:nl], rem[nl+1:]
+	} else {
+		line = rem
+	}
+	if len(line) > 0 && line[len(line)-1] == '\r' {
+		line = line[:len(line)-1]
+	}
+	return line, next
+}
+
 func parseNames(data []byte) (map[string]bool, error) {
 	// Cap the hint so malformed input full of empty lines stays cheap.
-	names := make(map[string]bool, min(16384, bytes.Count(data, []byte("\n"))))
-	line := 0
-	for raw := range bytes.Lines(data) {
-		line++
-		name := trimBytes(raw)
+	hint := min(16384, bytes.Count(data, []byte("\n"))+1)
+	names := make(map[string]bool, hint)
+	if len(data) == 0 {
+		return names, nil
+	}
+	slab := make([]byte, 0, len(data))
+	type span struct{ off, end int }
+	spans := make([]span, 0, hint)
+	lineNo := 0
+	for rem := data; len(rem) > 0; {
+		lineNo++
+		var name []byte
+		name, rem = nextLine(rem)
 		if len(name) == 0 || bytes.IndexByte(name, '\t') >= 0 {
-			return names, fmt.Errorf("line %d: expected 1 tab-separated columns", line)
+			return names, fmt.Errorf("line %d: expected 1 tab-separated columns", lineNo)
 		}
-		names[string(name)] = true
+		off := len(slab)
+		slab = append(slab, name...)
+		spans = append(spans, span{off, len(slab)})
+	}
+	text := string(slab)
+	for _, s := range spans {
+		names[text[s.off:s.end]] = true
 	}
 	return names, nil
 }
 
 // Native properties, pool feature flags, and colon-qualified user properties.
-var propertyName = regexp.MustCompile(`^([a-z][a-z0-9_]*|(feature|unsupported)@[a-zA-Z0-9_.:-]+|[a-z0-9_.:-]*:[a-z0-9_.:-]*)$`)
-
-func validSource(name, s string) bool {
-	switch s {
-	case "-", "default", "local", "temporary", "received":
+// Equivalent to ^([a-z][a-z0-9_]*|(feature|unsupported)@[a-zA-Z0-9_.:-]+|[a-z0-9_.:-]*:[a-z0-9_.:-]*)$.
+func validPropertyNameBytes(k []byte) bool {
+	if len(k) == 0 {
+		return false
+	}
+	if rest, ok := bytes.CutPrefix(k, []byte("feature@")); ok {
+		return validFeatureSuffix(rest)
+	}
+	if rest, ok := bytes.CutPrefix(k, []byte("unsupported@")); ok {
+		return validFeatureSuffix(rest)
+	}
+	if bytes.IndexByte(k, ':') >= 0 {
+		for _, c := range k {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == ':' || c == '-') {
+				return false
+			}
+		}
 		return true
 	}
-	parent, ok := strings.CutPrefix(s, "inherited from ")
+	if k[0] < 'a' || k[0] > 'z' {
+		return false
+	}
+	for _, c := range k[1:] {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func validFeatureSuffix(b []byte) bool {
+	if len(b) == 0 {
+		return false
+	}
+	for _, c := range b {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == ':' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func validSourceBytes(name, s []byte) bool {
+	switch len(s) {
+	case 1:
+		return s[0] == '-'
+	case 5:
+		return string(s) == "local"
+	case 7:
+		return string(s) == "default"
+	case 8:
+		return string(s) == "received"
+	case 9:
+		return string(s) == "temporary"
+	}
+	const prefix = "inherited from "
+	if len(s) <= len(prefix) || string(s[:len(prefix)]) != prefix {
+		return false
+	}
+	parent := s[len(prefix):]
 	// A delegated dataset may inherit from a parent hidden from zfs list.
-	dataset, _, snapshot := strings.Cut(name, "@")
-	return ok && parent != "" && (strings.HasPrefix(dataset, parent+"/") || snapshot && dataset == parent)
+	dataset := name
+	snapshot := false
+	if at := bytes.IndexByte(name, '@'); at >= 0 {
+		dataset = name[:at]
+		snapshot = true
+	}
+	if len(dataset) > len(parent) && dataset[len(parent)] == '/' && bytes.HasPrefix(dataset, parent) {
+		return true
+	}
+	return snapshot && bytes.Equal(dataset, parent)
 }
 
 // Between list and get, accept new names only at the first property of
@@ -121,18 +208,18 @@ func (d dictionary) intern(b []byte) string {
 
 // Share common short values without retaining an unbounded number of
 // distinct counters, paths or user properties in the lookup table.
-func (d dictionary) value(b []byte) string {
+func (d dictionary) lookupValue(b []byte) (string, bool) {
 	if len(b) <= 32 {
 		if s, ok := d[string(b)]; ok {
-			return s
+			return s, true
 		}
 		if len(d) < 512 {
 			s := string(b)
 			d[s] = s
-			return s
+			return s, true
 		}
 	}
-	return string(b)
+	return "", false
 }
 
 // ParseProperties reads name,property,source,value. A value deliberately
@@ -141,38 +228,129 @@ func (d dictionary) value(b []byte) string {
 func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
 	result := make(map[string]model.Properties, len(names))
 	keys, sources, values := dictionary{}, dictionary{}, dictionary{}
-	var props model.Properties
-	var name, key, source string
+	var admitted map[string]bool // unlisted blocks admitted via start
+
+	// Batch non-interned values and dataset names into 64 KiB slabs before
+	// populating each dataset's map with its exact observed property count.
+	type pendingRow struct {
+		key, source, val string
+		valOff, valLen   int // valLen >= 0 references valSlab
+	}
+	type pendingBlock struct {
+		nameOff, nameLen int
+		rowStart, rowEnd int
+	}
+	const slabFlushBytes = 64 << 10
+	const maxPendingRows = 4096
+	nameSlab := make([]byte, 0, min(len(data), 8<<10))
+	valSlab := make([]byte, 0, min(len(data), slabFlushBytes))
+	blocks := make([]pendingBlock, 0, 64)
+	pRows := make([]pendingRow, 0, maxPendingRows)
+
+	var hasBlock bool
+	var curName, lastSrc, lastVal []byte
+	var lastSrcStr string
+	var lastValOff, lastValLen int
+	var key, source string
 	var value []byte
 	var multi strings.Builder
-	flush := func() {
-		if props == nil {
+
+	flushBlocks := func() {
+		if len(blocks) == 0 {
 			return
 		}
-		if multi.Len() == 0 {
-			props[key] = model.Property{Value: values.value(value), Source: source}
-		} else {
-			props[key] = model.Property{Value: multi.String(), Source: source}
-			multi.Reset()
+		nblob := string(nameSlab)
+		vblob := string(valSlab)
+		for _, b := range blocks {
+			bName := nblob[b.nameOff : b.nameOff+b.nameLen]
+			props := result[bName]
+			if props == nil {
+				props = make(model.Properties, b.rowEnd-b.rowStart)
+				result[bName] = props
+			}
+			for _, r := range pRows[b.rowStart:b.rowEnd] {
+				v := r.val
+				if r.valLen >= 0 {
+					v = vblob[r.valOff : r.valOff+r.valLen]
+				}
+				props[r.key] = model.Property{Value: v, Source: r.source}
+			}
 		}
+		nameSlab = nameSlab[:0]
+		valSlab = valSlab[:0]
+		blocks = blocks[:0]
+		pRows = pRows[:0]
+		lastVal = nil
+		lastValLen = -1
 	}
-	for raw := range bytes.Lines(data) {
-		line := trimBytes(raw)
-		n, rest, _ := bytes.Cut(line, []byte("\t"))
-		k, rest, _ := bytes.Cut(rest, []byte("\t"))
-		s, v, ok := bytes.Cut(rest, []byte("\t"))
-		// Keys need validating only once, but inherited sources depend on
-		// the dataset. Do not copy the name on every row of a block.
-		same := props != nil && string(n) == name
-		row := ok && (keys[string(k)] != "" || propertyName.Match(k)) && validSource(string(n), string(s))
-		if row && !same && !names[string(n)] && result[string(n)] == nil {
-			row = start != nil && string(s) == "-" && start(string(n), string(k), string(v))
-			if !row && string(s) == "-" && (string(k) == "type" || string(k) == "size") {
+
+	flushRow := func() {
+		if !hasBlock {
+			return
+		}
+		if multi.Len() > 0 {
+			pRows = append(pRows, pendingRow{key: key, source: source, val: multi.String(), valLen: -1})
+			multi.Reset()
+		} else if lastValLen >= 0 && bytes.Equal(value, lastVal) {
+			pRows = append(pRows, pendingRow{key: key, source: source, valOff: lastValOff, valLen: lastValLen})
+		} else if s, ok := values.lookupValue(value); ok {
+			pRows = append(pRows, pendingRow{key: key, source: source, val: s, valLen: -1})
+		} else {
+			off := len(valSlab)
+			valSlab = append(valSlab, value...)
+			lastVal, lastValOff, lastValLen = value, off, len(value)
+			pRows = append(pRows, pendingRow{key: key, source: source, valOff: off, valLen: len(value)})
+		}
+		blocks[len(blocks)-1].rowEnd = len(pRows)
+	}
+
+	lastValLen = -1
+	for rem := data; len(rem) > 0; {
+		var line []byte
+		line, rem = nextLine(rem)
+		t1 := bytes.IndexByte(line, '\t')
+		var n, k, s, v []byte
+		ok := false
+		if t1 >= 0 {
+			n = line[:t1]
+			r1 := line[t1+1:]
+			if t2 := bytes.IndexByte(r1, '\t'); t2 >= 0 {
+				k = r1[:t2]
+				r2 := r1[t2+1:]
+				if t3 := bytes.IndexByte(r2, '\t'); t3 >= 0 {
+					s, v, ok = r2[:t3], r2[t3+1:], true
+				}
+			}
+		}
+		// Keys need validating only once, and sources repeat within a block.
+		same := hasBlock && bytes.Equal(n, curName)
+		var row bool
+		var internedKey, internedSrc string
+		if ok {
+			internedKey = keys[string(k)]
+			if internedKey != "" || validPropertyNameBytes(k) {
+				if same && lastSrcStr != "" && bytes.Equal(s, lastSrc) {
+					row = true
+					internedSrc = lastSrcStr
+				} else if validSourceBytes(n, s) {
+					row = true
+				}
+			}
+		}
+		if row && !same && !names[string(n)] && !admitted[string(n)] {
+			row = start != nil && len(s) == 1 && s[0] == '-' && start(string(n), string(k), string(v))
+			if !row && len(s) == 1 && s[0] == '-' && (string(k) == "type" || string(k) == "size") {
 				return nil, fmt.Errorf("unexpected %s block for %q", k, n)
+			}
+			if row {
+				if admitted == nil {
+					admitted = map[string]bool{}
+				}
+				admitted[string(n)] = true
 			}
 		}
 		if !row {
-			if props == nil {
+			if !hasBlock {
 				return nil, fmt.Errorf("invalid initial property row")
 			}
 			if multi.Len() == 0 {
@@ -182,24 +360,29 @@ func ParseProperties(data []byte, names map[string]bool, start propertyStart) (m
 			multi.Write(line)
 			continue
 		}
-		flush()
+		flushRow()
 		if !same {
-			name = string(n)
-			props = result[name]
-			if props == nil {
-				// Reserve for a normal get-all block, not every unlisted
-				// block a malformed replay could introduce.
-				hint := 0
-				if names[name] {
-					hint = 90
-				}
-				props = make(model.Properties, hint)
-				result[name] = props
+			if len(valSlab) >= slabFlushBytes || len(pRows) >= maxPendingRows {
+				flushBlocks()
 			}
+			off := len(nameSlab)
+			nameSlab = append(nameSlab, n...)
+			blocks = append(blocks, pendingBlock{nameOff: off, nameLen: len(n), rowStart: len(pRows), rowEnd: len(pRows)})
+			curName = n
+			hasBlock = true
+			lastSrc, lastSrcStr = nil, ""
 		}
-		key, source, value = keys.intern(k), sources.intern(s), v
+		if internedKey == "" {
+			internedKey = keys.intern(k)
+		}
+		if internedSrc == "" {
+			internedSrc = sources.intern(s)
+			lastSrc, lastSrcStr = s, internedSrc
+		}
+		key, source, value = internedKey, internedSrc, v
 	}
-	flush()
+	flushRow()
+	flushBlocks()
 	return result, nil
 }
 
@@ -232,21 +415,25 @@ func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
 	}
 	// Bound preallocation on malformed listings full of empty lines. Even
 	// the shortest valid row needs "a@b" and eleven tabs.
-	n = min(n, len(data)/14)
+	n = min(n, max(1, len(data)/14))
 	var rows []snapshotRow
 	var snaps []*model.Snapshot
-	for raw := range bytes.Lines(data) {
-		line := trimBytes(raw)
+	type nameSpan struct{ off, nameLen, guidLen int }
+	var spans []nameSpan
+	var slab []byte
+	for rem := data; len(rem) > 0; {
+		var line []byte
+		line, rem = nextLine(rem)
 		var f [12][]byte
 		i := len(snaps)
 		for j := range len(f) - 1 {
-			tab := bytes.IndexByte(line, '\t')
+			tab := bytes.IndexByte(line, '\x09')
 			if tab < 0 {
 				return snaps, fmt.Errorf("line %d: expected 12 tab-separated columns", i+1)
 			}
 			f[j], line = line[:tab], line[tab+1:]
 		}
-		if len(f[0]) == 0 || bytes.IndexByte(line, '\t') >= 0 {
+		if len(f[0]) == 0 || bytes.IndexByte(line, '\x09') >= 0 {
 			return snaps, fmt.Errorf("line %d: expected 12 tab-separated columns", i+1)
 		}
 		f[11] = line
@@ -256,19 +443,29 @@ func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
 		if i == 0 {
 			rows = make([]snapshotRow, n)
 			snaps = make([]*model.Snapshot, 0, n)
+			spans = make([]nameSpan, n)
+			slab = make([]byte, 0, min(len(data), n*(len(f[0])+len(f[1])+8)))
 		}
-		r := &rows[i]
-		// Name and GUID are adjacent: retain one small string, not the input.
-		r.Name, r.GUID, _ = strings.Cut(string(raw[:len(f[0])+1+len(f[1])]), "\t")
-		r.CreateTXG = model.NumberInto(&r.txg, string(f[2]))
-		r.Creation = model.NumberInto(&r.creation, string(f[3]))
-		r.Used = model.NumberInto(&r.used, string(f[4]))
-		r.Referenced = model.NumberInto(&r.referenced, string(f[5]))
-		r.Written = model.NumberInto(&r.written, string(f[6]))
-		r.LogicalReferenced = model.NumberInto(&r.logical, string(f[7]))
-		r.CompressRatio = model.RatioInto(&r.ratio, string(f[8]))
-		r.UserRefs = model.NumberInto(&r.holds, string(f[9]))
-		if string(f[10]) != "-" {
+		var r *snapshotRow
+		if i < len(rows) {
+			r = &rows[i]
+		} else {
+			r = new(snapshotRow)
+			spans = append(spans, nameSpan{})
+		}
+		off := len(slab)
+		slab = append(slab, f[0]...)
+		slab = append(slab, f[1]...)
+		spans[i] = nameSpan{off, len(f[0]), len(f[1])}
+		r.CreateTXG = model.NumberIntoBytes(&r.txg, f[2])
+		r.Creation = model.NumberIntoBytes(&r.creation, f[3])
+		r.Used = model.NumberIntoBytes(&r.used, f[4])
+		r.Referenced = model.NumberIntoBytes(&r.referenced, f[5])
+		r.Written = model.NumberIntoBytes(&r.written, f[6])
+		r.LogicalReferenced = model.NumberIntoBytes(&r.logical, f[7])
+		r.CompressRatio = model.RatioIntoBytes(&r.ratio, f[8])
+		r.UserRefs = model.NumberIntoBytes(&r.holds, f[9])
+		if len(f[10]) != 1 || f[10][0] != '-' {
 			r.Clones = strings.Split(string(f[10]), ",")
 		}
 		if string(f[11]) == "on" || string(f[11]) == "off" {
@@ -276,6 +473,14 @@ func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
 			r.DeferDestroy = &r.deferred
 		}
 		snaps = append(snaps, &r.Snapshot)
+	}
+	if len(snaps) > 0 {
+		text := string(slab)
+		for i := range snaps {
+			s := spans[i]
+			snaps[i].Name = text[s.off : s.off+s.nameLen]
+			snaps[i].GUID = text[s.off+s.nameLen : s.off+s.nameLen+s.guidLen]
+		}
 	}
 	return snaps, nil
 }

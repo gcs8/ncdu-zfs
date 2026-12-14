@@ -63,46 +63,61 @@ type Compression struct {
 	Overhead          *int64   `json:"allocation_overhead"`
 }
 
-// ReservationCache memoizes non-physical bytes in used for one inventory.
-type ReservationCache map[*model.Dataset]*int64
+type slackEntry struct {
+	val int64
+	ok  bool
+}
 
-func (cache ReservationCache) slack(d *model.Dataset) *int64 {
-	if n, ok := cache[d]; ok {
-		return n
+// ReservationCache memoizes non-physical bytes in used for one inventory.
+type ReservationCache map[*model.Dataset]slackEntry
+
+func (cache ReservationCache) slack(d *model.Dataset) (int64, bool) {
+	if len(d.Children) == 0 {
+		return model.ParseNumber(d.Props["usedbyrefreservation"].Value)
 	}
-	cache[d] = nil // Unknown results are cached too.
-	total := d.Props.Number("usedbyrefreservation")
-	if total == nil {
-		return nil
+	if e, seen := cache[d]; seen {
+		return e.val, e.ok
+	}
+	cache[d] = slackEntry{} // Unknown results are cached too.
+	total, ok := model.ParseNumber(d.Props["usedbyrefreservation"].Value)
+	if !ok {
+		return 0, false
 	}
 	for _, child := range d.Children {
 		// Only the parent is charged max(child.used, child.reservation).
-		excess := difference(child.Props.Number("reservation"), child.Props.Number("used"))
-		n := cache.slack(child)
-		if n == nil || excess == nil {
-			return nil
+		resv, rok := model.ParseNumber(child.Props["reservation"].Value)
+		used, uok := model.ParseNumber(child.Props["used"].Value)
+		n, nok := cache.slack(child)
+		if !nok || !rok || !uok {
+			return 0, false
 		}
-		unused := max(0, *excess)
-		if *n > math.MaxInt64-*total-unused {
-			return nil
+		unused := max(int64(0), resv-used)
+		if n > math.MaxInt64-total-unused {
+			return 0, false
 		}
-		*total += *n + unused
+		total += n + unused
 	}
-	cache[d] = total
-	return total
+	cache[d] = slackEntry{val: total, ok: true}
+	return total, true
 }
 
 func (cache ReservationCache) Compress(d *model.Dataset) Compression {
 	p := d.Props
+	used := p.Number("used")
+	var physical *int64
+	if used != nil {
+		if s, ok := cache.slack(d); ok {
+			if diff := *used - s; diff >= 0 {
+				physical = &diff
+			}
+		}
+	}
 	c := Compression{
 		LogicalUsed:       p.Number("logicalused"),
 		LogicalReferenced: p.Number("logicalreferenced"),
-		Physical:          difference(p.Number("used"), cache.slack(d)),
+		Physical:          physical,
 		CompressRatio:     model.Ratio(p["compressratio"].Value),
 		RefCompressRatio:  model.Ratio(p["refcompressratio"].Value),
-	}
-	if c.Physical != nil && *c.Physical < 0 {
-		c.Physical = nil
 	}
 	if delta := difference(c.LogicalUsed, c.Physical); delta != nil && *delta < 0 {
 		c.Overhead = new(-*delta)

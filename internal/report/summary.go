@@ -147,10 +147,18 @@ func summarize(i *model.Inventory, scope string) (summary, error) {
 		if scope != "" && name != scope && !strings.HasPrefix(name, scope+"/") {
 			continue
 		}
-		used = used.Add(d, name, d.Props.Number("used"))
-		retained = retained.Add(d, name, d.Props.Number("usedbysnapshots"))
-		for _, s := range d.Snapshots {
-			unique = unique.Add(s, s.Name, s.Used)
+		u, uok := model.ParseNumber(d.Props["used"].Value)
+		if !uok {
+			u = -1
+		}
+		used = used.AddValue(d, name, u)
+		s, sok := model.ParseNumber(d.Props["usedbysnapshots"].Value)
+		if !sok {
+			s = -1
+		}
+		retained = retained.AddValue(d, name, s)
+		for _, snap := range d.Snapshots {
+			unique = unique.Add(snap, snap.Name, snap.Used)
 		}
 	}
 	reservations := analyze.ReservationCache{}

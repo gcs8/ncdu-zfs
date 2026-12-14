@@ -739,3 +739,48 @@ func TestCollectTopSnapshotsPrunesAndKeepsUnknowns(t *testing.T) {
 		t.Fatalf("top10 mismatch: got=%v full=%v", top10(got), top10(full))
 	}
 }
+
+func TestFastParsersEdgeCases(t *testing.T) {
+	for _, s := range []string{"", "-", "-1", "9223372036854775808", "12a", " 5"} {
+		if _, ok := model.ParseNumber(s); ok {
+			t.Errorf("ParseNumber accepted %q", s)
+		}
+		if _, ok := model.ParseNumberBytes([]byte(s)); ok {
+			t.Errorf("ParseNumberBytes accepted %q", s)
+		}
+	}
+	for s, want := range map[string]int64{"0": 0, "+7": 7, "9223372036854775807": 9223372036854775807, "00000000000000000042": 42} {
+		if n, ok := model.ParseNumber(s); !ok || n != want {
+			t.Errorf("ParseNumber(%q)=%d,%v want %d", s, n, ok, want)
+		}
+		if n, ok := model.ParseNumberBytes([]byte(s)); !ok || n != want {
+			t.Errorf("ParseNumberBytes(%q)=%d,%v want %d", s, n, ok, want)
+		}
+	}
+	for _, s := range []string{"1.00", "1.25x", "0.00x", "2.123456x", "1.123456789", "1e2"} {
+		a, ok := model.ParseRatioBytes([]byte(s))
+		b := model.Ratio(s)
+		if !ok || b == nil || a != *b {
+			t.Errorf("ParseRatioBytes(%q)=%v,%v want %v", s, a, ok, b)
+		}
+	}
+	for _, bad := range []string{"", "-", "NaN", "Inf", "-1.0"} {
+		if _, ok := model.ParseRatioBytes([]byte(bad)); ok {
+			t.Errorf("ParseRatioBytes accepted %q", bad)
+		}
+	}
+	for k, want := range map[string]bool{
+		"used": true, "feature@a:B_1-2.3": true, "unsupported@foo": true, "app:tag": true, ":": true,
+		"": false, "Feature@a": false, "feature@": false, "bad prop": false, "Bad": false, "A:b": false,
+	} {
+		if got := validPropertyNameBytes([]byte(k)); got != want {
+			t.Errorf("validPropertyNameBytes(%q)=%v want %v", k, got, want)
+		}
+	}
+	// Duplicate property keys in one block must keep the last value across slabs.
+	raw := "tank\x09app:k\x09local\x09" + strings.Repeat("a", 40) + "\ntank\x09app:k\x09local\x09short\n"
+	p, err := ParseProperties([]byte(raw), map[string]bool{"tank": true}, nil)
+	if err != nil || p["tank"]["app:k"].Value != "short" {
+		t.Fatalf("duplicate key order: %+v %v", p, err)
+	}
+}

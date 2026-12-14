@@ -168,10 +168,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		defer closer.Close()
 	}
 	if o.record != "" {
-		r, err = runner.NewRecord(o.record, r, o.sudo)
+		rec, err := runner.NewRecord(o.record, r, o.sudo)
 		if err != nil {
 			return err
 		}
+		defer rec.Close()
+		r = rec
 	}
 	c := zfs.Collector{Runner: r}
 	if command == "" {

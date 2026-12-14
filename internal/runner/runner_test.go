@@ -165,6 +165,7 @@ func TestRecording(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer rec.Close()
 	ctx := t.Context()
 	if _, err = rec.Run(ctx, []string{"echo", "blocked"}); err == nil {
 		t.Fatal("executed outside allowlist")
@@ -365,6 +366,7 @@ func TestWalkDiagnostics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer rec.Close()
 		check := func(r Runner) {
 			t.Helper()
 			res, err := Walk(t.Context(), r, args, parse)

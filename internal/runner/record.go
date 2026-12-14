@@ -30,22 +30,38 @@ type entry struct {
 var ErrRecord = errors.New("recording failed")
 
 type Record struct {
-	dir      string
-	next     Runner
-	sudo     bool
-	mu       sync.Mutex
-	count    int
-	manifest []byte
+	dir    string
+	next   Runner
+	sudo   bool
+	mu     sync.Mutex
+	count  int
+	file   *os.File
+	offset int64
 }
 
 func NewRecord(dir string, next Runner, sudo bool) (*Record, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	if err := create(filepath.Join(dir, "manifest.json"), []byte("[]\n")); err != nil {
+	f, err := os.OpenFile(filepath.Join(dir, "manifest.json"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
 		return nil, err
 	}
-	return &Record{dir: dir, next: next, sudo: sudo}, nil
+	if _, err := f.Write([]byte("[]\n")); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return &Record{dir: dir, next: next, sudo: sudo, file: f, offset: 1}, nil
+}
+
+// Close releases the open manifest handle.
+func (r *Record) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.file != nil {
+		_ = r.file.Close()
+		r.file = nil
+	}
 }
 
 // Recordings can contain private property values. Never follow an existing
@@ -86,6 +102,9 @@ func (r *Record) save(e entry, res Result) error {
 }
 
 func (r *Record) saveLocked(e entry, res Result, streamed bool) error {
+	if r.file == nil {
+		return ErrRecord
+	}
 	prefix := fmt.Sprintf("%04d", r.count)
 	e.Stdout, e.Stderr = prefix+".stdout", prefix+".stderr"
 	if !streamed {
@@ -96,28 +115,29 @@ func (r *Record) saveLocked(e entry, res Result, streamed bool) error {
 	if err := create(filepath.Join(r.dir, e.Stderr), res.Stderr); err != nil {
 		return err
 	}
-	// Encode just the new entry. Keep the prefix without the closing
-	// bracket so every atomic replacement is still a complete JSON array.
+	// Append only the new entry in place over the closing bracket so
+	// manifest.json stays a valid JSON array in O(1) I/O per command.
 	data, err := json.MarshalIndent(e, "  ", "  ")
 	if err != nil {
 		return err
 	}
-	prefixJSON := r.manifest
-	if r.count == 0 {
-		prefixJSON = append(prefixJSON, '[')
-	} else {
-		prefixJSON = append(prefixJSON, ',')
+	delta := make([]byte, 0, len(data)+7)
+	if r.count > 0 {
+		delta = append(delta, ',')
 	}
-	prefixJSON = append(prefixJSON, "\n  "...)
-	prefixJSON = append(prefixJSON, data...)
-	tmp := filepath.Join(r.dir, "manifest.tmp")
-	if err = create(tmp, append(prefixJSON, "\n]\n"...)); err != nil {
+	delta = append(delta, "\n  "...)
+	delta = append(delta, data...)
+	delta = append(delta, "\n]\n"...)
+	if _, err = r.file.WriteAt(delta, r.offset); err != nil {
+		tail := []byte("\n]\n")
+		if r.count == 0 {
+			tail = []byte("]\n")
+		}
+		_, _ = r.file.WriteAt(tail, r.offset)
+		_ = r.file.Truncate(r.offset + int64(len(tail)))
 		return err
 	}
-	if err = os.Rename(tmp, filepath.Join(r.dir, "manifest.json")); err != nil {
-		return err
-	}
-	r.manifest = prefixJSON
+	r.offset += int64(len(delta) - 3)
 	r.count++
 	return nil
 }
