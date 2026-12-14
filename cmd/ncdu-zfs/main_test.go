@@ -29,7 +29,7 @@ func TestReportNoPools(t *testing.T) {
 	if err := run(t.Context(), []string{"report"}, &out); err != nil {
 		t.Fatal(err)
 	}
-	if got := out.String(); got != "No ZFS pools found.\n" {
+	if got := out.String(); got != "zfs-2.4.4\nNo ZFS pools found.\n" {
 		t.Errorf("empty report: %q", got)
 	}
 	out.Reset()
@@ -42,6 +42,17 @@ func TestReportNoPools(t *testing.T) {
 	}
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Pools == nil || len(got.Pools) != 0 || got.Version != "zfs-2.4.4" {
 		t.Errorf("empty JSON report: %s (%v)", out.Bytes(), err)
+	}
+
+	if err := os.WriteFile(filepath.Join(bin, "zfs"), []byte("#!/bin/sh\necho permission denied >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := run(t.Context(), []string{"report"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != `Warning: [\"zfs\" \"version\"]: exit 1: \"permission denied\"`+"\nNo ZFS pools found.\n" {
+		t.Errorf("empty report with version failure: %q", got)
 	}
 }
 

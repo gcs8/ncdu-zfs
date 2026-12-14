@@ -90,16 +90,17 @@ func Report(w io.Writer, i *model.Inventory, scope, host string, asJSON bool) er
 	if asJSON {
 		return json.NewEncoder(w).Encode(r)
 	}
-	if len(r.Pools) == 0 {
-		_, err := fmt.Fprintln(w, NoPools(host))
-		return err
-	}
 	var b strings.Builder
 	if r.Version != "" {
 		fmt.Fprintln(&b, Text(r.Version))
 	}
 	for _, msg := range r.Warnings {
 		fmt.Fprintln(&b, "Warning:", Text(msg))
+	}
+	if len(r.Pools) == 0 {
+		fmt.Fprintln(&b, NoPools(host))
+		_, err := io.WriteString(w, b.String())
+		return err
 	}
 	for _, p := range r.Pools {
 		fmt.Fprintf(&b, "Pool %s  %s  size %s  allocated %s  free %s\n",
