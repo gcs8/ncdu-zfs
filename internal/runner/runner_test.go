@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -8,7 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -527,5 +531,224 @@ func TestRemoteSudoTest(t *testing.T) {
 	r, err = s.Run(t.Context(), probe)
 	if strings.Contains(string(r.Stderr), "secret") || err != nil && strings.Contains(err.Error(), "secret") {
 		t.Errorf("SSH failure leaked stderr: %+v %v", r, err)
+	}
+}
+
+func TestRemoteMultiplexWatchCancel(t *testing.T) {
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "pid")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, body string) {
+		must(os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700))
+	}
+	// Forward stdin like sshd into a separate child PID so WaitDelay killing
+	// fake ssh cannot reap zfs if the remote EOF watchdog is removed.
+	write("ssh", `for arg do :; done; exec 4<&0; /bin/sh -c "$arg" <&4 4<&- & wait $!`)
+	write("zfs", `echo $$ > "`+pidFile+`.tmp" && mv "`+pidFile+`.tmp" "`+pidFile+`"; exec /bin/sleep 30`)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+	s, err := NewSSH("test", 5*time.Second, 0, 0, false)
+	must(err)
+	defer os.RemoveAll(s.dir)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { _, err := s.Run(ctx, []string{"zfs", "version"}); done <- err }()
+	var pid int
+	for ctx.Err() == nil {
+		select {
+		case err := <-done:
+			t.Fatalf("ssh exited before ready: %v", err)
+		default:
+		}
+		if raw, err := os.ReadFile(pidFile); err == nil {
+			if pid, err = strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 {
+				break
+			}
+		}
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel error: %v", err)
+	}
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("remote child pid %d survived cancel: %v", pid, err)
+	}
+	write("ssh", `exit 143`)
+	if _, err := s.Run(t.Context(), []string{"zfs", "version"}); !errors.Is(err, ErrRemoteStdin) {
+		t.Fatalf("missing stdin hint: %v", err)
+	}
+}
+
+func TestHostConcurrencyCap(t *testing.T) {
+	dir := t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, body string) {
+		must(os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700))
+	}
+	write("ssh", `for arg do :; done; exec 4<&0; /bin/sh -c "$arg" <&4 4<&- & wait $!`)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+
+	checkCap := func(label string, runners []Runner) {
+		t.Helper()
+		sub := t.TempDir()
+		startedPath := filepath.Join(sub, "started")
+		gatePath := filepath.Join(sub, "gate")
+		openPath := filepath.Join(sub, "open")
+		must(syscall.Mkfifo(startedPath, 0600))
+		must(syscall.Mkfifo(gatePath, 0600))
+		write("zfs", `echo "$$" > "`+startedPath+`"; [ -e "`+openPath+`" ] || read _ < "`+gatePath+`"; echo ok`)
+
+		startedFile, err := os.OpenFile(startedPath, os.O_RDWR, 0)
+		must(err)
+		defer startedFile.Close()
+		gateFile, err := os.OpenFile(gatePath, os.O_RDWR, 0)
+		must(err)
+		released := false
+		release := func() {
+			if !released {
+				released = true
+				_ = os.WriteFile(openPath, nil, 0600)
+				_ = gateFile.Close()
+			}
+		}
+		defer release()
+
+		started := make(chan string, 16)
+		go func() {
+			sc := bufio.NewScanner(startedFile)
+			for sc.Scan() {
+				started <- sc.Text()
+			}
+		}()
+
+		const total = 5
+		var wg sync.WaitGroup
+		errs := make(chan error, total)
+		for i := range total {
+			wg.Add(1)
+			r := runners[i%len(runners)]
+			go func() {
+				defer wg.Done()
+				res, err := r.Run(t.Context(), []string{"zfs", "version"})
+				if err != nil {
+					errs <- err
+					return
+				}
+				if strings.TrimSpace(string(res.Stdout)) != "ok" {
+					errs <- errors.New("unexpected stdout: " + string(res.Stdout))
+				}
+			}()
+		}
+		for range MaxConcurrency {
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				release()
+				wg.Wait()
+				t.Fatalf("%s: timed out waiting for %d concurrent starts", label, MaxConcurrency)
+			}
+		}
+		// While 3 slots are held, a 4th command must not start and a canceled waiter must return promptly.
+		wctx, wcancel := context.WithCancel(t.Context())
+		werr := make(chan error, 1)
+		go func() { _, err := runners[0].Run(wctx, []string{"zfs", "version"}); werr <- err }()
+		select {
+		case pid := <-started:
+			wcancel()
+			release()
+			wg.Wait()
+			t.Fatalf("%s: exceeded concurrency cap %d (4th pid %s started)", label, MaxConcurrency, pid)
+		case <-time.After(150 * time.Millisecond):
+		}
+		wcancel()
+		select {
+		case err := <-werr:
+			if !errors.Is(err, context.Canceled) {
+				release()
+				wg.Wait()
+				t.Fatalf("%s: slot waiter cancel err=%v", label, err)
+			}
+		case <-time.After(500 * time.Millisecond):
+			release()
+			wg.Wait()
+			t.Fatalf("%s: slot waiter ignored context cancellation", label)
+		}
+		release()
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("%s: command failed: %v", label, err)
+		}
+	}
+
+	checkCap("Local", []Runner{Local{Timeout: 5 * time.Second}})
+
+	// Two independent SSH runners for the same destination must share the host-wide cap of 3.
+	s1, err := NewSSH("cap-host", 5*time.Second, 0, 0, false)
+	must(err)
+	defer os.RemoveAll(s1.dir)
+	s2, err := NewSSH("cap-host", 5*time.Second, 0, 0, false)
+	must(err)
+	defer os.RemoveAll(s2.dir)
+	// Pre-create warm ControlMaster placeholders so acquireMaster does not serialize commands.
+	must(os.WriteFile(filepath.Join(s1.dir, "c"), nil, 0600))
+	must(os.WriteFile(filepath.Join(s2.dir, "c"), nil, 0600))
+	checkCap("SSH-shared-host", []Runner{s1, s2})
+
+	// SSH.stream must share the same per-destination host cap.
+	write("find", "exit 0")
+	findArgs, err := Find("Linux", "/mnt/test")
+	must(err)
+	for range MaxConcurrency {
+		s1.slots <- struct{}{}
+	}
+	wctx, wcancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	_, err = Walk(wctx, s2, findArgs, func(r io.Reader) error { _, err := io.Copy(io.Discard, r); return err })
+	wcancel()
+	for range MaxConcurrency {
+		<-s1.slots
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("SSH.stream bypassed host cap: err=%v", err)
+	}
+	if _, err := Walk(t.Context(), s2, findArgs, func(r io.Reader) error { _, err := io.Copy(io.Discard, r); return err }); err != nil {
+		t.Fatalf("SSH.stream failed after slot release: %v", err)
+	}
+}
+
+func TestRecordReplayCanceled(t *testing.T) {
+	dir := t.TempDir()
+	s, err := NewSSH("cancel-host", 5*time.Second, 0, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(s.dir)
+	recDir := filepath.Join(dir, "rec")
+	rec, err := NewRecord(recDir, s, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cctx, ccancel := context.WithCancel(t.Context())
+	ccancel()
+	if _, err := rec.Run(cctx, []string{"zfs", "version"}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled record: %v", err)
+	}
+	rp, err := NewReplay(recDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rp.Close()
+	if _, err := rp.Run(t.Context(), []string{"zfs", "version"}); !errors.Is(err, context.Canceled) || errors.Is(err, ErrTransport) {
+		t.Fatalf("replayed cancel: %v", err)
 	}
 }

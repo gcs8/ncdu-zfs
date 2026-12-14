@@ -99,9 +99,9 @@ func (s Selection) stat(ctx context.Context, r Runner, rows []FileID, ancestors 
 		var err error
 		switch b := r.(type) {
 		case Local:
-			res, err = execute(ctx, commandTimeout(b.Timeout, 0, a), a, false, nil)
+			res, err = b.execute(ctx, commandTimeout(b.Timeout, 0, a), a, nil)
 		case *Local:
-			res, err = execute(ctx, commandTimeout(b.Timeout, 0, a), a, false, nil)
+			res, err = b.execute(ctx, commandTimeout(b.Timeout, 0, a), a, nil)
 		case *SSH:
 			res, err = b.run(ctx, a, nil)
 		default:

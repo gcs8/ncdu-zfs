@@ -58,7 +58,7 @@ func (m *browser) panelLines() {
 			}
 		}
 	case "Ancestry":
-		m.lines = ancestry(m.inv, m.selected())
+		m.lines = ancestryLines(m.inv, m.selected(), m.loading, m.loadFailed)
 	case "ARC":
 		m.lines = m.arc(m.inv.ARC)
 	}
@@ -105,8 +105,13 @@ func (m *browser) textView() string {
 		}
 		note = []string{"Bytes", "Count", "Cumulative bytes"}[m.bandMode] + " · Tab cycle · ▶ policy, not placement"
 	case "Properties":
-		subtitle = fmt.Sprintf("%d properties   ·   %s", len(m.selected().Props), known(m.selected().DisplayName()))
-		if comment := description(m.selected()); comment != "" {
+		d := m.selected()
+		count := fmt.Sprintf("%d properties", len(d.Props))
+		if d.PartialProps {
+			count += " (partial)"
+		}
+		subtitle = fmt.Sprintf("%s   ·   %s", count, known(d.DisplayName()))
+		if comment := description(d); comment != "" {
 			subtitle += dim.Render("  · " + report.Text(comment))
 		}
 		key, val := propWidths(m.width - 2)
@@ -226,7 +231,24 @@ func (m *browser) properties(d *model.Dataset, width int) []string {
 	return lines
 }
 
-func ancestry(i *model.Inventory, d *model.Dataset) []string {
+func snapPendingLabel(loading, failed bool, reopen string) string {
+	switch {
+	case loading:
+		return "Loading snapshots…"
+	case failed:
+		if reopen != "" {
+			return "Snapshot load failed (" + reopen + " to retry)"
+		}
+		return "Snapshot load failed"
+	default:
+		if reopen != "" {
+			return "Snapshots not loaded (" + reopen + " to load)"
+		}
+		return "Snapshots not loaded"
+	}
+}
+
+func ancestryLines(i *model.Inventory, d *model.Dataset, loading, failed bool) []string {
 	lines := []string{accent.Render("Origin chain"), report.Text(d.Name)}
 	for _, s := range i.OriginChain(d) {
 		lines = append(lines, "  ← "+report.Text(s.Name))
@@ -240,13 +262,16 @@ func ancestry(i *model.Inventory, d *model.Dataset) []string {
 		}
 	}
 	if d.Origin == nil {
-		origin := d.Props["origin"].Value
+		origin := d.OriginProp()
 		if origin == "-" {
 			origin = "not a clone"
 		}
 		lines = append(lines, "  "+known(origin))
 	}
 	lines = append(lines, "", accent.Render("Clones by snapshot"))
+	if d.SnapsPending {
+		return append(lines, snapPendingLabel(loading, failed, "reopen o"))
+	}
 	if len(d.Snapshots) == 0 {
 		lines = append(lines, "No snapshots")
 	}

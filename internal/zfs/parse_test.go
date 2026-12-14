@@ -2,13 +2,21 @@ package zfs
 
 import (
 	"bytes"
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
 func TestVdevClasses(t *testing.T) {
@@ -449,5 +457,285 @@ errors: 3 data errors, use '-v' for a list
 			!strings.HasSuffix(text, "errors: 3 data errors, use '-v' for a list") {
 			t.Errorf("%s: %v %q", pool, err, rows)
 		}
+	}
+}
+
+type runFunc func(context.Context, []string) (runner.Result, error)
+
+func (f runFunc) Run(ctx context.Context, a []string) (runner.Result, error) { return f(ctx, a) }
+
+func baseStub(cmd string) (runner.Result, bool) {
+	ok := func(s string) (runner.Result, bool) { return runner.Result{Stdout: []byte(s)}, true }
+	switch {
+	case strings.HasPrefix(cmd, "zpool list -Hp"):
+		return ok("tank\x09100\x0950\x0950\x09-\x09-\x090\x0950\x091.00\x09ONLINE\x091\n")
+	case cmd == "zpool list -vp":
+		return ok("NAME SIZE ALLOC FREE CKPOINT EXPANDSZ FRAG CAP DEDUP HEALTH ALTROOT\ntank 100 50 50 - - 0 50 1.00 ONLINE -\n")
+	case cmd == "zfs version":
+		return ok("zfs-2.2.2\n")
+	case strings.HasPrefix(cmd, "cat "):
+		return ok("size 4 100\n")
+	}
+	return runner.Result{}, false
+}
+
+func TestRunBoundedCapAndCancel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var cur, peak atomic.Int32
+		gate := make(chan struct{})
+		tasks := make([]func(context.Context) error, 8)
+		for i := range tasks {
+			tasks[i] = func(ctx context.Context) error {
+				n := cur.Add(1)
+				defer cur.Add(-1)
+				for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+				}
+				<-gate
+				return nil
+			}
+		}
+		done := make(chan error, 1)
+		go func() { done <- RunBounded(t.Context(), tasks) }()
+		synctest.Wait()
+		if cur.Load() != 3 {
+			close(gate)
+			t.Fatalf("cap violated: active=%d want 3", cur.Load())
+		}
+		close(gate)
+		if err := <-done; err != nil || peak.Load() > 3 {
+			t.Fatalf("cap violated: peak=%d err=%v", peak.Load(), err)
+		}
+	})
+	// Equal-rank tie-break: task 1 fails before task 0, so lower-index task 0 wins.
+	early, late := &exitError{argv: []string{"b"}, exit: 1}, &exitError{argv: []string{"a"}, exit: 1}
+	started := make(chan struct{})
+	if err := RunBounded(t.Context(), []func(context.Context) error{
+		func(ctx context.Context) error { close(started); <-ctx.Done(); return late },
+		func(ctx context.Context) error { <-started; return early },
+	}); !errors.Is(err, late) {
+		t.Fatalf("expected lowest-index error, got: %v", err)
+	}
+	// Live recording and replay give the exact same message for simultaneous exit-1 and user-cancel ties.
+	for _, userCancel := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), fmt.Sprintf("tie-%v", userCancel))
+		ctx, cancel := context.WithCancel(t.Context())
+		var in atomic.Int32
+		lateDone := make(chan struct{})
+		rec, err := runner.NewRecord(dir, runFunc(func(c context.Context, a []string) (runner.Result, error) {
+			ds := a[len(a)-1]
+			if userCancel {
+				if in.Add(1) == 3 {
+					cancel()
+				}
+				<-c.Done()
+				switch ds {
+				case "tank/c":
+					close(lateDone)
+				case "tank/a":
+					<-lateDone
+				}
+				return runner.Result{Exit: -1}, c.Err()
+			}
+			switch ds {
+			case "tank/b":
+				defer close(lateDone)
+				return runner.Result{Exit: 1, Stderr: []byte("two")}, nil
+			case "tank/a":
+				<-lateDone
+				return runner.Result{Exit: 1, Stderr: []byte("one")}, nil
+			}
+			<-c.Done()
+			return runner.Result{Exit: -1}, c.Err()
+		}), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		makeTasks := func(c Collector) []func(context.Context) error {
+			names := []string{"tank/a", "tank/b", "tank/c", "tank/d"}
+			tasks := make([]func(context.Context) error, len(names))
+			for i, name := range names {
+				tasks[i] = func(pctx context.Context) error {
+					_, err := c.DatasetIdentities(pctx, name)
+					return err
+				}
+			}
+			return tasks
+		}
+		liveErr := (Collector{Runner: rec}).runTasks(ctx, makeTasks(Collector{Runner: rec}))
+		cancel()
+		if liveErr == nil || !strings.Contains(liveErr.Error(), "tank/a") {
+			t.Fatalf("userCancel=%v live tie-break: %v", userCancel, liveErr)
+		}
+		rp, err := runner.NewReplay(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		repErr := (Collector{Runner: rp}).runTasks(t.Context(), makeTasks(Collector{Runner: rp}))
+		rp.Close()
+		if repErr == nil || repErr.Error() != liveErr.Error() || errors.Is(repErr, runner.ErrNotRecorded) {
+			t.Fatalf("userCancel=%v replay=%v want=%v", userCancel, repErr, liveErr)
+		}
+	}
+	// Fatal ErrRecord/ErrTransport must never be masked by a concurrent exitError.
+	for _, fatalErr := range []error{runner.ErrRecord, fmt.Errorf("%w: reset", runner.ErrTransport)} {
+		ready := make(chan struct{})
+		if got := RunBounded(t.Context(), []func(context.Context) error{
+			func(ctx context.Context) error { <-ready; return &exitError{argv: []string{"x"}, exit: 1} },
+			func(ctx context.Context) error { close(ready); <-ctx.Done(); return fatalErr },
+		}); !errors.Is(got, fatalErr) {
+			t.Fatalf("fatal %v masked: %v", fatalErr, got)
+		}
+	}
+	// Verify shared error rank order: fatal > material > ErrNotRecorded > Canceled.
+	ranks := []int{
+		ErrorRank(runner.ErrRecord),
+		ErrorRank(fmt.Errorf("%w: reset", runner.ErrTransport)),
+		ErrorRank(context.DeadlineExceeded),
+		ErrorRank(&exitError{argv: []string{"x"}, exit: 1}),
+		ErrorRank(runner.ErrNotRecorded),
+		ErrorRank(fmt.Errorf("%w: %w", runner.ErrTransport, context.Canceled)),
+		ErrorRank(context.Canceled),
+	}
+	if !(ranks[0] == ranks[1] && ranks[1] > ranks[2] && ranks[2] > ranks[3] && ranks[3] > ranks[4] && ranks[4] > ranks[5] && ranks[5] == ranks[6] && ranks[6] > 0) {
+		t.Fatalf("unexpected ErrorRank order: %v", ranks)
+	}
+	// Recorded SSH sibling cancel + unstarted 4th chunk replays deterministically.
+	recDir := filepath.Join(t.TempDir(), "rec")
+	rec, err := runner.NewRecord(recDir, runFunc(func(ctx context.Context, a []string) (runner.Result, error) {
+		cmd := strings.Join(a, " ")
+		if r, ok := baseStub(cmd); ok {
+			return r, nil
+		}
+		switch {
+		case strings.HasPrefix(cmd, datasetList2):
+			var b strings.Builder
+			b.WriteString("tank\n")
+			for i := range 260 {
+				fmt.Fprintf(&b, "tank/%s_%03d\n", strings.Repeat("a", 180), i)
+			}
+			return runner.Result{Stdout: []byte(b.String())}, nil
+		case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 "):
+			if strings.Contains(cmd, "_001") {
+				return runner.Result{Exit: 1, Stderr: []byte("dataset does not exist")}, nil
+			}
+			<-ctx.Done()
+			return runner.Result{Exit: -1}, fmt.Errorf("%w: %w", runner.ErrTransport, ctx.Err())
+		case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -t filesystem,volume "):
+			return runner.Result{Stdout: []byte("tank\x09type\x09-\x09filesystem\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\n")}, nil
+		case strings.HasPrefix(cmd, "zfs list -Hp -t snapshot"):
+			return runner.Result{}, nil
+		}
+		return runner.Result{}, fmt.Errorf("unexpected %q", cmd)
+	}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Collector{Runner: rec}).CollectReport(t.Context(), ""); err != nil {
+		t.Fatalf("live recorded fallback: %v", err)
+	}
+	for range 20 {
+		rp, err := runner.NewReplay(recDir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = (Collector{Runner: rp}).CollectReport(t.Context(), "")
+		rp.Close()
+		if err != nil {
+			t.Fatalf("replay diverged: %v", err)
+		}
+	}
+	// Scoped discovery propagates I/O error, timeout and malformed output; keeps pool-only.
+	for _, tc := range []struct {
+		mode    string
+		wantErr bool
+	}{{"ioerr", true}, {"timeout", true}, {"bad", true}, {"poolonly", false}} {
+		_, err := (Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+			cmd := strings.Join(a, " ")
+			if r, ok := baseStub(cmd); ok {
+				return r, nil
+			}
+			if cmd == datasetList2+" tank" {
+				switch tc.mode {
+				case "timeout":
+					return runner.Result{Exit: -1}, context.DeadlineExceeded
+				case "bad":
+					return runner.Result{Stdout: []byte("tank\x09bad\n")}, nil
+				}
+				return runner.Result{Exit: 1, Stderr: []byte("I/O error")}, nil
+			}
+			if cmd == datasetList && tc.mode == "poolonly" {
+				return runner.Result{}, nil
+			}
+			return runner.Result{Exit: 1, Stderr: []byte("I/O error")}, nil
+		})}).CollectReport(t.Context(), "tank")
+		if (err != nil) != tc.wantErr {
+			t.Fatalf("scope %s: err=%v wantErr=%v", tc.mode, err, tc.wantErr)
+		}
+	}
+}
+
+func TestCollectTopSnapshotsPrunesAndKeepsUnknowns(t *testing.T) {
+	snaps, ds := map[string]string{}, map[string]*model.Dataset{}
+	var probed atomic.Int32
+	ds["tank/u_unk"] = &model.Dataset{Name: "tank/u_unk", Props: model.Properties{"usedbysnapshots": {Value: "-"}}}
+	snaps["tank/u_unk"] = "tank/u_unk@s1\x099999\n"
+	for i := range 23 {
+		name := fmt.Sprintf("tank/m%02d", i)
+		props := model.Properties{"usedbysnapshots": {Value: "5000"}}
+		if i == 0 {
+			props["origin"] = model.Property{Value: "tank/u_unk@s1"}
+		} else if i == 1 {
+			props["userrefs"] = model.Property{Value: "2"}
+		}
+		ds[name] = &model.Dataset{Name: name, Props: props}
+		snaps[name] = name + "@s1\x091000\n"
+	}
+	// Wave 2 tie at cutoff=1000 beats tank/m08@s1 lexicographically; z00..z07 prune.
+	ds["tank/a_tie"] = &model.Dataset{Name: "tank/a_tie", Props: model.Properties{"usedbysnapshots": {Value: "1000"}}}
+	snaps["tank/a_tie"] = "tank/a_tie@s1\x091000\n"
+	for i := range 8 {
+		name := fmt.Sprintf("tank/z%02d", i)
+		ds[name] = &model.Dataset{Name: name, Props: model.Properties{"usedbysnapshots": {Value: "500"}}}
+		snaps[name] = name + "@s1\x09500\n"
+	}
+	got, err := (Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		var out strings.Builder
+		for _, name := range a[8:] {
+			probed.Add(1)
+			out.WriteString(snaps[name])
+		}
+		return runner.Result{Stdout: []byte(out.String())}, nil
+	})}).collectTopSnapshots(t.Context(), ds, "")
+	if err != nil || int(probed.Load()) >= len(ds) {
+		t.Fatalf("probed %d/%d, err=%v", probed.Load(), len(ds), err)
+	}
+	top10 := func(in []*model.Snapshot) []string {
+		s := slices.Clone(in)
+		slices.SortFunc(s, func(a, b *model.Snapshot) int {
+			av, bv := int64(-1), int64(-1)
+			if a.Used != nil {
+				av = *a.Used
+			}
+			if b.Used != nil {
+				bv = *b.Used
+			}
+			return cmp.Or(cmp.Compare(bv, av), strings.Compare(a.Name, b.Name))
+		})
+		out := make([]string, min(10, len(s)))
+		for i := range out {
+			out[i] = s[i].Name
+		}
+		return out
+	}
+	var full []*model.Snapshot
+	for _, raw := range snaps {
+		s, err := parseSnapUnique([]byte(raw))
+		if err != nil {
+			t.Fatal(err)
+		}
+		full = append(full, s...)
+	}
+	if !slices.Equal(top10(got), top10(full)) {
+		t.Fatalf("top10 mismatch: got=%v full=%v", top10(got), top10(full))
 	}
 }

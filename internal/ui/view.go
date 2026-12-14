@@ -253,7 +253,10 @@ func (m *browser) screen(title, summary, header string, rows []string, note, det
 			hints = []string{"Esc cancel"}
 		} else if m.collecting {
 			hints = []string{"Esc cancel"}
-		} else {
+		} else if m.loading {
+			status = "Loading dataset details…"
+			hints = []string{"Esc cancel"}
+		} else if m.progress != nil {
 			status = m.progress.status()
 		}
 		summary = accent.Render(string([]rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")[m.frame%10]) + " " + status)

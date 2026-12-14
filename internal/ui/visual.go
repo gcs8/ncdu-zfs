@@ -23,6 +23,9 @@ func (m *browser) openVisual(id string) tea.Cmd {
 		m.meta.pool = p
 		return m.planMetadata(true)
 	}
+	if id == "timeline" {
+		return m.ensurePanelDetails()
+	}
 	return nil
 }
 
@@ -146,6 +149,9 @@ func (m *browser) timeline(d *model.Dataset) []string {
 		}
 	}
 	if len(d.Snapshots) == 0 {
+		if d.SnapsPending {
+			return []string{snapPendingLabel(m.loading, m.loadFailed, "reopen")}
+		}
 		return []string{"No snapshots in inventory"}
 	}
 	first, last := d.Snapshots[0].Creation, d.Snapshots[len(d.Snapshots)-1].Creation

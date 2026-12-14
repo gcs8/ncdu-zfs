@@ -61,7 +61,7 @@ func directoryRows(d *model.Dataset) []datasetRow {
 	}
 	s := analyze.Breakdown(d.Props)
 	rows = append(rows, datasetRow{dataset: d, name: own, part: own, used: s.Dataset})
-	if s.Snapshots == nil || *s.Snapshots != 0 || len(d.Snapshots) > 0 {
+	if s.Snapshots == nil || *s.Snapshots != 0 || len(d.Snapshots) > 0 || d.SnapsPending {
 		rows = append(rows, datasetRow{dataset: d, name: snapshots, part: snapshots, used: s.Snapshots, snap: s.Snapshots})
 	}
 	if s.Reservation != nil && *s.Reservation > 0 {
@@ -145,7 +145,7 @@ func stack(space analyze.Space, largest int64, width int) string {
 }
 
 func kind(d *model.Dataset) string {
-	if origin := d.Props["origin"].Value; d.Origin != nil || origin != "" && origin != "-" {
+	if origin := d.OriginProp(); d.Origin != nil || origin != "" && origin != "-" {
 		return "clone"
 	}
 	switch d.Type {

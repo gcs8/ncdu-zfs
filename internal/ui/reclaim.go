@@ -112,17 +112,22 @@ func newCache() *reclaimCache {
 // Before any dry run, observed command latency provides a rough baseline.
 type timingRunner struct {
 	runner.Runner
-	total time.Duration
-	count int
+	total, count atomic.Int64
 }
 
 func (t *timingRunner) Run(ctx context.Context, a []string) (runner.Result, error) {
 	r, err := t.Runner.Run(ctx, a)
 	if err == nil && r.Duration > 0 {
-		t.total += r.Duration
-		t.count++
+		t.total.Add(int64(r.Duration))
+		t.count.Add(1)
 	}
 	return r, err
+}
+
+func (t *timingRunner) Unwrap() runner.Runner { return t.Runner }
+
+func (t *timingRunner) average() time.Duration {
+	return time.Duration(t.total.Load()) / time.Duration(max(t.count.Load(), 1))
 }
 
 type progress struct {

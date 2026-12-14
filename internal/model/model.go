@@ -107,12 +107,24 @@ func ClassSpaceByName(vdevs []*Vdev) map[string]ClassSpace {
 }
 
 type Dataset struct {
-	Name, Type string
-	Props      Properties
-	Children   []*Dataset
-	Snapshots  []*Snapshot
-	Bookmarks  []Bookmark
-	Origin     *Snapshot
+	Name, Type    string
+	Props         Properties
+	Children      []*Dataset
+	Snapshots     []*Snapshot
+	Bookmarks     []Bookmark
+	Origin        *Snapshot
+	SummaryOrigin string // T0 summary origin preserved across lazy `zfs get all` merges
+	PartialProps  bool   // only the TUI summary property subset was loaded
+	SnapsPending  bool   // snapshots deferred for on-demand dataset load
+}
+
+// OriginProp returns the dataset's origin property value, falling back to the
+// T0 summary value when a lazy `zfs get all` merge omits absent keys.
+func (d *Dataset) OriginProp() string {
+	if v := d.Props["origin"].Value; v != "" {
+		return v
+	}
+	return d.SummaryOrigin
 }
 
 type Bookmark struct {
@@ -240,4 +252,32 @@ func (i *Inventory) OriginChain(d *Dataset) []*Snapshot {
 		d = i.Datasets[name]
 	}
 	return chain
+}
+
+// Top maintains up to 10 items ordered by descending bytes, then ascending name.
+type Ranked[T any] struct {
+	Item  T
+	Name  string
+	Bytes int64
+}
+
+type Top[T any] []Ranked[T]
+
+func (rows Top[T]) Add(item T, name string, n *int64) Top[T] {
+	value := int64(-1)
+	if n != nil {
+		value = *n
+	}
+	return rows.AddValue(item, name, value)
+}
+
+func (rows Top[T]) AddValue(item T, name string, value int64) Top[T] {
+	pos := len(rows)
+	for pos > 0 && !(rows[pos-1].Bytes > value || rows[pos-1].Bytes == value && rows[pos-1].Name <= name) {
+		pos--
+	}
+	if pos == 10 {
+		return rows
+	}
+	return slices.Insert(rows[:min(len(rows), 9)], pos, Ranked[T]{item, name, value})
 }

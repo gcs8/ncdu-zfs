@@ -810,6 +810,10 @@ Views:
    `T` finds minimal N. Space toggles marks; `v` extends a range. Enter measures
    the marked range. `c` previews commands; `y` requests clipboard copy only.
 5. **Ancestry** (`o`): origin chain and clones.
+   On-demand snapshot loading (`t` and `o`) verifies dataset type and GUID
+   before and after `zfs list -t snapshot -d 1`. Because those checks span
+   several commands, a full rename cycle (ABA) inside that window is a known
+   limitation tracked in [issue #46](https://github.com/gcs8/ncdu-zfs/issues/46).
 6. **Metadata** (`M`): open cached results for the pool or preview zdb.
    Enter twice confirms a read-only traversal. Esc cancels, `r` previews
    another traversal and `?`/`h` toggles the calculations.
