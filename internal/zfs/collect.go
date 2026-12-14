@@ -374,7 +374,7 @@ func (c Collector) DatasetSnapshots(ctx context.Context, name string) ([]*model.
 
 // CheckSnapshotIdentities rechecks a batch after the dataset post-check.
 // An entire rename-and-restore can fit between the two dataset reads.
-func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*model.Dataset][]*model.Snapshot) error {
+func (c Collector) CheckSnapshotIdentities(ctx context.Context, before map[string]DatasetID, listed map[*model.Dataset][]*model.Snapshot) error {
 	if len(listed) == 0 {
 		return nil
 	}
@@ -435,6 +435,23 @@ func (c Collector) CheckSnapshotIdentities(ctx context.Context, listed map[*mode
 			if set := sets[name]; len(set.byName) != 0 && !set.matched {
 				return ErrDatasetChanged
 			}
+		}
+	}
+	// Promotion can transfer snapshots intact, even during the recheck.
+	// Read the dataset identities last so we see the change in origin.
+	after, err := c.DatasetIdentities(ctx, names...)
+	if errors.Is(err, runner.ErrNotRecorded) && IsReplay(c.Runner) {
+		// Older ancestry recordings have only the two identity reads in
+		// clone-to-origin order, not this extra read in sorted order.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		id, ok := after[name]
+		if !ok || id != before[name] {
+			return ErrDatasetChanged
 		}
 	}
 	return nil

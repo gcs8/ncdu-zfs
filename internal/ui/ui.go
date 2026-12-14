@@ -301,7 +301,7 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 					return result{job: ctx, details: det, err: zfs.ErrDatasetChanged}
 				}
 			}
-			if err := c.CheckSnapshotIdentities(ctx, det.snaps); err != nil {
+			if err := c.CheckSnapshotIdentities(ctx, before, det.snaps); err != nil {
 				return result{job: ctx, details: det, err: err}
 			}
 		}

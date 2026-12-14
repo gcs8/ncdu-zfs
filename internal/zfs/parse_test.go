@@ -591,6 +591,7 @@ func TestSnapshotRecheck(t *testing.T) {
 		},
 		{Name: "tank/empty"}: nil,
 	}
+	ids := map[string]DatasetID{"tank/d": {"filesystem", "5", "-"}, "tank/empty": {"filesystem", "6", "-"}}
 	const keep = "tank/d@keep\t2\t10\n"
 	for _, tc := range []struct {
 		rows string
@@ -604,12 +605,64 @@ func TestSnapshotRecheck(t *testing.T) {
 		{"tank/d@auto\t3\t11\n", ErrDatasetChanged},
 		{"", ErrDatasetChanged},
 	} {
-		c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
+		c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+			if a[3] == "-d" {
+				return runner.Result{Stdout: []byte("tank/d\tfilesystem\t5\t-\ntank/empty\tfilesystem\t6\t-\n")}, nil
+			}
 			return runner.Result{Stdout: []byte(tc.rows)}, nil
 		})}
-		if err := c.CheckSnapshotIdentities(t.Context(), listed); !errors.Is(err, tc.want) {
+		if err := c.CheckSnapshotIdentities(t.Context(), ids, listed); !errors.Is(err, tc.want) {
 			t.Errorf("recheck %q: got %v, want %v", tc.rows, err, tc.want)
 		}
+	}
+}
+
+func TestSnapshotRecheckAfterPromotion(t *testing.T) {
+	// S and its clone T were swapped only during the listing. Both
+	// surrounding identity reads saw T with origin S@x. Promoting T
+	// then transfers s1 and x unchanged, but not s3.
+	listed := map[*model.Dataset][]*model.Snapshot{
+		{Name: "tank/T"}: {
+			{Bookmark: model.Bookmark{Name: "tank/T@s1", GUID: "1", CreateTXG: new(int64(10))}},
+			{Bookmark: model.Bookmark{Name: "tank/T@x", GUID: "2", CreateTXG: new(int64(11))}},
+			{Bookmark: model.Bookmark{Name: "tank/T@s3", GUID: "3", CreateTXG: new(int64(12))}},
+		},
+	}
+	initial := DatasetID{Type: "filesystem", GUID: "5", Origin: "tank/S@x"}
+	before := map[string]DatasetID{"tank/T": initial}
+	for _, tc := range []struct {
+		name   string
+		after  DatasetID
+		during bool
+		want   error
+	}{
+		{"churn", initial, false, nil},
+		{"promote after identity", DatasetID{"filesystem", "5", "-"}, false, ErrDatasetChanged},
+		{"promote during recheck", DatasetID{"filesystem", "5", "-"}, true, ErrDatasetChanged},
+		{"GUID", DatasetID{"filesystem", "6", "tank/S@x"}, false, ErrDatasetChanged},
+		{"origin rename", DatasetID{"filesystem", "5", "tank/S@y"}, false, ErrDatasetChanged},
+		{"type", DatasetID{"volume", "5", "tank/S@x"}, false, ErrDatasetChanged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			current := tc.after
+			if tc.during {
+				current = initial
+			}
+			c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+				if a[3] == "-d" {
+					return runner.Result{Stdout: fmt.Appendf(nil, "tank/T\t%s\t%s\t%s\n", current.Type, current.GUID, current.Origin)}, nil
+				}
+				// A promotion here must be visible to a later identity read.
+				if a[4] != "snapshot" {
+					t.Fatalf("unexpected recheck: %v", a)
+				}
+				current = tc.after
+				return runner.Result{Stdout: []byte("tank/T@s1\t1\t10\ntank/T@x\t2\t11\ntank/T@t1\t4\t14\n")}, nil
+			})}
+			if err := c.CheckSnapshotIdentities(t.Context(), before, listed); !errors.Is(err, tc.want) {
+				t.Fatalf("recheck: got %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -628,7 +681,7 @@ func TestSnapshotRecheckBatches(t *testing.T) {
 		}
 		return runner.Result{Exit: 1, Stderr: []byte("cannot open '" + a[9] + "': dataset does not exist\n")}, nil
 	})}
-	if err := c.CheckSnapshotIdentities(t.Context(), listed); !errors.Is(err, ErrDatasetChanged) {
+	if err := c.CheckSnapshotIdentities(t.Context(), nil, listed); remaining != 0 || !errors.Is(err, ErrDatasetChanged) {
 		t.Errorf("missing dataset: %v", err)
 	}
 }
