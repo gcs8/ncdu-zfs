@@ -38,9 +38,12 @@ func ParseNumber(s string) (int64, bool) {
 		for i := 0; i < len(s); i++ {
 			d := s[i] - '0'
 			if d > 9 {
-				if i == 0 && s[0] == '+' {
+				if i == 0 && len(s) > 1 && (s[0] == '+' || s[0] == '-') {
 					v, err := strconv.ParseInt(s, 10, 64)
-					return v, err == nil && v >= 0
+					if err != nil || v < 0 {
+						return 0, false
+					}
+					return v, true
 				}
 				return 0, false
 			}
@@ -49,7 +52,10 @@ func ParseNumber(s string) (int64, bool) {
 		return n, true
 	}
 	v, err := strconv.ParseInt(s, 10, 64)
-	return v, err == nil && v >= 0
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v, true
 }
 
 // ParseNumberBytes parses a nonnegative base-10 int64 from raw bytes without allocation.
@@ -62,9 +68,12 @@ func ParseNumberBytes(b []byte) (int64, bool) {
 		for i := 0; i < len(b); i++ {
 			d := b[i] - '0'
 			if d > 9 {
-				if i == 0 && b[0] == '+' {
+				if i == 0 && len(b) > 1 && (b[0] == '+' || b[0] == '-') {
 					v, err := strconv.ParseInt(string(b), 10, 64)
-					return v, err == nil && v >= 0
+					if err != nil || v < 0 {
+						return 0, false
+					}
+					return v, true
 				}
 				return 0, false
 			}
@@ -73,7 +82,10 @@ func ParseNumberBytes(b []byte) (int64, bool) {
 		return n, true
 	}
 	v, err := strconv.ParseInt(string(b), 10, 64)
-	return v, err == nil && v >= 0
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v, true
 }
 
 // NumberInto and RatioInto let bulk parsers supply backing storage.

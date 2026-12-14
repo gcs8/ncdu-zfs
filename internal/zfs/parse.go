@@ -89,8 +89,8 @@ func parseNames(data []byte) (map[string]bool, error) {
 		lineNo++
 		var name []byte
 		name, rem = nextLine(rem)
-		if len(name) == 0 || bytes.IndexByte(name, '\t') >= 0 {
-			return names, fmt.Errorf("line %d: expected 1 tab-separated columns", lineNo)
+		if len(name) == 0 || bytes.IndexByte(name, '\x09') >= 0 {
+			return nil, fmt.Errorf("line %d: expected 1 tab-separated columns", lineNo)
 		}
 		off := len(slab)
 		slab = append(slab, name...)
@@ -429,16 +429,16 @@ func ParseSnapshots(data []byte) ([]*model.Snapshot, error) {
 		for j := range len(f) - 1 {
 			tab := bytes.IndexByte(line, '\x09')
 			if tab < 0 {
-				return snaps, fmt.Errorf("line %d: expected 12 tab-separated columns", i+1)
+				return nil, fmt.Errorf("line %d: expected 12 tab-separated columns", i+1)
 			}
 			f[j], line = line[:tab], line[tab+1:]
 		}
 		if len(f[0]) == 0 || bytes.IndexByte(line, '\x09') >= 0 {
-			return snaps, fmt.Errorf("line %d: expected 12 tab-separated columns", i+1)
+			return nil, fmt.Errorf("line %d: expected 12 tab-separated columns", i+1)
 		}
 		f[11] = line
 		if at := bytes.IndexByte(f[0], '@'); at <= 0 || at == len(f[0])-1 {
-			return snaps, fmt.Errorf("line %d: invalid snapshot name", i+1)
+			return nil, fmt.Errorf("line %d: invalid snapshot name", i+1)
 		}
 		if i == 0 {
 			rows = make([]snapshotRow, n)

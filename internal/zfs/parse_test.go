@@ -749,7 +749,10 @@ func TestFastParsersEdgeCases(t *testing.T) {
 			t.Errorf("ParseNumberBytes accepted %q", s)
 		}
 	}
-	for s, want := range map[string]int64{"0": 0, "+7": 7, "9223372036854775807": 9223372036854775807, "00000000000000000042": 42} {
+	for s, want := range map[string]int64{
+		"0": 0, "-0": 0, "-00": 0, "-000000000000000000": 0, "+7": 7,
+		"9223372036854775807": 9223372036854775807, "00000000000000000042": 42,
+	} {
 		if n, ok := model.ParseNumber(s); !ok || n != want {
 			t.Errorf("ParseNumber(%q)=%d,%v want %d", s, n, ok, want)
 		}
@@ -782,5 +785,12 @@ func TestFastParsersEdgeCases(t *testing.T) {
 	p, err := ParseProperties([]byte(raw), map[string]bool{"tank": true}, nil)
 	if err != nil || p["tank"]["app:k"].Value != "short" {
 		t.Fatalf("duplicate key order: %+v %v", p, err)
+	}
+	// Error paths return nil slices/maps rather than unnamed partial rows.
+	if got, err := ParseSnapshots([]byte("tank@a\x091\x091\x091\x091\x091\x091\x091\x091.00\x090\x09-\x09off\nbad\n")); err == nil || got != nil {
+		t.Fatalf("ParseSnapshots partial on error: %v %v", got, err)
+	}
+	if got, err := parseNames([]byte("tank\nbad\x09line\n")); err == nil || got != nil {
+		t.Fatalf("parseNames partial on error: %v %v", got, err)
 	}
 }

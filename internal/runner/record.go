@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,7 +36,7 @@ type Record struct {
 	sudo   bool
 	mu     sync.Mutex
 	count  int
-	file   *os.File
+	log    *os.File
 	offset int64
 }
 
@@ -43,25 +44,86 @@ func NewRecord(dir string, next Runner, sudo bool) (*Record, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "manifest.json"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	// Claim the directory with a valid empty manifest.json; never mutate it in
+	// place so concurrent readers and crashes never observe partial JSON.
+	if err := create(filepath.Join(dir, "manifest.json"), []byte("[]\n")); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "manifest.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := f.Write([]byte("[]\n")); err != nil {
-		_ = f.Close()
-		return nil, err
-	}
-	return &Record{dir: dir, next: next, sudo: sudo, file: f, offset: 1}, nil
+	return &Record{dir: dir, next: next, sudo: sudo, log: f}, nil
 }
 
-// Close releases the open manifest handle.
+// Close flushes the append-only journal into a final atomically renamed manifest.json.
 func (r *Record) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.file != nil {
-		_ = r.file.Close()
-		r.file = nil
+	if r.log == nil {
+		return
 	}
+	_ = r.log.Close()
+	r.log = nil
+	logPath := filepath.Join(r.dir, "manifest.jsonl")
+	if r.count == 0 {
+		_ = os.Remove(logPath)
+		return
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		return
+	}
+	entries, err := parseManifestLines(raw)
+	if err != nil {
+		return
+	}
+	out, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		return
+	}
+	out = append(out, '\n')
+	tmp := filepath.Join(r.dir, "manifest.tmp")
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return
+	}
+	_, wErr := f.Write(out)
+	sErr := f.Sync()
+	cErr := f.Close()
+	if errors.Join(wErr, sErr, cErr) != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	if err := os.Rename(tmp, filepath.Join(r.dir, "manifest.json")); err != nil {
+		_ = os.Remove(tmp)
+		return
+	}
+	_ = os.Remove(logPath)
+}
+
+func parseManifestLines(data []byte) ([]entry, error) {
+	var entries []entry
+	for len(data) > 0 {
+		var line []byte
+		if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
+			line, data = data[:nl], data[nl+1:]
+		} else {
+			// Ignore an incomplete trailing line without a newline terminator
+			// left by an abrupt crash mid-append.
+			break
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var e entry
+		if err := json.Unmarshal(line, &e); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, nil
 }
 
 // Recordings can contain private property values. Never follow an existing
@@ -102,7 +164,7 @@ func (r *Record) save(e entry, res Result) error {
 }
 
 func (r *Record) saveLocked(e entry, res Result, streamed bool) error {
-	if r.file == nil {
+	if r.log == nil {
 		return ErrRecord
 	}
 	prefix := fmt.Sprintf("%04d", r.count)
@@ -115,29 +177,18 @@ func (r *Record) saveLocked(e entry, res Result, streamed bool) error {
 	if err := create(filepath.Join(r.dir, e.Stderr), res.Stderr); err != nil {
 		return err
 	}
-	// Append only the new entry in place over the closing bracket so
-	// manifest.json stays a valid JSON array in O(1) I/O per command.
-	data, err := json.MarshalIndent(e, "  ", "  ")
+	// Append one JSON line in O(1) I/O per command; Close atomically renames
+	// the complete manifest.json array.
+	line, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	delta := make([]byte, 0, len(data)+7)
-	if r.count > 0 {
-		delta = append(delta, ',')
-	}
-	delta = append(delta, "\n  "...)
-	delta = append(delta, data...)
-	delta = append(delta, "\n]\n"...)
-	if _, err = r.file.WriteAt(delta, r.offset); err != nil {
-		tail := []byte("\n]\n")
-		if r.count == 0 {
-			tail = []byte("]\n")
-		}
-		_, _ = r.file.WriteAt(tail, r.offset)
-		_ = r.file.Truncate(r.offset + int64(len(tail)))
+	line = append(line, '\n')
+	if _, err = r.log.WriteAt(line, r.offset); err != nil {
+		_ = r.log.Truncate(r.offset)
 		return err
 	}
-	r.offset += int64(len(delta) - 3)
+	r.offset += int64(len(line))
 	r.count++
 	return nil
 }
@@ -179,6 +230,17 @@ func (r *Replay) load() error {
 	var entries []entry
 	if err = json.Unmarshal(data, &entries); err != nil {
 		return fmt.Errorf("manifest: %w", err)
+	}
+	// If manifest.json is still empty, load any entries from an active or
+	// interrupted append-only manifest.jsonl journal.
+	if len(entries) == 0 {
+		if logData, lErr := r.root.ReadFile("manifest.jsonl"); lErr == nil {
+			if entries, err = parseManifestLines(logData); err != nil {
+				return fmt.Errorf("manifest.jsonl: %w", err)
+			}
+		} else if !errors.Is(lErr, os.ErrNotExist) {
+			return lErr
+		}
 	}
 	for _, e := range entries {
 		if err = checkBuffered(e.Argv, r.sudo); err != nil && checkFind(e.Argv) != nil {

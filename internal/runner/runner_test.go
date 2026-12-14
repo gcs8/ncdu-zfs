@@ -3,6 +3,7 @@ package runner
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -181,6 +182,16 @@ func TestRecording(t *testing.T) {
 	if _, err = rec.Run(ctx, argv); err != nil {
 		t.Fatal(err)
 	}
+	// An open reader of manifest.json must never see partial JSON across appends or Close.
+	mf, err := os.Open(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mf.Close()
+	var head [1]byte
+	if _, err := mf.Read(head[:]); err != nil {
+		t.Fatal(err)
+	}
 	// Saving another command must preserve a complete, replayable array.
 	second := []string{"zfs", "list"}
 	if _, err = rec.Run(ctx, second); err != nil {
@@ -202,6 +213,22 @@ func TestRecording(t *testing.T) {
 	}
 	if _, err = replay.Run(ctx, []string{"zpool", "version"}); err == nil {
 		t.Fatal("replay miss succeeded")
+	}
+	rec.Close()
+	rest, err := io.ReadAll(mf)
+	if err != nil || !json.Valid(append(head[:], rest...)) {
+		t.Fatalf("open manifest reader saw invalid JSON: %v %q", err, append(head[:], rest...))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "manifest.jsonl")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journal not cleaned up after Close: %v", err)
+	}
+	closed, err := NewReplay(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closed.Close()
+	if got, err := closed.Run(ctx, second); err != nil || got.Exit != 5 {
+		t.Fatalf("post-Close replay: %+v %v", got, err)
 	}
 }
 
