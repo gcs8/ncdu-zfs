@@ -404,6 +404,24 @@ func TestTextRetryCancellation(t *testing.T) {
 	}
 }
 
+func TestDatasetPropsVanishedDuringTextRead(t *testing.T) {
+	c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		switch a[len(a)-2] {
+		case "all":
+			return runner.Result{Stdout: []byte("tank/home\ttype\ntank/home\tused\ntank/home\tmountpoint\n")}, nil
+		case "type,used":
+			return runner.Result{Stdout: []byte("tank/home	type	-	filesystem\ntank/home	used\t-\t12\n")}, nil
+		case "mountpoint":
+			return runner.Result{Exit: 1, Stderr: []byte("cannot open 'tank/home': dataset does not exist\n")}, nil
+		default:
+			return runner.Result{}, fmt.Errorf("unexpected command %q", a)
+		}
+	})}
+	if _, _, err := c.DatasetProps(t.Context(), "tank/home"); !errors.Is(err, ErrDatasetChanged) {
+		t.Fatalf("DatasetProps returned %v, want ErrDatasetChanged", err)
+	}
+}
+
 func TestAmbiguousPropertyRows(t *testing.T) {
 	const name = "tank/aa a"
 	const sibling = "tank/z"

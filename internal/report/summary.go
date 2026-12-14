@@ -131,7 +131,7 @@ func Allocations(p *model.Pool) map[string]*int64 {
 }
 
 func summarize(i *model.Inventory, scope string) (summary, error) {
-	out := summary{Version: i.Version, ARC: arcSummary(i.ARC), Warnings: i.Warnings}
+	out := summary{Version: i.Version, Pools: []pool{}, ARC: arcSummary(i.ARC), Warnings: i.Warnings}
 	poolName, _, _ := strings.Cut(scope, "/")
 	for _, p := range i.Pools {
 		if scope == "" || poolName == p.Name {

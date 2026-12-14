@@ -106,7 +106,7 @@ func (m *browser) poolsView() string {
 		}
 	}
 	if len(rows) == 0 {
-		rows = append(rows, "No pools available")
+		rows = append(rows, report.NoPools(m.metadata.Host))
 	}
 	if len(m.inv.Warnings) > 0 {
 		summary += "   " + warning.Render(report.Text(strings.Join(m.inv.Warnings, "; ")))
