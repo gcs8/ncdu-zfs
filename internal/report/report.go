@@ -75,7 +75,14 @@ func (groups auxiliaryDevices) Lines() []string {
 	return lines
 }
 
-func Report(w io.Writer, i *model.Inventory, scope string, asJSON bool) error {
+func NoPools(host string) string {
+	if host != "" {
+		return "No ZFS pools found on " + Text(host) + "."
+	}
+	return "No ZFS pools found."
+}
+
+func Report(w io.Writer, i *model.Inventory, scope, host string, asJSON bool) error {
 	r, err := summarize(i, scope)
 	if err != nil {
 		return err
@@ -89,6 +96,11 @@ func Report(w io.Writer, i *model.Inventory, scope string, asJSON bool) error {
 	}
 	for _, msg := range r.Warnings {
 		fmt.Fprintln(&b, "Warning:", Text(msg))
+	}
+	if len(r.Pools) == 0 {
+		fmt.Fprintln(&b, NoPools(host))
+		_, err := io.WriteString(w, b.String())
+		return err
 	}
 	for _, p := range r.Pools {
 		fmt.Fprintf(&b, "Pool %s  %s  size %s  allocated %s  free %s\n",

@@ -200,7 +200,7 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 		if err != nil {
 			return err
 		}
-		return report.Report(out, i, scope, *asJSON)
+		return report.Report(out, i, scope, o.host, *asJSON)
 	}
 	d, err := c.Dataset(ctx, scope)
 	if err != nil {

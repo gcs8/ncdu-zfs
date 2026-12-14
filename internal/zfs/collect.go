@@ -567,6 +567,9 @@ func (c Collector) DatasetProps(ctx context.Context, name string) (model.Propert
 		return nil, false, fmt.Errorf("invalid dataset %q", name)
 	}
 	r, err := c.allProperties(ctx, targetCmd, map[string]bool{name: true}, name)
+	if err == nil && r.props[name] == nil {
+		return nil, false, ErrDatasetChanged
+	}
 	return r.props[name], r.withheld[name], err
 }
 

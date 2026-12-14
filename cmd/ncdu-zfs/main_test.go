@@ -17,6 +17,45 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
+func TestReportNoPools(t *testing.T) {
+	bin := t.TempDir()
+	for name, output := range map[string]string{"zpool": "no pools available", "zfs": "zfs-2.4.4"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho "+output+"\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"report"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != "zfs-2.4.4\nNo ZFS pools found.\n" {
+		t.Errorf("empty report: %q", got)
+	}
+	out.Reset()
+	if err := run(t.Context(), []string{"report", "--json"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Pools   []json.RawMessage
+		Version string
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Pools == nil || len(got.Pools) != 0 || got.Version != "zfs-2.4.4" {
+		t.Errorf("empty JSON report: %s (%v)", out.Bytes(), err)
+	}
+
+	if err := os.WriteFile(filepath.Join(bin, "zfs"), []byte("#!/bin/sh\necho permission denied >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := run(t.Context(), []string{"report"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); got != `Warning: [\"zfs\" \"version\"]: exit 1: \"permission denied\"`+"\nNo ZFS pools found.\n" {
+		t.Errorf("empty report with version failure: %q", got)
+	}
+}
+
 // Exact unscoped JSON from main at 9e55c62, including ranking ties and nulls.
 func TestLabReportJSON(t *testing.T) {
 	var b bytes.Buffer

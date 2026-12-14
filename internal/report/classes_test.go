@@ -36,7 +36,7 @@ spare                                           -      -      -        -        
 			t.Errorf("unexpected allocations: %v", classes)
 		}
 		var out strings.Builder
-		if err := Report(&out, inv, "", false); err != nil {
+		if err := Report(&out, inv, "", "", false); err != nil {
 			t.Fatal(err)
 		}
 		for _, want := range []string{"cache: 1 (ONLINE)", "spare: 1 (AVAIL)", "special: ? allocated"} {
