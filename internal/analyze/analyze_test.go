@@ -2,8 +2,10 @@ package analyze
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
@@ -61,9 +63,9 @@ func TestBlockOwnership(t *testing.T) {
 
 func TestSampledTarget(t *testing.T) {
 	d := history(1025)
-	calls := 0
+	var calls atomic.Int32
 	dry := func(_ context.Context, _, _, last string) (int64, error) {
-		calls++
+		calls.Add(1)
 		n, _ := strconv.ParseInt(last, 10, 64)
 		if n >= 800 {
 			n += 10000
@@ -74,13 +76,14 @@ func TestSampledTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if calls > 24 || len(c.Points) != calls || c.Minimum.N != 301 || c.Points[0].N != 1 || c.Points[calls-1].N != 1025 {
+	got := int(calls.Load())
+	if got > 24 || len(c.Points) != got || c.Minimum.N != 301 || c.Points[0].N != 1 || c.Points[got-1].N != 1025 {
 		t.Fatalf("lost target or exceeded budget: %+v", c)
 	}
-	calls = 0
+	calls.Store(0)
 	search, err := Reclaim(t.Context(), d, dry, Options{SearchOnly: true, Target: 800})
-	if err != nil || search.Minimum == nil || search.Minimum.N != 800 || calls > 12 {
-		t.Fatalf("target bisection: %+v, %d calls: %v", search.Minimum, calls, err)
+	if err != nil || search.Minimum == nil || search.Minimum.N != 800 || calls.Load() > 12 {
+		t.Fatalf("target bisection: %+v, %d calls: %v", search.Minimum, calls.Load(), err)
 	}
 	for _, p := range c.Points {
 		if p.N == 800 && p.Marginal != nil && *p.Marginal == 10001 {
@@ -201,5 +204,63 @@ func TestRaidzPadding(t *testing.T) {
 	d, q, p := raidz(4, 1, 12)
 	if d != 32 || q != 11 || p != 1 {
 		t.Fatal(d, q, p)
+	}
+}
+
+func TestReclaimConcurrencyCapAndCancel(t *testing.T) {
+	d := history(12)
+	var cur, peak atomic.Int32
+	gate, started := make(chan struct{}), make(chan struct{}, 12)
+	dry := func(_ context.Context, _, _, last string) (int64, error) {
+		n := cur.Add(1)
+		defer cur.Add(-1)
+		for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+		}
+		started <- struct{}{}
+		<-gate
+		v, _ := strconv.ParseInt(last, 10, 64)
+		return v * 1024, nil
+	}
+	done := make(chan Curve, 1)
+	go func() {
+		c, err := Reclaim(t.Context(), d, dry, Options{})
+		if err != nil {
+			t.Errorf("reclaim: %v", err)
+		}
+		done <- c
+	}()
+	for range maxReclaimWorkers {
+		<-started
+	}
+	close(gate)
+	c := <-done
+	if peak.Load() > maxReclaimWorkers || len(c.Points) != 12 || c.Points[11].Reclaim != 12*1024 {
+		t.Fatalf("cap=%d points=%d", peak.Load(), len(c.Points))
+	}
+	boom := errors.New("probe failed")
+	var sibCanceled atomic.Bool
+	_, err := Reclaim(t.Context(), d, func(ctx context.Context, _, _, last string) (int64, error) {
+		if last == "2" {
+			return 0, boom
+		}
+		<-ctx.Done()
+		sibCanceled.Store(true)
+		return 0, ctx.Err()
+	}, Options{})
+	if !sibCanceled.Load() || !errors.Is(err, boom) {
+		t.Fatalf("cancel=%v err=%v", sibCanceled.Load(), err)
+	}
+}
+
+func BenchmarkReclaimSampled50k(b *testing.B) {
+	d := history(50000)
+	dry := func(_ context.Context, _, _, last string) (int64, error) {
+		n, _ := strconv.ParseInt(last, 10, 64)
+		return n * 4096, nil
+	}
+	for b.Loop() {
+		if _, err := Reclaim(b.Context(), d, dry, Options{Budget: 64}); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

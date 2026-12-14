@@ -484,7 +484,7 @@ func (m *browser) finish(r result) tea.Cmd {
 	}
 	if r.curve != nil || r.freed != nil {
 		if n := m.progress.calls.Load(); n > 0 {
-			m.latency = m.progress.elapsed / time.Duration(n)
+			m.latency = time.Duration(m.progress.elapsed.Load()) / time.Duration(n)
 		}
 	}
 	if r.err != nil {

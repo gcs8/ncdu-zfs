@@ -7,6 +7,7 @@ import (
 	"math/big"
 	"math/bits"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -100,13 +101,15 @@ func keyFor(d *model.Dataset, r span) (rangeKey, bool) {
 
 // The runner token serializes access. Refresh swaps in a fresh cache, so
 // even a late completion cannot populate another inventory's results.
+// mu protects concurrent dry-run probes within one Reclaim invocation.
 type reclaimCache struct {
+	mu     sync.Mutex
 	ranges map[rangeKey]int64
 	curves map[curveKey]*analyze.Curve
 }
 
 func newCache() *reclaimCache {
-	return &reclaimCache{make(map[rangeKey]int64), make(map[curveKey]*analyze.Curve)}
+	return &reclaimCache{ranges: make(map[rangeKey]int64), curves: make(map[curveKey]*analyze.Curve)}
 }
 
 // Before any dry run, observed command latency provides a rough baseline.
@@ -134,7 +137,7 @@ type progress struct {
 	planned       int
 	upper         bool
 	calls, cached atomic.Int64
-	elapsed       time.Duration // read only after result delivery
+	elapsed       atomic.Int64 // cumulative probe duration in nanoseconds
 }
 
 func prefix(d *model.Dataset) int {
@@ -177,21 +180,28 @@ func (p *progress) status() string {
 func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *model.Dataset, opt analyze.Options, marked *span, p *progress) result {
 	out := result{job: ctx}
 	snaps := d.Snapshots
-	probe := func(r span) (int64, error) {
+	probe := func(pctx context.Context, r span) (int64, error) {
 		key, ok := keyFor(d, r)
-		if v, found := cache.ranges[key]; ok && found {
-			p.cached.Add(1)
-			return v, nil
+		if ok {
+			cache.mu.Lock()
+			v, found := cache.ranges[key]
+			cache.mu.Unlock()
+			if found {
+				p.cached.Add(1)
+				return v, nil
+			}
 		}
 		start := time.Now()
-		n, err := c.DryRun(ctx, d.Name, snaps[r.first].ShortName(), snaps[r.last].ShortName())
+		n, err := c.DryRun(pctx, d.Name, snaps[r.first].ShortName(), snaps[r.last].ShortName())
 		if err != nil {
 			return 0, err
 		}
-		p.elapsed += time.Since(start)
+		p.elapsed.Add(int64(time.Since(start)))
 		p.calls.Add(1)
 		if ok {
+			cache.mu.Lock()
 			cache.ranges[key] = n
+			cache.mu.Unlock()
 		}
 		return n, nil
 	}
@@ -204,7 +214,7 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 			}
 			return out
 		}
-		n, err := probe(*marked)
+		n, err := probe(ctx, *marked)
 		out.freed, out.err = &n, err
 		return out
 	}
@@ -235,8 +245,8 @@ func (cache *reclaimCache) measure(ctx context.Context, c zfs.Collector, d *mode
 	for i, s := range snaps[:k] {
 		indices[s.ShortName()] = i
 	}
-	curve, err := analyze.Reclaim(ctx, d, func(_ context.Context, _, _, last string) (int64, error) {
-		return probe(span{0, indices[last]})
+	curve, err := analyze.Reclaim(ctx, d, func(pctx context.Context, _, _, last string) (int64, error) {
+		return probe(pctx, span{0, indices[last]})
 	}, opt)
 	if err != nil {
 		out.err = err
