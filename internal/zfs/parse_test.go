@@ -105,53 +105,202 @@ func TestPropertySources(t *testing.T) {
 		{"tank", "tank", false},
 	} {
 		data := tc.name + "\tatime\tinherited from " + tc.parent + "\toff\n"
-		_, err := ParseProperties([]byte(data), map[string]bool{tc.name: true, "tank/other": true}, nil)
+		_, err := ParseProperties([]byte(data), map[string]bool{tc.name: true}, []string{"atime"})
 		if (err == nil) != tc.valid {
 			t.Errorf("%q from %q: %v", tc.name, tc.parent, err)
 		}
 	}
 }
 
-func TestNewPropertyBlocks(t *testing.T) {
-	const known = "tank\ttype\t-\tfilesystem\ntank\tguid\t-\t1\n"
-	dataset := datasetStart(map[string]bool{"tank": true, "lab  pool": true})
-	for _, tc := range []struct {
-		name, first string
-		start       propertyStart
-	}{
-		{"tank/new fs", "type\t-\tfilesystem", dataset},
-		{"tank/vol", "type\t-\tvolume", dataset},
-		{"lab  pool", "size\t-\t1024", poolStart},
-		{"lab  pool/new", "type\t-\tfilesystem", dataset},
-		{"tank/-new", "type\t-\tfilesystem", dataset},
-		{"tank/ lead", "type\t-\tfilesystem", dataset},
-	} {
-		block := tc.name + "\t" + tc.first + "\n" + tc.name + "\tguid\t-\t42\n"
-		base := known
-		if strings.HasPrefix(tc.first, "size") {
-			base = "tank\tsize\t-\t1024\ntank\tguid\t-\t1\n"
+func TestPropertyRows(t *testing.T) {
+	const a = "tank/a\ttype\t-\tfilesystem\n"
+	const b = "tank/b\ttype\t-\tfilesystem\n"
+	const used = "tank/a\tused\t-\t10\n"
+	for _, row := range []string{used + "continued\n", strings.TrimSuffix(used, "\n") + "\textra\n", used + "tank/b\tused\t-\t7\n" + used} {
+		names := map[string]bool{"tank/a": true}
+		if strings.Contains(row, "tank/b") {
+			names["tank/b"] = true
 		}
-		for _, data := range []string{block + base, base + block} {
-			p, err := ParseProperties([]byte(data), map[string]bool{"tank": true}, tc.start)
-			if err != nil || p[tc.name]["guid"].Value != "42" || p["tank"]["guid"].Value != "1" {
-				t.Errorf("%q: %v, %v", data, p, err)
+		if _, err := ParseProperties([]byte(row), names, []string{"used"}); err == nil {
+			t.Errorf("accepted invalid numeric rows %q", row)
+		}
+	}
+	for _, key := range []string{"bad,key", "all"} {
+		c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
+			return runner.Result{Stdout: []byte("tank\ttype\ntank\t" + key + "\n")}, nil
+		})}
+		if _, err := c.propertyKeys(t.Context(), fullCmd); !errors.Is(err, errAmbiguousProperties) {
+			t.Errorf("accepted key %q: %v", key, err)
+		}
+	}
+	const note = "tank/a\tapp:note\tlocal\thello\n"
+	const mount = "tank/a\tmountpoint\tlocal\t/mnt\n"
+	for label, rows := range map[string]string{
+		"native transition":   a + mount + used + b,
+		"missing next native": a + mount + b,
+		"truncated native":    a + b + "tank/b\tmountpoint\tlocal\t/mnt\n",
+		"mixed headers":       a + "tank/b\tsize\t-\t123\n",
+		"header source":       strings.Replace(a, "\t-\t", "\tlocal\t", 1) + b,
+		"volume transition":   "tank/a\ttype\t-\tvolume\ntank/a\trootcontext\tdefault\tnone\ntank/a\trelatime\tdefault\ton\n" + b,
+		"pool native suffix":  "tank/a\tsize\t-\t1\n" + note + used + "tank/b\tsize\t-\t2\n",
+		"user suffix":         a + note + used + b,
+		"dataset feature":     a + note + "tank/a\tfeature@foo\tlocal\ton\n" + b,
+		"duplicate":           a + note + note + b,
+		"reopened":            a + b + a,
+		"after text":          b + "tank/b\tmountpoint\tlocal\t/mnt\ntank/b\tsharenfs\t-\toff\ntank/b\tchecksum\t-\ton\n" + a,
+		"bad header":          used + b,
+		"non-header start":    used + strings.Replace(used, "tank/a", "tank/b", 1),
+		"unlisted":            a + strings.ReplaceAll(b, "tank/b", "tank/c"),
+	} {
+		if _, err := ParseProperties([]byte(rows), map[string]bool{"tank/a": true, "tank/b": true}, nil); err == nil {
+			t.Errorf("accepted ambiguous recording: %s", label)
+		}
+	}
+}
+
+func TestRecordedProperties(t *testing.T) {
+	const keys = "type,quantastor:name"
+	const a = "tank/a\ttype\t-\tfilesystem\ntank/a\tquantastor:name\tlocal\tfirst\n"
+	const b = "tank/b\ttype\t-\tfilesystem\ntank/b\tquantastor:name\tlocal\tsecond\n"
+	for _, mode := range []string{"targeted", "fallback", "full"} {
+		for _, ambiguous := range []bool{false, true} {
+			dir := t.TempDir()
+			cmd, data := targetCmd+keys+" tank/a tank/b", a+b
+			if mode == "full" {
+				cmd = datasetGet
+			} else if mode == "fallback" {
+				cmd, data = fullCmd+keys, a+strings.ReplaceAll(a, "tank/a", "tank/elsewhere")+b
+			}
+			if ambiguous {
+				data += "tank/b\tused\t-\t1\n"
+			}
+			rec, err := runner.NewRecord(dir, runFunc(func(context.Context, []string) (runner.Result, error) {
+				return runner.Result{Stdout: []byte(data)}, nil
+			}), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = rec.Run(t.Context(), strings.Fields(cmd)); err != nil {
+				t.Fatal(err)
+			}
+			if err = rec.Close(); err != nil {
+				t.Fatal(err)
+			}
+			rp, err := runner.NewReplay(dir, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := Collector{Runner: rp}
+			names := map[string]bool{"tank/a": true, "tank/b": true}
+			var r propertyResult
+			if mode == "full" {
+				r, err = c.allProperties(t.Context(), fullCmd, names)
+			} else {
+				r, err = c.collectDatasetProps(t.Context(), names, keys)
+			}
+			rp.Close()
+			if ambiguous {
+				if err == nil || !strings.Contains(err.Error(), "recording contains ambiguous property rows; re-record with this version") {
+					t.Errorf("%s: %v", cmd, err)
+				}
+			} else if err != nil || len(r.props) != 2 || r.props["tank/b"]["quantastor:name"].Value != "second" {
+				t.Errorf("%s: %v %v", cmd, r, err)
 			}
 		}
 	}
-	for _, tc := range []struct {
-		row   string
-		start propertyStart
-	}{
-		{"other/fs\ttype\t-\tfilesystem", dataset},
-		{"tank/bad@name\ttype\t-\tvolume", dataset},
-		{"tank/new\ttype\t-\tsnapshot", dataset},
-		{"-bad\tsize\t-\t1024", poolStart},
-		{"new\tsize\t-\tinvalid", poolStart},
-		{"tank/other\ttype\t-\tfilesystem", nil},
-	} {
-		if p, err := ParseProperties([]byte(known+tc.row+"\n"), map[string]bool{"tank": true}, tc.start); err == nil || p != nil {
-			t.Errorf("accepted ambiguous block %q: %v", tc.row, p)
+}
+
+func TestPropertyChurn(t *testing.T) {
+	for _, stage := range []string{"keys", "values", "permission"} {
+		c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+			cmd := strings.Join(a, " ")
+			if r, ok := baseStub(cmd); ok {
+				if cmd == poolList {
+					r.Stdout = append(r.Stdout, bytes.ReplaceAll(r.Stdout, []byte("tank"), []byte("gone"))...)
+				}
+				return r, nil
+			}
+			switch {
+			case a[0] == "zpool" && a[4] == "name,property":
+				data := "tank\tsize\n"
+				if stage == "values" {
+					data += "gone\tsize\n"
+				}
+				return runner.Result{Stdout: []byte(data)}, nil
+			case a[0] == "zpool":
+				return runner.Result{Stdout: []byte("tank\tsize\t-\t100\nnew\tsize\t-\t80\n")}, nil
+			case strings.HasPrefix(cmd, datasetList):
+				return runner.Result{Stdout: []byte("tank\ntank/x\n")}, nil
+			case a[1] == "get":
+				if stage == "permission" {
+					return runner.Result{Exit: 1, Stderr: []byte("cannot open 'tank/x': permission denied\n")}, nil
+				}
+				var b strings.Builder
+				for k := range strings.SplitSeq(a[7], ",") {
+					fmt.Fprintf(&b, "tank\t%s\t-\t10\n", k)
+				}
+				return runner.Result{Stdout: []byte(b.String()), Exit: 1, Stderr: []byte("cannot open 'tank/x': dataset does not exist\n")}, nil
+			}
+			return runner.Result{}, fmt.Errorf("unexpected %q", a)
+		})}
+		i, err := c.CollectUI(t.Context())
+		if stage == "permission" {
+			if err == nil || !strings.Contains(err.Error(), "permission denied") {
+				t.Errorf("expected permission failure: %v", err)
+			}
+			continue
 		}
+		if err != nil || len(i.Pools) != 1 || i.Pools[0].Name != "tank" || len(i.Datasets) != 1 || i.Datasets["tank"].Props["used"].Value != "10" {
+			t.Errorf("%s: %v %v", stage, i, err)
+		}
+	}
+}
+
+func TestTextRetryBudget(t *testing.T) {
+	keys := map[string]string{}
+	names := map[string]bool{}
+	for j := range 256 {
+		n := fmt.Sprintf("tank/d%d", j)
+		names[n] = true
+		keys[n] = fmt.Sprintf("type,used,app:label%d", j%2)
+	}
+	var calls atomic.Int32
+	c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		if strings.HasPrefix(a[7], "app:") {
+			calls.Add(1)
+			return runner.Result{}, nil
+		}
+		var b strings.Builder
+		for _, n := range a[8:] {
+			fmt.Fprintf(&b, "%s\ttype\t-\tfilesystem\n%s\tused\t-\t42\n", n, n)
+		}
+		return runner.Result{Stdout: []byte(b.String())}, nil
+	})}
+	r, err := c.splitProperties(t.Context(), targetCmd, names, keys, "")
+	i := &model.Inventory{}
+	r.warn(i)
+	if err != nil || calls.Load() > 2+8 || len(i.Warnings) != 1 || !strings.Contains(i.Warnings[0], "256") || !strings.Contains(i.Warnings[0], "tank/d0") || len(i.Warnings[0]) > 130 {
+		t.Fatalf("calls=%d warnings=%d: %v", calls.Load(), len(i.Warnings), err)
+	}
+	for n := range names {
+		if !r.withheld[n] || r.props[n]["used"].Value != "42" {
+			t.Fatalf("lost counters or trusted text: %s", n)
+		}
+	}
+}
+
+func TestTextRetryCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	c := Collector{textRetries: new(int), Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		calls++
+		cancel()
+		return runner.Result{Stdout: []byte("tank/a\tapp:k\tlocal\tok\n")}, nil
+	})}
+	err := c.retryText(ctx, targetCmd, "app:k", []string{"tank/a", "tank/b"}, propertyMap{})
+	if !errors.Is(err, context.Canceled) || calls != 1 {
+		t.Fatalf("calls=%d err=%v", calls, err)
 	}
 }
 
@@ -187,7 +336,7 @@ func TestAmbiguousPropertyRows(t *testing.T) {
 		{"deleted dataset block", "quantastor:name", deleted, "deleted", false},
 		{"targeted report order", "", "", "report", false},
 		{"targeted UI count", "", "", "ui", false},
-		{"missing pool", "", "", "pool", false},
+		{"malformed pool", "", "", "pool", false},
 		{"missing dataset", "", "", "missing", false},
 		{"same dataset native", "org.truenas:description", "a\n" + name + "\tused\t-\t" + bad, "ui", false},
 		{"earlier dataset", "quantastor:name", "share\n" + sibling + "\tused\t-\t" + bad, "reverse", false},
@@ -198,9 +347,10 @@ func TestAmbiguousPropertyRows(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				raw = bytes.Replace(raw, []byte("tank\torg.rv:note"), []byte("tank\tapp:one\tlocal\tone\ntank\tapp:two\tlocal\ttwo\ntank\torg.rv:note"), 1)
 				raw = append(raw, "tank\tunsupported@org.example:future\tlocal\tinactive\n"...)
-				p, err := ParseProperties(raw, map[string]bool{"tank": true}, poolStart)
-				if err != nil || p["tank"]["feature@async_destroy"].Value == "" || p["tank"]["unsupported@org.example:future"].Value != "inactive" || tc.mode == "2.2.2" && p["tank"]["org.rv:note"].Value != "hello" {
+				p, err := ParseProperties(raw, map[string]bool{"tank": true}, nil)
+				if err != nil || p["tank"]["feature@async_destroy"].Value == "" || p["tank"]["unsupported@org.example:future"].Value != "inactive" || tc.mode == "2.2.2" && (len(p["tank"]) != 74 || p["tank"]["org.rv:note"].Value != "hello") {
 					t.Fatalf("pool properties: %v %v", p, err)
 				}
 				return
@@ -227,7 +377,7 @@ func TestAmbiguousPropertyRows(t *testing.T) {
 					names := a[pos+1:]
 					if a[0] == "zpool" {
 						if tc.mode == "pool" && a[4] != "name,property" {
-							return runner.Result{}, nil
+							return runner.Result{Stdout: []byte("tank\tguid\t-\t1\n")}, nil
 						}
 						names = []string{"tank"}
 						keys = []string{"size"}
@@ -321,7 +471,7 @@ func TestAmbiguousPropertyRows(t *testing.T) {
 func TestSnapshotGraph(t *testing.T) {
 	const note = "first\tlocal\nsecond\tline\n" +
 		"tank/a\tbad prop\tlocal\t2\ntank/a\tused\tinherited from other\t3"
-	props, err := parseProperties([]byte("tank/a\torigin\t-\ttank@base\n"+
+	props, err := ParseProperties([]byte("tank/a\torigin\t-\ttank@base\n"+
 		"tank/a\tused\t-\t-\r\n"+
 		"tank/a\tquantastor:name\tinherited from tank\tpool\n"+
 		"tank/a\torg.truenas:description\tinherited from tank\t"+note+"\r\n"), map[string]bool{"tank/a": true}, []string{"origin", "used", "quantastor:name", "org.truenas:description"})
@@ -1162,7 +1312,7 @@ func TestFastParsersEdgeCases(t *testing.T) {
 	}
 	// Duplicate keys are ambiguous, including user keys.
 	raw := "tank\x09app:k\x09local\x09" + strings.Repeat("a", 40) + "\ntank\x09app:k\x09local\x09short\n"
-	p, err := ParseProperties([]byte(raw), map[string]bool{"tank": true}, nil)
+	p, err := ParseProperties([]byte(raw), map[string]bool{"tank": true}, []string{"app:k", "app:k"})
 	if err == nil || p != nil {
 		t.Fatalf("accepted duplicate property: %+v %v", p, err)
 	}

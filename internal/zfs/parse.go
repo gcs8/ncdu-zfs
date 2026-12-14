@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
-	"github.com/gcs8/ncdu-zfs/internal/runner"
 )
 
 func ParseVersion(data []byte) string {
@@ -178,22 +177,6 @@ func validSourceBytes(name, s []byte) bool {
 	return snapshot && bytes.Equal(dataset, parent)
 }
 
-// Between list and get, accept new names only at the first property of
-// a block. A targeted get has no such race and passes nil.
-type propertyStart func(name, key, value string) bool
-
-func datasetStart(pools map[string]bool) propertyStart {
-	return func(name, key, value string) bool {
-		pool, _, _ := strings.Cut(name, "/")
-		return key == "type" && (value == "filesystem" || value == "volume") &&
-			pools[pool] && runner.ValidDataset(name)
-	}
-}
-
-func poolStart(name, key, value string) bool {
-	return key == "size" && model.Number(value) != nil && !strings.Contains(name, "/") && runner.ValidDataset(name)
-}
-
 // Keys and sources repeat across datasets. Keep the dictionaries local to
 // this listing, so neither user properties nor pool names live past it.
 type dictionary map[string]string
@@ -231,13 +214,10 @@ func textProperty(key string) bool {
 	return afterText[key] != "" || strings.Contains(key, ":") && !strings.Contains(key, "@")
 }
 
-// ParseProperties reads name,property,source,value from get all.
-func ParseProperties(data []byte, names map[string]bool, start propertyStart) (map[string]model.Properties, error) {
-	r, err := legacyProperties(data, names, start, nil)
-	return r.props, err
-}
-
-func parseProperties(data []byte, names map[string]bool, requested []string) (map[string]model.Properties, error) {
+// ParseProperties validates one complete block per operand. A nil name set
+// means an unscoped listing; nil requested is only for pre-split get-all.
+func ParseProperties(data []byte, names map[string]bool, requested []string) (map[string]model.Properties, error) {
+	var legacy legacyOrder
 	result := make(map[string]model.Properties, len(names))
 	keys, sources, values := dictionary{}, dictionary{}, dictionary{}
 
@@ -280,17 +260,19 @@ func parseProperties(data []byte, names map[string]bool, requested []string) (ma
 			rows := pRows[b.rowStart:b.rowEnd]
 			props := make(model.Properties, len(rows))
 			result[bName] = props
-			if len(rows) != len(requested) {
+			if requested != nil && len(rows) != len(requested) {
 				return errAmbiguousProperties
 			}
 			for i, r := range rows {
-
-				if r.key != requested[i] {
+				if requested != nil && r.key != requested[i] {
 					return errAmbiguousProperties
 				}
 				v := r.val
 				if r.valLen >= 0 {
 					v = vblob[r.valOff : r.valOff+r.valLen]
+				}
+				if requested == nil && !legacy.accept(bName, r.key, r.source, v) {
+					return errAmbiguousProperties
 				}
 				props[r.key] = model.Property{Value: v, Source: r.source}
 			}
@@ -360,13 +342,8 @@ func parseProperties(data []byte, names map[string]bool, requested []string) (ma
 				}
 			}
 		}
-		if row && !same {
-			if len(requested) == 0 || string(k) != requested[0] {
-				return nil, errAmbiguousProperties
-			}
-			if !names[string(n)] {
-				return nil, errAmbiguousProperties
-			}
+		if row && !same && (len(n) == 0 || names != nil && !names[string(n)]) {
+			return nil, errAmbiguousProperties
 		}
 		if !row {
 			// An invalid source cannot start a row. Keep ordinary TSV notes.
@@ -410,7 +387,7 @@ func parseProperties(data []byte, names map[string]bool, requested []string) (ma
 	if err := flushBlocks(); err != nil {
 		return nil, err
 	}
-	if len(result) != len(names) {
+	if afterText[legacy.prev] != "" || names != nil && len(result) != len(names) {
 		return nil, errAmbiguousProperties
 	}
 	return result, nil

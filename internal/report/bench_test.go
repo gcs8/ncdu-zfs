@@ -79,8 +79,20 @@ func syntheticReplay(b testing.TB, dir string) {
 
 func BenchmarkParseProperties(b *testing.B) {
 	names, props, _ := synthetic(b)
+	// The root has a different schema. Benchmark the explicit list shared by every child.
+	delete(names, "tank")
+	props = props[bytes.Index(props, []byte("tank/Project 00000\t")):]
+	var keys []string
+	for line := range bytes.Lines(props) {
+		row, ok := bytes.CutPrefix(line, []byte("tank/Project 00000\t"))
+		if !ok {
+			break
+		}
+		k, _, _ := bytes.Cut(row, []byte("\t"))
+		keys = append(keys, string(k))
+	}
 	for b.Loop() {
-		if _, err := zfs.ParseProperties(props, names, nil); err != nil {
+		if _, err := zfs.ParseProperties(props, names, keys); err != nil {
 			b.Fatal(err)
 		}
 	}

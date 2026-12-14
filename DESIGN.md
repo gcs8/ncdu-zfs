@@ -613,16 +613,22 @@ TUI use fixed lists. For full reads, including `i`, ask the host for applicable
 keys **without values** first. This avoids requesting unsupported properties or
 mistaking a line of text for an unset key. `get -Hp -o name,property,source,value`
 must then return exactly the requested keys in order, including placeholders,
-for every operand. An invalid source is continuation text. On ambiguity, bisect
-only the text batch and warn for the affected names. A failed dataset batch
-can re-list and retry the intersection with the original scope. No text from
-another subtree enters that retry.
+for every operand. An invalid source continues a text value. On ambiguity,
+bisect only the text batch. Pool and dataset reads share at most eight extra
+text commands per collection, including the explicit-name fallback. Spend
+that budget in batch order so replay makes the same choices. Withhold text
+for unresolved batches, warn with a count and sample names, and keep the
+verified numbers. After a failed dataset batch, re-list within the original
+scope. If a named operand vanishes again, validate all surviving blocks.
+Intersect the native pool read with the listed pools to tolerate exports.
 
-Old recordings cannot be re-queried. Validate the original explicit positions
-or check native transitions and type-specific order before trusting a new
-block after user text. Withhold unverified user rows: user keys are appended
-in nvlist order, not alphabetically. For pools the order is natives, user
-columns from the first pool (2.2+), then `feature@` and `unsupported@`.
+Old recordings cannot be re-queried. Check the original explicit positions,
+including every block in an unscoped fallback. For older `get all` captures,
+check native transitions, forward block order after text, and duplicate keys
+and blocks. User keys end the native list, except for `feature@` and
+`unsupported@` rows after the first pool's user columns (2.2+). Reject an
+ambiguous capture with a request to re-record rather than guessing which
+rows to remove.
 See OpenZFS tags `zfs-2.1.14`, `zfs-2.2.2`, `zfs-2.3.9`: `include/sys/fs/zfs.h`,
 `zprop_expand_list`, `zfs_expand_proplist`, `zpool_expand_proplist` in
 `lib/libzfs/`, and `zprop_iter_common` in `module/zcommon/zprop_common.c`.

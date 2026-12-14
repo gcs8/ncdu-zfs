@@ -21,6 +21,7 @@ const (
 	maxConcurrency = runner.MaxConcurrency
 	// Keep batched dataset argv lines well below Linux/FreeBSD ARG_MAX limits.
 	maxBatchArgBytes = 16384
+	maxTextRetries   = 8
 	// Branch-and-bound top-10 snapshot wave size (up to 8 datasets per worker).
 	snapWaveSize = 24
 
@@ -40,7 +41,10 @@ const (
 	uiProps     = reportProps + ",available,referenced,origin,quota,refquota,refreservation,guid,objsetid,special_small_blocks,recordsize,volblocksize,volsize,org.truenas:description,org.freenas:description,mountpoint,mounted"
 )
 
-type Collector struct{ Runner runner.Runner }
+type Collector struct {
+	Runner      runner.Runner
+	textRetries *int // scoped to one collection, spent serially in batch order
+}
 
 type replayRunner interface {
 	Has([]string) bool
@@ -144,56 +148,84 @@ func (c Collector) propertyKeys(ctx context.Context, cmd string, targets ...stri
 	}, targets...)
 }
 
-func (c Collector) properties(ctx context.Context, cmd, list string, targets []string, allPools bool) (propertyMap, error) {
+func (c Collector) properties(ctx context.Context, cmd, list string, targets []string, global bool) (propertyMap, error) {
 	names := make(map[string]bool, len(targets))
 	for _, n := range targets {
 		names[n] = true
 	}
-	// Avoid opening each pool twice. Still check every listed name.
-	if allPools {
+	if global {
 		targets = nil
+		first, _, _ := strings.Cut(list, ",")
+		if cmd == fullCmd || first == "size" {
+			names = nil // unscoped numeric pools or old fallback: intersect after parsing
+		}
 	}
-	return collect(ctx, c, cmd+list, func(data []byte) (propertyMap, error) {
-		return parseProperties(data, names, strings.Split(list, ","))
-	}, targets...)
+	r, err := c.run(ctx, append(strings.Fields(cmd+list), targets...))
+	if err != nil {
+		if cmd != fullCmd || global || !canFallback(ctx, err) || len(r.Stderr) == 0 {
+			return nil, err
+		}
+		// OpenZFS still prints all surviving operands when a dataset
+		// vanishes again after the re-list. Account for each diagnostic.
+		for line := range strings.Lines(string(r.Stderr)) {
+			n, ok := strings.CutPrefix(trimLine(line), "cannot open '")
+			n, missing := strings.CutSuffix(n, "': dataset does not exist")
+			if !ok || !missing || !names[n] {
+				return nil, err
+			}
+			delete(names, n)
+		}
+	}
+	props, err := ParseProperties(r.Stdout, names, strings.Split(list, ","))
+	if err != nil {
+		return nil, fmt.Errorf("parse %s%s: %w", cmd, list, err)
+	}
+	return props, nil
 }
 
-// A forged header can implicate a different name. Bisect only suspect text
-// batches using explicit operands; never attribute a row to its claimed victim.
-func (c Collector) textProperties(ctx context.Context, cmd, list string, names []string, allPools bool) (propertyMap, error) {
-	p, err := c.properties(ctx, cmd, list, names, allPools)
-	if !errors.Is(err, errAmbiguousProperties) && !canFallback(ctx, err) {
-		return p, err
+// Retry only suspect text. Reserve both halves together so a bad left
+// subtree cannot consume the right half's retry. Never retry numbers here.
+func (c Collector) retryText(ctx context.Context, cmd, list string, names []string, labels propertyMap) error {
+	if len(names) < 2 || *c.textRetries+2 > maxTextRetries {
+		return ctx.Err()
 	}
-	if len(names) == 1 {
-		return propertyMap{}, nil
-	}
+	*c.textRetries += 2
 	mid := len(names) / 2
-	left, err := c.textProperties(ctx, cmd, list, names[:mid], false)
-	if err != nil {
-		return nil, err
+	for _, half := range [][]string{names[:mid], names[mid:]} {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		p, err := c.properties(ctx, cmd, list, half, false)
+		if errors.Is(err, errAmbiguousProperties) || canFallback(ctx, err) {
+			err = c.retryText(ctx, cmd, list, half, labels)
+		}
+		if err != nil {
+			return err
+		}
+		maps.Copy(labels, p)
 	}
-	right, err := c.textProperties(ctx, cmd, list, names[mid:], false)
-	if err != nil {
-		return nil, err
-	}
-	maps.Copy(left, right)
-	return left, nil
+	return ctx.Err()
 }
 
 type propertyResult struct {
 	props    propertyMap
-	withheld map[string]bool // present: incomplete detail; true: summary also affected
+	withheld map[string]bool
 }
 
 // Group identical schemas so every successful command has an exact row
 // contract. Only validated, explicitly requested text can join the numbers.
 func (c Collector) splitProperties(ctx context.Context, cmd string, names map[string]bool, keys map[string]string, fixed string) (propertyResult, error) {
+	if c.textRetries == nil {
+		c.textRetries = new(int)
+	}
 	groups := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(names)) {
 		list := fixed
 		if list == "" {
 			list = keys[name]
+		}
+		if list == "" && cmd == poolCmd { // exported after zpool list
+			continue
 		}
 		if list == "" || !runner.ValidDataset(name) {
 			return propertyResult{}, fmt.Errorf("parse %sall: missing or invalid name %q", cmd, name)
@@ -201,7 +233,7 @@ func (c Collector) splitProperties(ctx context.Context, cmd string, names map[st
 		groups[list] = append(groups[list], name)
 	}
 	var tasks []func(context.Context) error
-	var parts []func()
+	var parts []func() error
 	out := propertyResult{make(propertyMap, len(names)), map[string]bool{}}
 	for _, list := range slices.Sorted(maps.Keys(groups)) {
 		var native, text []string
@@ -218,26 +250,46 @@ func (c Collector) splitProperties(ctx context.Context, cmd string, names map[st
 		// The split already gives small inventories two parallel reads.
 		for _, ch := range chunkOperands(groups[list], 1) {
 			var numbers, labels propertyMap
-			allPools := cmd == poolCmd && len(ch) == len(names)
+			allPools := cmd == poolCmd && len(ch) == len(groups[list]) && len(groups) == 1
 			tasks = append(tasks, func(ctx context.Context) (err error) {
 				numbers, err = c.properties(ctx, cmd, strings.Join(native, ","), ch, allPools)
 				return err
 			})
 			// Never pass a user-defined option or an oversized argv element.
-			if v := strings.Join(text, ","); v != "" && len(v) <= maxBatchArgBytes && !strings.HasPrefix(v, "-") {
+			v := strings.Join(text, ",")
+			var retry bool
+			if v != "" && len(v) <= maxBatchArgBytes && !strings.HasPrefix(v, "-") && (cmd != fullCmd || *c.textRetries < maxTextRetries) {
+				if cmd == fullCmd { // explicit-name fallback
+					*c.textRetries++
+				}
 				tasks = append(tasks, func(ctx context.Context) (err error) {
-					labels, err = c.textProperties(ctx, cmd, v, ch, allPools)
+					labels, err = c.properties(ctx, cmd, v, ch, allPools)
+					retry = errors.Is(err, errAmbiguousProperties) || canFallback(ctx, err)
+					if retry {
+						return ctx.Err()
+					}
 					return err
 				})
 			}
-			parts = append(parts, func() {
-				for n, p := range numbers {
+			parts = append(parts, func() error {
+				if retry {
+					labels = propertyMap{}
+					if err := c.retryText(ctx, cmd, v, ch, labels); err != nil {
+						return err
+					}
+				}
+				for _, n := range ch {
+					p := numbers[n]
+					if p == nil {
+						continue
+					}
 					if len(text) > 0 && labels[n] == nil {
 						out.withheld[n] = true
 					}
 					maps.Copy(p, labels[n])
 					out.props[n] = p
 				}
+				return nil
 			})
 		}
 	}
@@ -246,7 +298,9 @@ func (c Collector) splitProperties(ctx context.Context, cmd string, names map[st
 		return propertyResult{}, err
 	}
 	for _, join := range parts {
-		join()
+		if err := join(); err != nil {
+			return propertyResult{}, err
+		}
 	}
 	return out, nil
 }
@@ -254,7 +308,13 @@ func (c Collector) splitProperties(ctx context.Context, cmd string, names map[st
 // Use the old command only when replaying a recording without a key query.
 func (c Collector) allProperties(ctx context.Context, cmd string, names map[string]bool, targets ...string) (propertyResult, error) {
 	if rp := replayBackend(c.Runner); rp != nil && rp.Has(append(strings.Fields(cmd+"all"), targets...)) {
-		return collect(ctx, c, cmd+"all", func(data []byte) (propertyResult, error) { return legacyProperties(data, names, nil, nil) }, targets...)
+		return collect(ctx, c, cmd+"all", func(data []byte) (propertyResult, error) {
+			p, err := ParseProperties(data, names, nil)
+			if err != nil {
+				return propertyResult{}, errRecording
+			}
+			return propertyResult{props: p}, nil
+		}, targets...)
 	}
 	keys, err := c.propertyKeys(ctx, cmd, targets...)
 	if err != nil {
@@ -269,11 +329,9 @@ func (c Collector) allProperties(ctx context.Context, cmd string, names map[stri
 const TextWarning = "Ambiguous text properties withheld"
 
 func (r propertyResult) warn(i *model.Inventory) {
-	for _, n := range slices.Sorted(maps.Keys(r.withheld)) {
-		if !r.withheld[n] {
-			continue
-		}
-		i.Warnings = append(i.Warnings, TextWarning+": "+n)
+	names := slices.Sorted(maps.Keys(r.withheld))
+	if len(names) > 0 {
+		i.Warnings = append(i.Warnings, fmt.Sprintf("%s (%d): %s", TextWarning, len(names), strings.Join(names[:min(3, len(names))], ", ")))
 	}
 }
 
@@ -498,8 +556,7 @@ func (c Collector) DatasetProps(ctx context.Context, name string) (model.Propert
 		return nil, false, fmt.Errorf("invalid dataset %q", name)
 	}
 	r, err := c.allProperties(ctx, targetCmd, map[string]bool{name: true}, name)
-	_, withheld := r.withheld[name]
-	return r.props[name], withheld, err
+	return r.props[name], r.withheld[name], err
 }
 
 // DatasetSnapshots reads the immediate snapshots for one dataset.
@@ -631,8 +688,7 @@ func (c Collector) Dataset(ctx context.Context, name string) (*model.Dataset, er
 	if !ok {
 		return nil, fmt.Errorf("unknown dataset %q", name)
 	}
-	_, withheld := props.withheld[name]
-	d := &model.Dataset{Name: name, Type: p["type"].Value, Props: p, TextWithheld: withheld}
+	d := &model.Dataset{Name: name, Type: p["type"].Value, Props: p, TextWithheld: props.withheld[name]}
 	i := model.Inventory{Datasets: map[string]*model.Dataset{name: d}}
 	i.Link(snaps, nil)
 	return d, nil
@@ -676,8 +732,7 @@ func appendWarnings(i *model.Inventory, warnings ...string) {
 func buildDatasets(r propertyResult, partial bool) map[string]*model.Dataset {
 	ds := make(map[string]*model.Dataset, len(r.props))
 	for name, p := range r.props {
-		_, withheld := r.withheld[name]
-		ds[name] = &model.Dataset{Name: name, Type: p["type"].Value, Props: p, PartialProps: partial, SnapsPending: partial, TextWithheld: withheld}
+		ds[name] = &model.Dataset{Name: name, Type: p["type"].Value, Props: p, PartialProps: partial, SnapsPending: partial, TextWithheld: r.withheld[name]}
 	}
 	return ds
 }
@@ -725,6 +780,9 @@ func (c Collector) baseTasks(i *model.Inventory, poolNames map[string]bool, need
 }
 
 func attachPools(i *model.Inventory, trees map[string][]*model.Vdev, pools propertyResult) {
+	if pools.props != nil {
+		i.Pools = slices.DeleteFunc(i.Pools, func(p *model.Pool) bool { return pools.props[p.Name] == nil })
+	}
 	for _, p := range i.Pools {
 		p.Vdevs = trees[p.Name]
 		p.Props = pools.props[p.Name]
@@ -824,11 +882,30 @@ func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps 
 
 func (c Collector) collectDatasetProps(ctx context.Context, names map[string]bool, list string) (propertyResult, error) {
 	if rp := replayBackend(c.Runner); rp != nil {
+		// v0.4 recorded either exact chunks or one global fallback. Validate
+		// every block in the latter before retaining the original scope.
+		cmd := targetCmd
 		chunks := chunkOperands(slices.Sorted(maps.Keys(names)), maxConcurrency)
-		for _, ch := range chunks {
-			if rp.Has(append(strings.Fields(targetCmd+list), ch...)) {
-				return c.legacyTargeted(ctx, names, list)
+		if rp.Has(strings.Fields(fullCmd + list)) {
+			cmd, chunks = fullCmd, [][]string{nil}
+		}
+		if len(chunks) > 0 && rp.Has(append(strings.Fields(cmd+list), chunks[0]...)) {
+			out := propertyResult{props: propertyMap{}}
+			for _, ch := range chunks {
+				p, err := c.properties(ctx, cmd, list, ch, cmd == fullCmd)
+				if errors.Is(err, errAmbiguousProperties) {
+					return propertyResult{}, errRecording
+				}
+				if err != nil {
+					return propertyResult{}, err
+				}
+				for n, props := range p {
+					if names[n] {
+						out.props[n] = props
+					}
+				}
 			}
+			return out, nil
 		}
 	}
 	r, err := c.splitProperties(ctx, targetCmd, names, nil, list)
@@ -947,6 +1024,7 @@ func (c Collector) collectTopSnapshots(ctx context.Context, datasets map[string]
 // Collect reads the full inventory (all dataset properties, snapshots and bookmarks),
 // also serving legacy --replay fixtures recorded before targeted collection.
 func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
+	c.textRetries = new(int)
 	i, poolNames, err := c.initInventory(ctx)
 	if err != nil || len(i.Pools) == 0 {
 		return i, err
@@ -1030,6 +1108,7 @@ func (c Collector) CollectUI(ctx context.Context) (*model.Inventory, error) {
 			return c.Collect(ctx)
 		}
 	}
+	c.textRetries = new(int)
 	i, names, err := c.collectBase(ctx, "", true)
 	if err != nil || len(i.Pools) == 0 {
 		return i, err
