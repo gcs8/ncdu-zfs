@@ -39,20 +39,15 @@ const (
 type Collector struct{ Runner runner.Runner }
 
 type replayRunner interface {
-	Replay() bool
 	Has([]string) bool
-}
-
-type runnerUnwrapper interface {
-	Unwrap() runner.Runner
 }
 
 func replayBackend(r runner.Runner) replayRunner {
 	for r != nil {
-		if rp, ok := r.(replayRunner); ok && rp.Replay() {
+		if rp, ok := r.(replayRunner); ok {
 			return rp
 		}
-		u, ok := r.(runnerUnwrapper)
+		u, ok := r.(interface{ Unwrap() runner.Runner })
 		if !ok {
 			return nil
 		}
@@ -60,6 +55,9 @@ func replayBackend(r runner.Runner) replayRunner {
 	}
 	return nil
 }
+
+// IsReplay reports whether r or any wrapped runner is a recording replay.
+func IsReplay(r runner.Runner) bool { return replayBackend(r) != nil }
 
 func useLegacy(r runner.Runner, probe []string) bool {
 	rp := replayBackend(r)
@@ -124,69 +122,59 @@ func (c Collector) properties(ctx context.Context, cmd string, names map[string]
 	}, target...)
 }
 
-type errorBucket struct {
-	firstFatal    error // ErrRecord, non-canceled ErrTransport, ErrNotRecorded
-	firstNoFall   error // other non-fallback material error (timeout, parse, etc.)
-	firstOrdinary error // fallback-eligible exitError
-	firstCancel   error // context.Canceled (including SSH-wrapped cancellation)
-}
-
-func (b *errorBucket) add(ctx context.Context, err error) (shouldCancel bool) {
+// ErrorRank ranks concurrent task failures: genuine fatal (5) > non-fallback
+// material (4) > fallback exitError (3) > ErrNotRecorded (2) > Canceled (1).
+func ErrorRank(err error) int {
 	switch {
+	case err == nil:
+		return 0
 	case errors.Is(err, runner.ErrRecord):
-		if b.firstFatal == nil {
-			b.firstFatal = err
-		}
-		return true
+		return 5
 	case errors.Is(err, context.Canceled):
-		if b.firstCancel == nil {
-			b.firstCancel = err
-		}
-		return false
-	case errors.Is(err, runner.ErrTransport) || errors.Is(err, runner.ErrNotRecorded):
-		if b.firstFatal == nil {
-			b.firstFatal = err
-		}
-		return true
-	case !canFallback(ctx, err):
-		if b.firstNoFall == nil {
-			b.firstNoFall = err
-		}
-		return true
-	default:
-		if b.firstOrdinary == nil {
-			b.firstOrdinary = err
-		}
-		return true
+		return 1
+	case errors.Is(err, runner.ErrTransport):
+		return 5
+	case errors.Is(err, runner.ErrNotRecorded):
+		return 2
+	case errors.Is(err, context.DeadlineExceeded):
+		return 4
 	}
+	var exit *exitError
+	if errors.As(err, &exit) {
+		return 3
+	}
+	return 4
 }
 
-func (b *errorBucket) hasMaterial() bool {
-	return b.firstFatal != nil || b.firstNoFall != nil || b.firstOrdinary != nil
+type rankedError struct {
+	err  error
+	rank int
 }
 
-func (b *errorBucket) result(ctx context.Context) error {
-	if b.firstFatal != nil {
-		return b.firstFatal
+func (e *rankedError) add(err error) bool {
+	r := ErrorRank(err)
+	if r > e.rank {
+		e.err, e.rank = err, r
 	}
-	if b.firstNoFall != nil {
-		return b.firstNoFall
-	}
-	if b.firstOrdinary != nil {
-		return b.firstOrdinary
-	}
-	if b.firstCancel != nil {
-		return b.firstCancel
+	return r >= 3
+}
+
+func (e *rankedError) result(ctx context.Context) error {
+	if e.err != nil {
+		return e.err
 	}
 	return ctx.Err()
 }
 
-// runBounded executes tasks with at most maxConcurrency simultaneous workers.
+// RunBounded executes tasks with at most maxConcurrency simultaneous workers.
 // The first material error cancels sibling workers; all workers finish before
-// return, and genuine fatal errors take priority over ordinary command exits.
-func runBounded(ctx context.Context, tasks []func(context.Context) error) error {
+// return, and higher-ranked errors take priority with earliest-in-time ties.
+func RunBounded(ctx context.Context, tasks []func(context.Context) error) error {
 	if len(tasks) <= 1 {
 		if len(tasks) == 1 {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return tasks[0](ctx)
 		}
 		return ctx.Err()
@@ -194,7 +182,7 @@ func runBounded(ctx context.Context, tasks []func(context.Context) error) error 
 	bctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var mu sync.Mutex
-	var errs errorBucket
+	var best rankedError
 	sem := make(chan struct{}, maxConcurrency)
 	var wg sync.WaitGroup
 	for _, task := range tasks {
@@ -213,7 +201,7 @@ func runBounded(ctx context.Context, tasks []func(context.Context) error) error 
 			defer func() { <-sem }()
 			if err := fn(bctx); err != nil {
 				mu.Lock()
-				stop := errs.add(ctx, err)
+				stop := best.add(err)
 				mu.Unlock()
 				if stop {
 					cancel()
@@ -222,27 +210,33 @@ func runBounded(ctx context.Context, tasks []func(context.Context) error) error 
 		}(task)
 	}
 	wg.Wait()
-	return errs.result(ctx)
+	return best.result(ctx)
 }
 
-func (c Collector) runTasks(ctx context.Context, tasks []func(context.Context) error) error {
-	if replayBackend(c.Runner) == nil {
-		return runBounded(ctx, tasks)
+// RunTasks executes tasks sequentially when sequential is true (replay),
+// or via RunBounded otherwise, returning the highest-ranked error.
+func RunTasks(ctx context.Context, sequential bool, tasks []func(context.Context) error) error {
+	if !sequential {
+		return RunBounded(ctx, tasks)
 	}
-	var errs errorBucket
+	var best rankedError
 	for _, task := range tasks {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		if err := task(ctx); err != nil {
-			if errors.Is(err, runner.ErrNotRecorded) && (errs.hasMaterial() || errs.firstCancel != nil) {
-				// Later chunks were never started after an earlier task canceled the batch.
+			if errors.Is(err, runner.ErrNotRecorded) && best.rank > 0 {
+				// Later tasks were never started after an earlier task canceled the batch.
 				break
 			}
-			errs.add(ctx, err)
+			best.add(err)
 		}
 	}
-	return errs.result(ctx)
+	return best.result(ctx)
+}
+
+func (c Collector) runTasks(ctx context.Context, tasks []func(context.Context) error) error {
+	return RunTasks(ctx, IsReplay(c.Runner), tasks)
 }
 
 // chunkOperands distributes dataset operands round-robin across workers while
@@ -428,78 +422,101 @@ func buildDatasets(props map[string]model.Properties, partial bool) map[string]*
 	return ds
 }
 
-func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps bool) (*model.Inventory, map[string]bool, map[string]bool, string, string, error) {
+func (c Collector) initInventory(ctx context.Context) (*model.Inventory, map[string]bool, error) {
 	i := &model.Inventory{}
-	var verWarn, arcWarn string
 	var err error
 	if i.Pools, err = collect(ctx, c, poolList, ParsePools); err != nil {
-		return nil, nil, nil, "", "", err
+		return nil, nil, err
 	}
 	if len(i.Pools) == 0 {
+		var verWarn string
 		if i.Version, verWarn, err = c.collectVersion(ctx); err != nil {
-			return nil, nil, nil, "", "", err
+			return nil, nil, err
 		}
 		appendWarnings(i, verWarn)
 		i.Datasets = make(map[string]*model.Dataset)
-		return i, nil, nil, "", "", nil
+		return i, nil, ctx.Err()
 	}
 	poolNames := make(map[string]bool, len(i.Pools))
 	for _, p := range i.Pools {
 		poolNames[p.Name] = true
 	}
-	var (
-		trees          map[string][]*model.Vdev
-		pools          map[string]model.Properties
-		d2Names, names map[string]bool
-	)
+	return i, poolNames, nil
+}
+
+func (c Collector) baseTasks(i *model.Inventory, poolNames map[string]bool, needPoolProps bool, trees *map[string][]*model.Vdev, pools *map[string]model.Properties, verWarn, arcWarn *string) []func(context.Context) error {
 	tasks := []func(context.Context) error{
 		func(ctx context.Context) (e error) {
-			trees, e = collect(ctx, c, "zpool list -vp", func(data []byte) (map[string][]*model.Vdev, error) {
+			*trees, e = collect(ctx, c, "zpool list -vp", func(data []byte) (map[string][]*model.Vdev, error) {
 				return ParseVdevs(data, i.Pools)
 			})
 			return e
 		},
-		func(ctx context.Context) (e error) { i.Version, verWarn, e = c.collectVersion(ctx); return e },
-		func(ctx context.Context) (e error) { i.ARC, i.ARCFreeBSD, arcWarn, e = c.collectARC(ctx); return e },
+		func(ctx context.Context) (e error) { i.Version, *verWarn, e = c.collectVersion(ctx); return e },
+		func(ctx context.Context) (e error) { i.ARC, i.ARCFreeBSD, *arcWarn, e = c.collectARC(ctx); return e },
 	}
 	if needPoolProps {
 		tasks = append(tasks, func(ctx context.Context) (e error) {
-			pools, e = c.properties(ctx, poolGet, poolNames, poolStart)
+			*pools, e = c.properties(ctx, poolGet, poolNames, poolStart)
 			return e
 		})
 	}
+	return tasks
+}
+
+func attachPools(i *model.Inventory, trees map[string][]*model.Vdev, pools map[string]model.Properties, poolNames, names map[string]bool) {
+	for _, p := range i.Pools {
+		p.Vdevs = trees[p.Name]
+		if pools != nil {
+			p.Props = pools[p.Name]
+		}
+	}
+	for name := range pools {
+		poolNames[name] = true
+	}
+	for name := range names {
+		pool, _, _ := strings.Cut(name, "/")
+		poolNames[pool] = true
+	}
+}
+
+func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps bool) (*model.Inventory, map[string]bool, map[string]bool, error) {
+	i, poolNames, err := c.initInventory(ctx)
+	if err != nil || len(i.Pools) == 0 {
+		return i, nil, nil, err
+	}
+	var (
+		verWarn, arcWarn string
+		trees            map[string][]*model.Vdev
+		pools            map[string]model.Properties
+		d2Names, names   map[string]bool
+	)
+	tasks := c.baseTasks(i, poolNames, needPoolProps, &trees, &pools, &verWarn, &arcWarn)
 	scopePool, _, _ := strings.Cut(scope, "/")
 	if scope == "" || poolNames[scopePool] && runner.ValidDataset(scope) {
 		tasks = append(tasks, func(ctx context.Context) error {
-			var e error
+			var args []string
 			if scope != "" {
-				if d2Names, e = collect(ctx, c, datasetList2, parseNames, scope); e != nil {
-					if !canFallback(ctx, e) {
-						return e
-					}
-					all, fe := collect(ctx, c, datasetList, parseNames)
-					if fe != nil {
-						return fe
-					}
-					names = make(map[string]bool)
-					prefix := scope + "/"
-					for n := range all {
-						if n == scope || strings.HasPrefix(n, prefix) {
-							names[n] = true
-						}
-					}
-					if scope != scopePool && len(names) > 0 && all[scopePool] {
-						names[scopePool] = true
-					}
-				}
-				return nil
+				args = []string{scope}
 			}
-			if d2Names, e = collect(ctx, c, datasetList2, parseNames); e != nil {
-				if !canFallback(ctx, e) {
-					return e
-				}
-				names, e = collect(ctx, c, datasetList, parseNames)
+			var e error
+			if d2Names, e = collect(ctx, c, datasetList2, parseNames, args...); e == nil || !canFallback(ctx, e) {
 				return e
+			}
+			all, fe := collect(ctx, c, datasetList, parseNames)
+			if fe != nil || scope == "" {
+				names = all
+				return fe
+			}
+			names = make(map[string]bool)
+			prefix := scope + "/"
+			for n := range all {
+				if n == scope || strings.HasPrefix(n, prefix) {
+					names[n] = true
+				}
+			}
+			if scope != scopePool && len(names) > 0 && all[scopePool] {
+				names[scopePool] = true
 			}
 			return nil
 		})
@@ -507,7 +524,7 @@ func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps 
 		names = map[string]bool{}
 	}
 	if err := c.runTasks(ctx, tasks); err != nil {
-		return nil, nil, nil, "", "", err
+		return nil, nil, nil, err
 	}
 	if names == nil {
 		names = d2Names
@@ -528,7 +545,7 @@ func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps 
 			})
 			if e != nil {
 				if !canFallback(ctx, e) {
-					return nil, nil, nil, "", "", e
+					return nil, nil, nil, e
 				}
 				if scope != "" {
 					names, e = collect(ctx, c, datasetList+" -r", parseNames, scope)
@@ -536,7 +553,7 @@ func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps 
 					names, e = collect(ctx, c, datasetList, parseNames)
 				}
 				if e != nil {
-					return nil, nil, nil, "", "", e
+					return nil, nil, nil, e
 				}
 			} else {
 				for _, m := range parts {
@@ -548,20 +565,9 @@ func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps 
 			names[scopePool] = true
 		}
 	}
-	for _, p := range i.Pools {
-		p.Vdevs = trees[p.Name]
-		if pools != nil {
-			p.Props = pools[p.Name]
-		}
-	}
-	for name := range pools {
-		poolNames[name] = true
-	}
-	for name := range names {
-		pool, _, _ := strings.Cut(name, "/")
-		poolNames[pool] = true
-	}
-	return i, names, poolNames, verWarn, arcWarn, nil
+	attachPools(i, trees, pools, poolNames, names)
+	appendWarnings(i, verWarn, arcWarn)
+	return i, names, poolNames, nil
 }
 
 func (c Collector) collectDatasetProps(ctx context.Context, names, poolNames map[string]bool, propList string) (map[string]model.Properties, error) {
@@ -604,12 +610,12 @@ func parseSnapUnique(data []byte) ([]*model.Snapshot, error) {
 	lineNo := 0
 	for raw := range bytes.Lines(data) {
 		lineNo++
-		name, used, ok := bytes.Cut(trimBytes(raw), []byte("\t"))
-		if !ok || len(name) == 0 || bytes.IndexByte(used, '\t') >= 0 {
-			return snaps, fmt.Errorf("line %d: expected 2 tab-separated columns", lineNo)
+		name, used, ok := bytes.Cut(trimBytes(raw), []byte("	"))
+		if !ok || len(name) == 0 || bytes.IndexByte(used, '	') >= 0 {
+			return nil, fmt.Errorf("line %d: expected 2 tab-separated columns", lineNo)
 		}
 		if at := bytes.IndexByte(name, '@'); at <= 0 || at == len(name)-1 {
-			return snaps, fmt.Errorf("line %d: invalid snapshot name", lineNo)
+			return nil, fmt.Errorf("line %d: invalid snapshot name", lineNo)
 		}
 		rows = append(rows, uniqueSnapRow{})
 		r := &rows[len(rows)-1]
@@ -647,17 +653,12 @@ func (c Collector) collectTopSnapshots(ctx context.Context, datasets map[string]
 		}
 		return cmp.Or(cmp.Compare(*b.ubs, *a.ubs), strings.Compare(a.name, b.name))
 	})
-	var best, all []*model.Snapshot
-	snapVal := func(s *model.Snapshot) int64 {
-		if s.Used != nil {
-			return *s.Used
-		}
-		return -1
-	}
+	var best model.Top[*model.Snapshot]
+	var all []*model.Snapshot
 	for pos := 0; pos < len(cands); {
 		cutoff := int64(-1)
 		if len(best) == 10 {
-			cutoff = snapVal(best[9])
+			cutoff = best[9].Bytes
 		}
 		var wave []string
 		for pos < len(cands) && len(wave) < snapWaveSize {
@@ -686,147 +687,55 @@ func (c Collector) collectTopSnapshots(ctx context.Context, datasets map[string]
 		for _, s := range parts {
 			all = append(all, s...)
 			for _, snap := range s {
-				val := snapVal(snap)
-				at := len(best)
-				for at > 0 {
-					pv := snapVal(best[at-1])
-					if pv > val || pv == val && best[at-1].Name <= snap.Name {
-						break
-					}
-					at--
-				}
-				if at < 10 {
-					best = slices.Insert(best[:min(len(best), 9)], at, snap)
-				}
+				best = best.Add(snap, snap.Name, snap.Used)
 			}
 		}
 	}
 	return all, nil
 }
 
-// collectLegacy runs the original 9-command set with bounded concurrency
-// for legacy --replay fixtures recorded before targeted collection.
-func (c Collector) collectLegacy(ctx context.Context) (*model.Inventory, error) {
-	i := &model.Inventory{}
-	var verWarn, markWarn, arcWarn string
-	var err error
-	if i.Pools, err = collect(ctx, c, poolList, ParsePools); err != nil {
-		return nil, err
-	}
-	if len(i.Pools) == 0 {
-		if i.Version, verWarn, err = c.collectVersion(ctx); err != nil {
-			return nil, err
-		}
-		appendWarnings(i, verWarn)
-		i.Datasets = make(map[string]*model.Dataset)
-		return i, ctx.Err()
-	}
-	poolNames := make(map[string]bool, len(i.Pools))
-	for _, p := range i.Pools {
-		poolNames[p.Name] = true
+// Collect reads the full inventory (all dataset properties, snapshots and bookmarks),
+// also serving legacy --replay fixtures recorded before targeted collection.
+func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
+	i, poolNames, err := c.initInventory(ctx)
+	if err != nil || len(i.Pools) == 0 {
+		return i, err
 	}
 	var (
-		trees      map[string][]*model.Vdev
-		pools      map[string]model.Properties
-		names      map[string]bool
-		dsPropsRaw runner.Result
-		snaps      []*model.Snapshot
-		marks      []model.Bookmark
+		verWarn, markWarn, arcWarn string
+		trees                      map[string][]*model.Vdev
+		pools                      map[string]model.Properties
+		names                      map[string]bool
+		dsPropsRaw                 runner.Result
+		snaps                      []*model.Snapshot
+		marks                      []model.Bookmark
 	)
-	err = c.runTasks(ctx, []func(context.Context) error{
+	tasks := append([]func(context.Context) error{
 		func(ctx context.Context) (e error) { snaps, e = collect(ctx, c, snapList, ParseSnapshots); return e },
 		func(ctx context.Context) (e error) { dsPropsRaw, e = c.run(ctx, strings.Fields(datasetGet)); return e },
 		func(ctx context.Context) (e error) { names, e = collect(ctx, c, datasetList, parseNames); return e },
-		func(ctx context.Context) (e error) {
-			trees, e = collect(ctx, c, "zpool list -vp", func(d []byte) (map[string][]*model.Vdev, error) {
-				return ParseVdevs(d, i.Pools)
-			})
+	}, c.baseTasks(i, poolNames, true, &trees, &pools, &verWarn, &arcWarn)...)
+	tasks = append(tasks, func(ctx context.Context) error {
+		m, e := collect(ctx, c, bookmarkList, ParseBookmarks)
+		if fatal(e) || errors.Is(e, context.Canceled) {
 			return e
-		},
-		func(ctx context.Context) (e error) {
-			pools, e = c.properties(ctx, poolGet, poolNames, poolStart)
-			return e
-		},
-		func(ctx context.Context) error {
-			m, e := collect(ctx, c, bookmarkList, ParseBookmarks)
-			if fatal(e) || errors.Is(e, context.Canceled) {
-				return e
-			}
-			if e != nil {
-				markWarn = e.Error()
-			} else {
-				marks = m
-			}
-			return nil
-		},
-		func(ctx context.Context) (e error) { i.Version, verWarn, e = c.collectVersion(ctx); return e },
-		func(ctx context.Context) (e error) { i.ARC, i.ARCFreeBSD, arcWarn, e = c.collectARC(ctx); return e },
+		}
+		if e != nil {
+			markWarn = e.Error()
+		} else {
+			marks = m
+		}
+		return nil
 	})
-	if err != nil {
+	if err := c.runTasks(ctx, tasks); err != nil {
 		return nil, err
 	}
-	for _, p := range i.Pools {
-		p.Vdevs, p.Props = trees[p.Name], pools[p.Name]
-	}
-	for name := range pools {
-		poolNames[name] = true
-	}
-	for name := range names {
-		pool, _, _ := strings.Cut(name, "/")
-		poolNames[pool] = true
-	}
+	attachPools(i, trees, pools, poolNames, names)
 	props, err := ParseProperties(dsPropsRaw.Stdout, names, datasetStart(poolNames))
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", datasetGet, err)
 	}
 	i.Datasets = buildDatasets(props, false)
-	i.Link(snaps, marks)
-	appendWarnings(i, verWarn, markWarn, arcWarn)
-	return i, ctx.Err()
-}
-
-// Collect reads the full inventory (all dataset properties, snapshots and bookmarks).
-func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
-	if useLegacy(c.Runner, strings.Fields(datasetList2)) {
-		return c.collectLegacy(ctx)
-	}
-	i, names, poolNames, verWarn, arcWarn, err := c.collectBase(ctx, "", true)
-	if err != nil || len(i.Pools) == 0 {
-		return i, err
-	}
-	props, err := c.collectDatasetProps(ctx, names, poolNames, "all")
-	if err != nil {
-		return nil, err
-	}
-	i.Datasets = buildDatasets(props, false)
-	var snaps []*model.Snapshot
-	if len(names) > 0 {
-		parts, sErr := collectChunks(ctx, c, slices.Sorted(maps.Keys(names)), func(ctx context.Context, ch []string) ([]*model.Snapshot, error) {
-			return collect(ctx, c, "zfs list -Hp -t snapshot -d 1"+snapOrder, ParseSnapshots, ch...)
-		})
-		if sErr != nil {
-			if !canFallback(ctx, sErr) {
-				return nil, sErr
-			}
-			snaps, sErr = collect(ctx, c, snapList, ParseSnapshots)
-			if sErr != nil {
-				return nil, sErr
-			}
-		} else {
-			for _, s := range parts {
-				snaps = append(snaps, s...)
-			}
-		}
-	}
-	var markWarn string
-	marks, err := collect(ctx, c, bookmarkList, ParseBookmarks)
-	if fatal(err) || errors.Is(err, context.Canceled) {
-		return nil, err
-	}
-	if err != nil {
-		markWarn = err.Error()
-		marks = nil
-	}
 	i.Link(snaps, marks)
 	appendWarnings(i, verWarn, markWarn, arcWarn)
 	return i, ctx.Err()
@@ -842,9 +751,9 @@ func (c Collector) CollectReport(ctx context.Context, scope string) (*model.Inve
 		probe = append(probe, scope)
 	}
 	if useLegacy(c.Runner, probe) {
-		return c.collectLegacy(ctx)
+		return c.Collect(ctx)
 	}
-	i, names, poolNames, verWarn, arcWarn, err := c.collectBase(ctx, scope, false)
+	i, names, poolNames, err := c.collectBase(ctx, scope, false)
 	if err != nil || len(i.Pools) == 0 {
 		return i, err
 	}
@@ -858,7 +767,6 @@ func (c Collector) CollectReport(ctx context.Context, scope string) (*model.Inve
 		return nil, err
 	}
 	i.Link(snaps, nil)
-	appendWarnings(i, verWarn, arcWarn)
 	return i, ctx.Err()
 }
 
@@ -869,10 +777,10 @@ func (c Collector) CollectReport(ctx context.Context, scope string) (*model.Inve
 func (c Collector) CollectUI(ctx context.Context) (*model.Inventory, error) {
 	if rp := replayBackend(c.Runner); rp != nil {
 		if rp.Has(strings.Fields(datasetGet)) || !rp.Has(strings.Fields(datasetList2)) {
-			return c.collectLegacy(ctx)
+			return c.Collect(ctx)
 		}
 	}
-	i, names, poolNames, verWarn, arcWarn, err := c.collectBase(ctx, "", true)
+	i, names, poolNames, err := c.collectBase(ctx, "", true)
 	if err != nil || len(i.Pools) == 0 {
 		return i, err
 	}
@@ -882,7 +790,6 @@ func (c Collector) CollectUI(ctx context.Context) (*model.Inventory, error) {
 	}
 	i.Datasets = buildDatasets(props, true)
 	i.Link(nil, nil)
-	appendWarnings(i, verWarn, arcWarn)
 	return i, ctx.Err()
 }
 

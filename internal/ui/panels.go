@@ -231,8 +231,21 @@ func (m *browser) properties(d *model.Dataset, width int) []string {
 	return lines
 }
 
-func ancestry(i *model.Inventory, d *model.Dataset) []string {
-	return ancestryLines(i, d, false, false)
+func snapPendingLabel(loading, failed bool, reopen string) string {
+	switch {
+	case loading:
+		return "Loading snapshots…"
+	case failed:
+		if reopen != "" {
+			return "Snapshot load failed (" + reopen + " to retry)"
+		}
+		return "Snapshot load failed"
+	default:
+		if reopen != "" {
+			return "Snapshots not loaded (" + reopen + " to load)"
+		}
+		return "Snapshots not loaded"
+	}
 }
 
 func ancestryLines(i *model.Inventory, d *model.Dataset, loading, failed bool) []string {
@@ -257,15 +270,7 @@ func ancestryLines(i *model.Inventory, d *model.Dataset, loading, failed bool) [
 	}
 	lines = append(lines, "", accent.Render("Clones by snapshot"))
 	if d.SnapsPending {
-		switch {
-		case loading:
-			lines = append(lines, "Loading snapshots…")
-		case failed:
-			lines = append(lines, "Snapshot load failed (reopen o to retry)")
-		default:
-			lines = append(lines, "Snapshots not loaded (reopen o to load)")
-		}
-		return lines
+		return append(lines, snapPendingLabel(loading, failed, "reopen o"))
 	}
 	if len(d.Snapshots) == 0 {
 		lines = append(lines, "No snapshots")

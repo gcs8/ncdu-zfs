@@ -495,7 +495,7 @@ func TestRunBoundedCapAndCancel(t *testing.T) {
 			}
 		}
 		done := make(chan error, 1)
-		go func() { done <- runBounded(t.Context(), tasks) }()
+		go func() { done <- RunBounded(t.Context(), tasks) }()
 		synctest.Wait()
 		if cur.Load() != 3 {
 			close(gate)
@@ -508,22 +508,35 @@ func TestRunBoundedCapAndCancel(t *testing.T) {
 	})
 	// Chronological order: task 1 fails before task 0, so task 1's error wins.
 	early, late := &exitError{argv: []string{"b"}, exit: 1}, &exitError{argv: []string{"a"}, exit: 1}
-	t0Gate := make(chan struct{})
-	if err := runBounded(t.Context(), []func(context.Context) error{
-		func(ctx context.Context) error { <-t0Gate; return late },
-		func(ctx context.Context) error { defer close(t0Gate); return early },
+	started := make(chan struct{})
+	if err := RunBounded(t.Context(), []func(context.Context) error{
+		func(ctx context.Context) error { close(started); <-ctx.Done(); return late },
+		func(ctx context.Context) error { <-started; return early },
 	}); !errors.Is(err, early) {
 		t.Fatalf("expected chronologically first error, got: %v", err)
 	}
 	// Fatal ErrRecord/ErrTransport must never be masked by a concurrent exitError.
 	for _, fatalErr := range []error{runner.ErrRecord, fmt.Errorf("%w: reset", runner.ErrTransport)} {
 		ready := make(chan struct{})
-		if got := runBounded(t.Context(), []func(context.Context) error{
+		if got := RunBounded(t.Context(), []func(context.Context) error{
 			func(ctx context.Context) error { <-ready; return &exitError{argv: []string{"x"}, exit: 1} },
 			func(ctx context.Context) error { close(ready); <-ctx.Done(); return fatalErr },
 		}); !errors.Is(got, fatalErr) {
 			t.Fatalf("fatal %v masked: %v", fatalErr, got)
 		}
+	}
+	// Verify shared error rank order: fatal > material > ErrNotRecorded > Canceled.
+	ranks := []int{
+		ErrorRank(runner.ErrRecord),
+		ErrorRank(fmt.Errorf("%w: reset", runner.ErrTransport)),
+		ErrorRank(context.DeadlineExceeded),
+		ErrorRank(&exitError{argv: []string{"x"}, exit: 1}),
+		ErrorRank(runner.ErrNotRecorded),
+		ErrorRank(fmt.Errorf("%w: %w", runner.ErrTransport, context.Canceled)),
+		ErrorRank(context.Canceled),
+	}
+	if !(ranks[0] == ranks[1] && ranks[1] > ranks[2] && ranks[2] > ranks[3] && ranks[3] > ranks[4] && ranks[4] > ranks[5] && ranks[5] == ranks[6] && ranks[6] > 0) {
+		t.Fatalf("unexpected ErrorRank order: %v", ranks)
 	}
 	// Recorded SSH sibling cancel + unstarted 4th chunk replays deterministically.
 	recDir := filepath.Join(t.TempDir(), "rec")

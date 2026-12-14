@@ -78,14 +78,7 @@ func (m *browser) snapshotSummary(d *model.Dataset) (string, string) {
 	}
 	countLabel := fmt.Sprintf("%d snapshots", len(d.Snapshots))
 	if d.SnapsPending {
-		switch {
-		case m.loading:
-			countLabel = "Loading snapshots…"
-		case m.loadFailed:
-			countLabel = "Snapshot load failed"
-		default:
-			countLabel = "Snapshots not loaded"
-		}
+		countLabel = snapPendingLabel(m.loading, m.loadFailed, "")
 	}
 	summary := fmt.Sprintf("%s  ·  %s  ·  %s used  ·  %s", countLabel, order, m.size(d.Props.Number("usedbysnapshots")), mode)
 	if m.target > 0 && m.curve != nil && m.curve.Target == m.target {
@@ -195,14 +188,7 @@ func (m *browser) snapshotsView() string {
 	if len(rows) == 0 {
 		msg := "No snapshots"
 		if d.SnapsPending {
-			switch {
-			case m.loading:
-				msg = "Loading snapshots…"
-			case m.loadFailed:
-				msg = "Snapshot load failed (reopen t to retry)"
-			default:
-				msg = "Snapshots not loaded (reopen t)"
-			}
+			msg = snapPendingLabel(m.loading, m.loadFailed, "reopen t")
 		}
 		rows = append(rows, msg)
 		if m.curve == nil || m.curve.Gap == nil || *m.curve.Gap == 0 {

@@ -71,6 +71,10 @@ type browser struct {
 	inspector    *inspector
 }
 
+const datasetChangedNotice = "Dataset changed; press R to refresh"
+
+var errDatasetChanged = errors.New("dataset changed; press R to refresh")
+
 type datasetDetails struct {
 	inv    *model.Inventory
 	target *model.Dataset
@@ -253,42 +257,43 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 	m.panelLines()
 	return m.background(func(ctx context.Context) result {
 		det := &datasetDetails{inv: inv, target: d}
+		if fetchProps {
+			var err error
+			if det.props, err = c.DatasetProps(ctx, d.Name); err != nil {
+				return result{job: ctx, details: det, err: err}
+			}
+		}
 		if len(snapTargets) > 0 {
 			det.snaps = make(map[*model.Dataset][]*model.Snapshot, len(snapTargets))
 			det.ids = make(map[*model.Dataset]zfs.DatasetID, len(snapTargets))
-		}
-		var err error
-		if fetchProps {
-			det.props, err = c.DatasetProps(ctx, d.Name)
-			if err != nil {
-				return result{job: ctx, details: det, err: err}
+			snapNames := make([]string, len(snapTargets))
+			for i, target := range snapTargets {
+				snapNames[i] = target.Name
 			}
-			if det.ids != nil {
-				det.ids[d] = zfs.DatasetID{Type: det.props["type"].Value, GUID: det.props["guid"].Value}
-			}
-		}
-		var needIDNames []string
-		var needIDTargets []*model.Dataset
-		for _, target := range snapTargets {
-			snaps, sErr := c.DatasetSnapshots(ctx, target.Name)
-			if sErr != nil {
-				return result{job: ctx, details: det, err: sErr}
-			}
-			det.snaps[target] = snaps
-			if !(target == d && fetchProps) {
-				needIDNames = append(needIDNames, target.Name)
-				needIDTargets = append(needIDTargets, target)
-			}
-		}
-		if len(needIDNames) > 0 {
-			ids, idErr := c.DatasetIdentities(ctx, needIDNames...)
+			before, idErr := c.DatasetIdentities(ctx, snapNames...)
 			if idErr != nil {
 				return result{job: ctx, details: det, err: idErr}
 			}
-			for _, target := range needIDTargets {
-				id, ok := ids[target.Name]
-				if !ok {
-					return result{job: ctx, details: det, err: fmt.Errorf("dataset %q changed; press R to refresh", target.Name)}
+			for _, target := range snapTargets {
+				if id, ok := before[target.Name]; !ok || !identityMatches(target, id.Type, id.GUID) {
+					return result{job: ctx, details: det, err: errDatasetChanged}
+				}
+			}
+			for _, target := range snapTargets {
+				snaps, sErr := c.DatasetSnapshots(ctx, target.Name)
+				if sErr != nil {
+					return result{job: ctx, details: det, err: sErr}
+				}
+				det.snaps[target] = snaps
+			}
+			after, idErr := c.DatasetIdentities(ctx, snapNames...)
+			if idErr != nil {
+				return result{job: ctx, details: det, err: idErr}
+			}
+			for _, target := range snapTargets {
+				id, ok := after[target.Name]
+				if !ok || id != before[target.Name] {
+					return result{job: ctx, details: det, err: errDatasetChanged}
 				}
 				det.ids[target] = id
 			}
@@ -352,11 +357,17 @@ func (m *browser) finish(r result) tea.Cmd {
 	}
 	m.stop()
 	if r.details != nil {
-		if r.err != nil {
+		fail := func(msg string) tea.Cmd {
 			m.loadFailed = true
-			m.notice = r.err.Error()
+			m.notice = msg
 			m.panelLines()
 			return nil
+		}
+		if r.err != nil {
+			if errors.Is(r.err, errDatasetChanged) {
+				return fail(datasetChangedNotice)
+			}
+			return fail(r.err.Error())
 		}
 		if r.details.inv != m.inv || m.inv == nil || m.inv.Datasets[r.details.target.Name] != r.details.target {
 			return nil
@@ -367,28 +378,25 @@ func (m *browser) finish(r result) tea.Cmd {
 			}
 		}
 		// Validate dataset identity (type and GUID) before mutating inventory state.
-		if r.details.props != nil {
-			if !identityMatches(r.details.target, r.details.props["type"].Value, r.details.props["guid"].Value) {
-				m.loadFailed = true
-				m.notice = "Dataset changed; press R to refresh"
-				m.panelLines()
-				return nil
-			}
+		if r.details.props != nil && !identityMatches(r.details.target, r.details.props["type"].Value, r.details.props["guid"].Value) {
+			return fail(datasetChangedNotice)
 		}
 		for ds := range r.details.snaps {
-			id, ok := r.details.ids[ds]
-			if !ok || !identityMatches(ds, id.Type, id.GUID) {
-				m.loadFailed = true
-				m.notice = "Dataset changed; press R to refresh"
-				m.panelLines()
-				return nil
+			if id, ok := r.details.ids[ds]; !ok || !identityMatches(ds, id.Type, id.GUID) {
+				return fail(datasetChangedNotice)
 			}
 		}
 		if r.details.props != nil {
 			// Keep T0 inventory summary properties immutable so directory rows,
-			// graphs and parent totals stay mutually consistent until R refresh.
+			// graphs and parent totals stay mutually consistent until R refresh,
+			// without carrying over absent T0 placeholders (e.g. volsize on a
+			// filesystem, mountpoint on a volume, or unset user properties).
 			merged := maps.Clone(r.details.props)
-			maps.Copy(merged, r.details.target.Props)
+			for k, v := range r.details.target.Props {
+				if _, ok := merged[k]; ok {
+					merged[k] = v
+				}
+			}
 			r.details.target.Props = merged
 			r.details.target.PartialProps = false
 		}

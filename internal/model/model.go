@@ -243,3 +243,34 @@ func (i *Inventory) OriginChain(d *Dataset) []*Snapshot {
 	}
 	return chain
 }
+
+// Top maintains up to 10 items ordered by descending bytes, then ascending name.
+type Ranked[T any] struct {
+	Item  T
+	Name  string
+	Bytes int64
+}
+
+type Top[T any] []Ranked[T]
+
+func (rows Top[T]) Add(item T, name string, n *int64) Top[T] {
+	value := int64(-1)
+	if n != nil {
+		value = *n
+	}
+	return rows.AddValue(item, name, value)
+}
+
+func (rows Top[T]) AddValue(item T, name string, value int64) Top[T] {
+	if len(rows) == 10 && (rows[9].Bytes > value || rows[9].Bytes == value && rows[9].Name <= name) {
+		return rows
+	}
+	pos := len(rows)
+	for pos > 0 && !(rows[pos-1].Bytes > value || rows[pos-1].Bytes == value && rows[pos-1].Name <= name) {
+		pos--
+	}
+	if pos == 10 {
+		return rows
+	}
+	return slices.Insert(rows[:min(len(rows), 9)], pos, Ranked[T]{item, name, value})
+}

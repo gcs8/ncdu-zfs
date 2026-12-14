@@ -497,7 +497,7 @@ func BenchmarkBrowse(b *testing.B) {
 	})
 	b.Run("Ancestry50k", func(b *testing.B) {
 		for b.Loop() {
-			ancestry(m.inv, root)
+			ancestryLines(m.inv, root, false, false)
 		}
 	})
 }
@@ -1085,9 +1085,11 @@ func TestMeterARCOverTarget(t *testing.T) {
 }
 
 type lazyRunner struct {
-	mu    sync.Mutex
-	seen  []string
-	drift bool
+	mu           sync.Mutex
+	seen         []string
+	drift        string // "", "guid", "type", "pre-restore", "post-drift"
+	idCalls      int
+	snapsPayload string
 }
 
 func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
@@ -1095,6 +1097,12 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 	l.mu.Lock()
 	l.seen = append(l.seen, cmd)
 	drift := l.drift
+	snapOut := l.snapsPayload
+	var idCall int
+	if strings.HasPrefix(cmd, "zfs list -Hp -d 0 -o name,type,guid ") {
+		l.idCalls++
+		idCall = l.idCalls
+	}
 	l.mu.Unlock()
 	ok := func(s string) (runner.Result, error) { return runner.Result{Stdout: []byte(s)}, nil }
 	switch {
@@ -1116,21 +1124,40 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 		return ok("")
 	case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 all "):
 		ds := a[len(a)-1]
-		if ds == "tank/d" && drift {
-			return ok("tank/d\x09type\x09-\x09volume\ntank/d\x09guid\x09-\x0922\ntank/d\x09used\x09-\x09500\n")
+		if ds == "tank/d" {
+			switch drift {
+			case "guid":
+				return ok("tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0922\ntank/d\x09used\x09-\x09500\n")
+			case "type":
+				return ok("tank/d\x09type\x09-\x09volume\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x09500\n")
+			}
 		}
 		return ok(ds + "\x09type\x09-\x09filesystem\n" + ds + "\x09guid\x09-\x0911\n" + ds + "\x09used\x09-\x09500\n" + ds + "\x09app:extra\x09local\x09ok\n")
 	case strings.HasPrefix(cmd, "zfs get -Hp -o name,property,source,value -d 0 "):
+		// Include T0 placeholder volsize on filesystem tank/d (absent from `get all`).
 		return ok("tank\x09type\x09-\x09filesystem\ntank\x09guid\x09-\x0910\ntank\x09used\x09-\x09100\ntank\x09usedbysnapshots\x09-\x090\n" +
-			"tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x0910\ntank/d\x09usedbydataset\x09-\x0910\ntank/d\x09usedbysnapshots\x09-\x094096\ntank/d\x09origin\x09-\x09tank@orig\n" +
+			"tank/d\x09type\x09-\x09filesystem\ntank/d\x09guid\x09-\x0911\ntank/d\x09used\x09-\x0910\ntank/d\x09usedbydataset\x09-\x0910\ntank/d\x09usedbysnapshots\x09-\x094096\ntank/d\x09origin\x09-\x09tank@orig\ntank/d\x09volsize\x09-\x09-\n" +
 			"tank/zero\x09type\x09-\x09filesystem\ntank/zero\x09guid\x09-\x0912\ntank/zero\x09used\x09-\x0910\ntank/zero\x09usedbydataset\x09-\x0910\ntank/zero\x09usedbysnapshots\x09-\x090\n" +
 			"tank/empty\x09type\x09-\x09filesystem\ntank/empty\x09guid\x09-\x0913\ntank/empty\x09used\x09-\x0910\ntank/empty\x09usedbydataset\x09-\x0910\ntank/empty\x09usedbysnapshots\x09-\x090\n")
 	case strings.HasPrefix(cmd, "zfs list -Hp -d 0 -o name,type,guid "):
 		var b strings.Builder
 		for _, ds := range a[7:] {
 			guid, kind := map[string]string{"tank": "10", "tank/d": "11", "tank/zero": "12", "tank/empty": "13"}[ds], "filesystem"
-			if ds == "tank/d" && drift {
-				guid, kind = "22", "volume"
+			if ds == "tank/d" {
+				switch drift {
+				case "guid":
+					guid = "22"
+				case "type":
+					kind = "volume"
+				case "pre-restore":
+					if idCall == 1 {
+						guid = "22"
+					}
+				case "post-drift":
+					if idCall == 2 {
+						guid = "22"
+					}
+				}
 			}
 			fmt.Fprintf(&b, "%s\x09%s\x09%s\n", ds, kind, guid)
 		}
@@ -1140,20 +1167,29 @@ func (l *lazyRunner) Run(_ context.Context, a []string) (runner.Result, error) {
 		if ds == "tank/empty" {
 			return ok("")
 		}
+		if snapOut != "" {
+			return ok(snapOut)
+		}
 		return ok(ds + "@s1\x091\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n")
 	}
 	return runner.Result{}, fmt.Errorf("unexpected %q", cmd)
 }
 
 func TestLazyPanelDetailsCache(t *testing.T) {
-	runCmd := func(m *browser, cmd tea.Cmd) {
+	execCmd := func(cmd tea.Cmd) (result, bool) {
 		if cmd == nil {
-			return
+			return result{}, false
 		}
 		for _, sub := range cmd().(tea.BatchMsg) {
 			if msg, ok := sub().(result); ok {
-				m.finish(msg)
+				return msg, true
 			}
+		}
+		return result{}, false
+	}
+	runCmd := func(m *browser, cmd tea.Cmd) {
+		if msg, ok := execCmd(cmd); ok {
+			m.finish(msg)
 		}
 	}
 	// Real TUI start(nil) path through timingRunner must take targeted fast path, not legacy get-all.
@@ -1211,23 +1247,47 @@ func TestLazyPanelDetailsCache(t *testing.T) {
 	}
 	m.key("esc")
 	m.prefs.Advanced = false
-	// Identity drift (GUID 22 / volume replacing GUID 11 / filesystem) must be rejected.
-	lr.drift = true
-	runCmd(m, m.key("i"))
-	if !d.PartialProps || d.Props["used"].Value != "10" || !strings.Contains(m.notice, "refresh") {
-		t.Fatalf("accepted drifted props: partial=%v used=%q notice=%q", d.PartialProps, d.Props["used"].Value, m.notice)
+	// Identity drift must be rejected on GUID-only, type-only, pre-restore rename, and post-list drift.
+	for _, mode := range []string{"guid", "type"} {
+		lr.drift = mode
+		runCmd(m, m.key("i"))
+		if !d.PartialProps || d.Props["used"].Value != "10" || !strings.Contains(m.notice, "refresh") {
+			t.Fatalf("accepted %s-drifted props: partial=%v used=%q notice=%q", mode, d.PartialProps, d.Props["used"].Value, m.notice)
+		}
+		m.setPanel("")
 	}
-	m.setPanel("")
-	runCmd(m, m.key("t"))
-	if !d.SnapsPending || len(d.Snapshots) != 0 {
-		t.Fatalf("accepted drifted snapshots: pending=%v len=%d", d.SnapsPending, len(d.Snapshots))
+	for _, mode := range []string{"guid", "type", "pre-restore", "post-drift"} {
+		lr.drift, lr.idCalls = mode, 0
+		lr.snapsPayload = "tank/d@other\x099\x0910\x091700000000\x090\x094096\x090\x094096\x091.00\x090\x09-\x09off\n"
+		runCmd(m, m.key("t"))
+		if !d.SnapsPending || len(d.Snapshots) != 0 || !strings.Contains(m.notice, "refresh") {
+			t.Fatalf("accepted %s-drifted snapshots: pending=%v snaps=%v notice=%q", mode, d.SnapsPending, d.Snapshots, m.notice)
+		}
+		m.setPanel("")
 	}
-	// Valid identity loads extra props while keeping T0 inventory summary value immutable.
-	lr.drift = false
-	m.setPanel("")
+	lr.drift, lr.snapsPayload = "", ""
+	// Stale details for an earlier inventory must be discarded even if m.active still matches.
+	stalePropsCmd := m.ensureDetails(d, true, false, false)
+	stalePropsJob := m.active
+	staleProps, _ := execCmd(stalePropsCmd)
+	staleSnapsCmd := m.ensureDetails(d, false, true, false)
+	staleSnapsJob := m.active
+	staleSnaps, _ := execCmd(staleSnapsCmd)
+	oldD := d
+	runCmd(m, m.start(nil))
+	staleProps.job, m.active = stalePropsJob, stalePropsJob
+	m.finish(staleProps)
+	staleSnaps.job, m.active = staleSnapsJob, staleSnapsJob
+	m.finish(staleSnaps)
+	if !oldD.PartialProps || len(oldD.Snapshots) != 0 || !m.inv.Datasets["tank/d"].PartialProps || !m.inv.Datasets["tank/d"].SnapsPending {
+		t.Fatalf("merged stale details across refresh: oldPartial=%v oldSnaps=%d", oldD.PartialProps, len(oldD.Snapshots))
+	}
+	// Valid identity loads full props without keeping absent T0 placeholders, while keeping T0 used immutable.
+	d = m.inv.Datasets["tank/d"]
+	m.open("tank", "tank/d")
 	runCmd(m, m.key("i"))
-	if d.PartialProps || d.Props["app:extra"].Value != "ok" || d.Props["used"].Value != "10" {
-		t.Fatalf("props merge: partial=%v extra=%q used=%q", d.PartialProps, d.Props["app:extra"].Value, d.Props["used"].Value)
+	if _, hasPlaceholder := d.Props["volsize"]; d.PartialProps || hasPlaceholder || len(d.Props) != 4 || d.Props["app:extra"].Value != "ok" || d.Props["used"].Value != "10" {
+		t.Fatalf("props merge: partial=%v placeholder=%v len=%d extra=%q used=%q", d.PartialProps, hasPlaceholder, len(d.Props), d.Props["app:extra"].Value, d.Props["used"].Value)
 	}
 	// Canceling lazy snapshot load then pressing r must not produce a zero-snapshot curve.
 	m.setPanel("")

@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"io"
@@ -11,10 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
-	"testing/synctest"
 	"time"
 )
 
@@ -583,56 +582,151 @@ func TestRemoteMultiplexWatchCancel(t *testing.T) {
 	if _, err := s.Run(t.Context(), []string{"zfs", "version"}); !errors.Is(err, ErrRemoteStdin) {
 		t.Fatalf("missing stdin hint: %v", err)
 	}
-	// Host-wide cap (literal 3), slot-wait cancellation, and Canceled record/replay.
-	synctest.Test(t, func(t *testing.T) {
-		slots := make(chan struct{}, MaxConcurrency)
-		var cur atomic.Int32
-		gate := make(chan struct{})
-		var swg sync.WaitGroup
-		for range 5 {
-			swg.Add(1)
+}
+
+func TestHostConcurrencyCap(t *testing.T) {
+	dir := t.TempDir()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, body string) {
+		must(os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700))
+	}
+	write("ssh", `for arg do :; done; exec 4<&0; /bin/sh -c "$arg" <&4 4<&- & wait $!`)
+	t.Setenv("PATH", dir+":/usr/bin:/bin")
+
+	checkCap := func(label string, runners []Runner) {
+		t.Helper()
+		sub := t.TempDir()
+		startedPath := filepath.Join(sub, "started")
+		gatePath := filepath.Join(sub, "gate")
+		openPath := filepath.Join(sub, "open")
+		must(syscall.Mkfifo(startedPath, 0600))
+		must(syscall.Mkfifo(gatePath, 0600))
+		write("zfs", `echo "$$" > "`+startedPath+`"; [ -e "`+openPath+`" ] || read _ < "`+gatePath+`"; echo ok`)
+
+		startedFile, err := os.OpenFile(startedPath, os.O_RDWR, 0)
+		must(err)
+		defer startedFile.Close()
+		gateFile, err := os.OpenFile(gatePath, os.O_RDWR, 0)
+		must(err)
+		released := false
+		release := func() {
+			if !released {
+				released = true
+				_ = os.WriteFile(openPath, nil, 0600)
+				_ = gateFile.Close()
+			}
+		}
+		defer release()
+
+		started := make(chan string, 16)
+		go func() {
+			sc := bufio.NewScanner(startedFile)
+			for sc.Scan() {
+				started <- sc.Text()
+			}
+		}()
+
+		const total = 5
+		var wg sync.WaitGroup
+		errs := make(chan error, total)
+		for i := range total {
+			wg.Add(1)
+			r := runners[i%len(runners)]
 			go func() {
-				defer swg.Done()
-				rel, err := acquireSlot(t.Context(), slots)
+				defer wg.Done()
+				res, err := r.Run(t.Context(), []string{"zfs", "version"})
 				if err != nil {
-					t.Errorf("slot: %v", err)
+					errs <- err
 					return
 				}
-				defer rel()
-				cur.Add(1)
-				defer cur.Add(-1)
-				<-gate
+				if strings.TrimSpace(string(res.Stdout)) != "ok" {
+					errs <- errors.New("unexpected stdout: " + string(res.Stdout))
+				}
 			}()
 		}
-		synctest.Wait()
-		if got := cur.Load(); got != 3 || cap(s.slots) != 3 || cap(localSlots) != 3 {
-			close(gate)
-			swg.Wait()
-			t.Fatalf("host concurrency cap=%d ssh=%d local=%d, want 3", got, cap(s.slots), cap(localSlots))
+		for range MaxConcurrency {
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				release()
+				wg.Wait()
+				t.Fatalf("%s: timed out waiting for %d concurrent starts", label, MaxConcurrency)
+			}
 		}
+		// While 3 slots are held, a 4th command must not start and a canceled waiter must return promptly.
 		wctx, wcancel := context.WithCancel(t.Context())
 		werr := make(chan error, 1)
-		go func() { _, err := acquireSlot(wctx, slots); werr <- err }()
-		synctest.Wait()
-		wcancel()
-		if err := <-werr; !errors.Is(err, context.Canceled) {
-			close(gate)
-			swg.Wait()
-			t.Fatalf("slot waiter cancel: %v", err)
+		go func() { _, err := runners[0].Run(wctx, []string{"zfs", "version"}); werr <- err }()
+		select {
+		case pid := <-started:
+			wcancel()
+			release()
+			wg.Wait()
+			t.Fatalf("%s: exceeded concurrency cap %d (4th pid %s started)", label, MaxConcurrency, pid)
+		case <-time.After(150 * time.Millisecond):
 		}
-		close(gate)
-		swg.Wait()
-	})
+		wcancel()
+		select {
+		case err := <-werr:
+			if !errors.Is(err, context.Canceled) {
+				release()
+				wg.Wait()
+				t.Fatalf("%s: slot waiter cancel err=%v", label, err)
+			}
+		case <-time.After(500 * time.Millisecond):
+			release()
+			wg.Wait()
+			t.Fatalf("%s: slot waiter ignored context cancellation", label)
+		}
+		release()
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("%s: command failed: %v", label, err)
+		}
+	}
+
+	checkCap("Local", []Runner{Local{Timeout: 5 * time.Second}})
+
+	// Two independent SSH runners for the same destination must share the host-wide cap of 3.
+	s1, err := NewSSH("cap-host", 5*time.Second, 0, 0, false)
+	must(err)
+	defer os.RemoveAll(s1.dir)
+	s2, err := NewSSH("cap-host", 5*time.Second, 0, 0, false)
+	must(err)
+	defer os.RemoveAll(s2.dir)
+	// Pre-create warm ControlMaster placeholders so acquireMaster does not serialize commands.
+	must(os.WriteFile(filepath.Join(s1.dir, "c"), nil, 0600))
+	must(os.WriteFile(filepath.Join(s2.dir, "c"), nil, 0600))
+	checkCap("SSH-shared-host", []Runner{s1, s2})
+}
+
+func TestRecordReplayCanceled(t *testing.T) {
+	dir := t.TempDir()
+	s, err := NewSSH("cancel-host", 5*time.Second, 0, 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(s.dir)
 	recDir := filepath.Join(dir, "rec")
 	rec, err := NewRecord(recDir, s, false)
-	must(err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	cctx, ccancel := context.WithCancel(t.Context())
 	ccancel()
 	if _, err := rec.Run(cctx, []string{"zfs", "version"}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled record: %v", err)
 	}
 	rp, err := NewReplay(recDir, false)
-	must(err)
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer rp.Close()
 	if _, err := rp.Run(t.Context(), []string{"zfs", "version"}); !errors.Is(err, context.Canceled) || errors.Is(err, ErrTransport) {
 		t.Fatalf("replayed cancel: %v", err)

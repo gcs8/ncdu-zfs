@@ -3,7 +3,6 @@ package report
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
@@ -131,35 +130,6 @@ func Allocations(p *model.Pool) map[string]*int64 {
 	return totals
 }
 
-// Rank lightweight references first. Only the winners need full summaries.
-type ranked[T any] struct {
-	item  T
-	name  string
-	bytes int64
-}
-
-type top[T any] []ranked[T]
-
-func (rows top[T]) add(item T, name string, n *int64) top[T] {
-	// Byte counts are nonnegative; unknown ranks below zero.
-	value := int64(-1)
-	if n != nil {
-		value = *n
-	}
-	pos := len(rows)
-	for pos > 0 {
-		prev := rows[pos-1]
-		if prev.bytes > value || prev.bytes == value && prev.name <= name {
-			break
-		}
-		pos--
-	}
-	if pos == 10 {
-		return rows
-	}
-	return slices.Insert(rows[:min(len(rows), 9)], pos, ranked[T]{item, name, value})
-}
-
 func summarize(i *model.Inventory, scope string) (summary, error) {
 	out := summary{Version: i.Version, ARC: arcSummary(i.ARC), Warnings: i.Warnings}
 	poolName, _, _ := strings.Cut(scope, "/")
@@ -171,30 +141,30 @@ func summarize(i *model.Inventory, scope string) (summary, error) {
 	if scope != "" && i.Datasets[scope] == nil && !(scope == poolName && len(out.Pools) > 0) {
 		return out, fmt.Errorf("unknown pool or dataset %q", scope)
 	}
-	var used, retained top[*model.Dataset]
-	var unique top[*model.Snapshot]
+	var used, retained model.Top[*model.Dataset]
+	var unique model.Top[*model.Snapshot]
 	for name, d := range i.Datasets {
 		if scope != "" && name != scope && !strings.HasPrefix(name, scope+"/") {
 			continue
 		}
-		used = used.add(d, name, d.Props.Number("used"))
-		retained = retained.add(d, name, d.Props.Number("usedbysnapshots"))
+		used = used.Add(d, name, d.Props.Number("used"))
+		retained = retained.Add(d, name, d.Props.Number("usedbysnapshots"))
 		for _, s := range d.Snapshots {
-			unique = unique.add(s, s.Name, s.Used)
+			unique = unique.Add(s, s.Name, s.Used)
 		}
 	}
 	reservations := analyze.ReservationCache{}
-	details := func(rows top[*model.Dataset]) []dataset {
+	details := func(rows model.Top[*model.Dataset]) []dataset {
 		var result []dataset
 		for _, r := range rows {
-			d := r.item
-			result = append(result, dataset{r.name, d.DisplayName(), analyze.Breakdown(d.Props), reservations.Compress(d)})
+			d := r.Item
+			result = append(result, dataset{r.Name, d.DisplayName(), analyze.Breakdown(d.Props), reservations.Compress(d)})
 		}
 		return result
 	}
 	out.ByUsed, out.BySnapshots = details(used), details(retained)
 	for _, r := range unique {
-		out.ByUnique = append(out.ByUnique, snapshot{r.name, r.item.DisplayName(), r.item.Used})
+		out.ByUnique = append(out.ByUnique, snapshot{r.Name, r.Item.DisplayName(), r.Item.Used})
 	}
 	return out, nil
 }

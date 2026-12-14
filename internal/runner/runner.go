@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -35,7 +36,22 @@ type Result struct {
 // MaxConcurrency caps simultaneous commands per host across every path.
 const MaxConcurrency = 3
 
-var localSlots = make(chan struct{}, MaxConcurrency)
+var (
+	localSlots = make(chan struct{}, MaxConcurrency)
+	sshSlotsMu sync.Mutex
+	sshSlots   = map[string]chan struct{}{}
+)
+
+func hostSlots(host string) chan struct{} {
+	sshSlotsMu.Lock()
+	defer sshSlotsMu.Unlock()
+	if s := sshSlots[host]; s != nil {
+		return s
+	}
+	s := make(chan struct{}, MaxConcurrency)
+	sshSlots[host] = s
+	return s
+}
 
 func acquireSlot(ctx context.Context, slots chan struct{}) (func(), error) {
 	if slots == nil {
@@ -59,18 +75,10 @@ func acquireSlot(ctx context.Context, slots chan struct{}) (func(), error) {
 type Local struct {
 	Timeout, ZDBTimeout, ScanTimeout time.Duration
 	Sudo                             bool
-	slots                            chan struct{}
-}
-
-func (l Local) slot() chan struct{} {
-	if l.slots != nil {
-		return l.slots
-	}
-	return localSlots
 }
 
 func (l Local) execute(ctx context.Context, timeout time.Duration, a []string, dst io.Writer) (Result, error) {
-	release, err := acquireSlot(ctx, l.slot())
+	release, err := acquireSlot(ctx, localSlots)
 	if err != nil {
 		return Result{Exit: -1}, err
 	}
@@ -116,7 +124,7 @@ func NewSSH(host string, timeout, zdbTimeout, scanTimeout time.Duration, sudo bo
 	tok <- struct{}{}
 	return &SSH{
 		host: host, dir: dir, timeout: timeout, zdbTimeout: zdbTimeout, scanTimeout: scanTimeout, sudo: sudo,
-		controlMu: tok, slots: make(chan struct{}, MaxConcurrency),
+		controlMu: tok, slots: hostSlots(host),
 	}, nil
 }
 

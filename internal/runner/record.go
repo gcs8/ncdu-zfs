@@ -145,9 +145,6 @@ func NewReplay(dir string, sudo bool) (*Replay, error) {
 
 func (r *Replay) Close() { _ = r.root.Close() }
 
-// Replay explicitly identifies a replay backend so callers do not infer it from Has.
-func (r *Replay) Replay() bool { return true }
-
 // Has reports whether an exact argv exists in this recording.
 func (r *Replay) Has(a []string) bool {
 	_, ok := r.entries[strings.Join(a, "\x00")]
