@@ -254,23 +254,84 @@ func TestPoolPropertyDiscovery(t *testing.T) {
 	}
 }
 
+func TestLegacyUIPoolProperties(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "rec")
+	// v0.4.0 recorded the values directly, without a property key query.
+	rec, err := runner.NewRecord(dir, runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		cmd := strings.Join(a, " ")
+		switch cmd {
+		case poolCmd + "all":
+			return runner.Result{Stdout: []byte("tank\tsize\t-\t100\ntank\tashift\tlocal\t12\n")}, nil
+		case datasetList2:
+			return runner.Result{Stdout: []byte("tank\n")}, nil
+		case targetCmd + uiProps + " tank":
+			var rows strings.Builder
+			for k := range strings.SplitSeq(uiProps, ",") {
+				fmt.Fprintf(&rows, "tank\t%s\t-\t-\n", k)
+			}
+			return runner.Result{Stdout: []byte(rows.String())}, nil
+		}
+		result, ok := baseStub(cmd)
+		if !ok {
+			t.Fatalf("unexpected command %q", cmd)
+		}
+		return result, nil
+	}), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{
+		poolList, poolCmd + "all", "zpool list -vp", "zfs version",
+		"cat /proc/spl/kstat/zfs/arcstats", datasetList2, targetCmd + uiProps + " tank",
+	} {
+		if _, err := rec.Run(t.Context(), strings.Fields(cmd)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := rec.Close(); err != nil {
+		t.Fatal(err)
+	}
+	rp, err := runner.NewReplay(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rp.Close()
+	inv, err := (Collector{Runner: rp}).CollectUI(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Pools) != 1 {
+		t.Fatalf("got %d pools, want 1", len(inv.Pools))
+	}
+	if got := inv.Pools[0].Props["ashift"].Value; got != "12" {
+		t.Errorf("ashift = %q, want 12", got)
+	}
+}
+
 func TestPoolGetUsage(t *testing.T) {
+	const vdev = "Expected a list of vdevs in \"tank\", but got:\n\tmedia "
 	for _, tc := range []struct {
+		exit                int
 		diagnostic, present string
 		drop                bool
 	}{
-		{"missing pool name.", "tank", true},
-		{"Expected a list of vdevs in \"tank\", but got:\n\tmedia (unknown)", "tank", true},
-		{"missing pool name.", "tank\nmedia", false},
-		{"missing pool name.\npermission denied", "tank", false},
-		{"invalid property", "tank", false},
+		{2, "missing pool name.", "tank", true},
+		{2, vdev + "(unknown)", "tank", true},
+		{2, vdev + "(unknown)\npermission denied", "tank", false},
+		{2, vdev + "(pool)", "tank\nmedia", false},
+		{1, "missing pool name.", "tank", false},
+		{2, "missing pool name.", "tank\nmedia", false},
+		{2, "missing pool name.\npermission denied", "tank", false},
+		{2, "invalid property", "tank", false},
 	} {
+		gets := 0
 		c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
 			if a[1] == "list" {
 				return runner.Result{Stdout: []byte(tc.present + "\n")}, nil
 			}
+			gets++
 			if slices.Contains(a, "media") {
-				return runner.Result{Exit: 2, Stderr: []byte(tc.diagnostic + "\n\nusage:\n\tget [-Hp] ...\n")}, nil
+				return runner.Result{Exit: tc.exit, Stderr: []byte(tc.diagnostic + "\n\nusage:\n\tget [-Hp] ...\n")}, nil
 			}
 			return runner.Result{Stdout: []byte("tank\tsize\t-\t100\n")}, nil
 		})}
@@ -279,8 +340,8 @@ func TestPoolGetUsage(t *testing.T) {
 			slices.Reverse(names)
 		}
 		got, err := c.properties(t.Context(), poolCmd, "size", names, false)
-		if tc.drop && (err != nil || len(got) != 1 || got["tank"]["size"].Value != "100") || !tc.drop && err == nil {
-			t.Errorf("%q present %q: %v, %v", tc.diagnostic, tc.present, got, err)
+		if tc.drop && (err != nil || len(got) != 1 || got["tank"]["size"].Value != "100") || !tc.drop && (err == nil || gets != 1) {
+			t.Errorf("exit %d %q present %q: %v, %v (%d gets)", tc.exit, tc.diagnostic, tc.present, got, err, gets)
 		}
 	}
 }

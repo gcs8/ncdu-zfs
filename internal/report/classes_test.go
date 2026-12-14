@@ -1,12 +1,41 @@
 package report
 
 import (
+	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
+
+func TestPoolUserProperties(t *testing.T) {
+	p := &model.Pool{Name: "tank", Props: model.Properties{
+		"app:tag":                            {Value: "blue", Source: "local"},
+		"app:other":                          {Value: "-", Source: "default"},
+		"feature@org.zfsonlinux:large_dnode": {Value: "enabled", Source: "local"},
+		"ashift":                             {Value: "12", Source: "local"},
+	}}
+	if got := p.UserProperties(); len(got) != 1 || got["app:tag"] != p.Props["app:tag"] {
+		t.Errorf("UserProperties: %v", got)
+	}
+	var out strings.Builder
+	if err := Report(&out, &model.Inventory{Pools: []*model.Pool{p}}, "", "", true); err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Pools []struct {
+			UserProperties map[string]string `json:"user_properties"`
+		} `json:"pools"`
+	}
+	if err := json.Unmarshal([]byte(out.String()), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Pools) != 1 || !maps.Equal(doc.Pools[0].UserProperties, map[string]string{"app:tag": "blue"}) {
+		t.Errorf("report pools: %+v", doc.Pools)
+	}
+}
 
 func TestAuxiliaryClasses(t *testing.T) {
 	// OpenZFS 2.2.2 lab, zpool list -vp. L2ARC usage is not pool allocation.

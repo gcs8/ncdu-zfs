@@ -933,7 +933,8 @@ func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps 
 		d2Names, names   map[string]bool
 	)
 	// Older targeted reports have no pool property commands.
-	if rp := replayBackend(c.Runner); rp != nil && needPoolProps && !rp.Has(strings.Fields(keyCommand(poolCmd))) {
+	if rp := replayBackend(c.Runner); rp != nil && needPoolProps &&
+		!rp.Has(strings.Fields(poolCmd+"all")) && !rp.Has(strings.Fields(keyCommand(poolCmd))) {
 		needPoolProps = false
 		for name := range poolNames {
 			if rp.Has(append(strings.Fields(keyCommand(poolCmd)), name)) {
