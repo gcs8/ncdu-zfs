@@ -293,12 +293,12 @@ func collectChunks[T any](ctx context.Context, c Collector, items []string, fn f
 	return parts, c.runTasks(ctx, tasks)
 }
 
-// DatasetID identifies a dataset instance by its type and immutable GUID.
+// DatasetID identifies a dataset instance by its type, immutable GUID, and clone origin.
 type DatasetID struct {
-	Type, GUID string
+	Type, GUID, Origin string
 }
 
-// DatasetIdentities reads the current type and GUID for one or more datasets.
+// DatasetIdentities reads the current type, GUID, and origin for one or more datasets.
 func (c Collector) DatasetIdentities(ctx context.Context, names ...string) (map[string]DatasetID, error) {
 	if len(names) == 0 {
 		return map[string]DatasetID{}, nil
@@ -308,13 +308,13 @@ func (c Collector) DatasetIdentities(ctx context.Context, names ...string) (map[
 			return nil, fmt.Errorf("invalid dataset %q", name)
 		}
 	}
-	r, err := c.run(ctx, append([]string{"zfs", "list", "-Hp", "-d", "0", "-o", "name,type,guid"}, names...))
+	r, err := c.run(ctx, append([]string{"zfs", "list", "-Hp", "-d", "0", "-o", "name,type,guid,origin"}, names...))
 	if err != nil {
 		return nil, err
 	}
 	ids := make(map[string]DatasetID, len(names))
-	err = rows(r.Stdout, 3, func(f []string) error {
-		ids[f[0]] = DatasetID{Type: f[1], GUID: f[2]}
+	err = rows(r.Stdout, 4, func(f []string) error {
+		ids[f[0]] = DatasetID{Type: f[1], GUID: f[2], Origin: f[3]}
 		return nil
 	})
 	if err != nil {

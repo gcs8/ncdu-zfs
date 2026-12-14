@@ -273,7 +273,7 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 				return result{job: ctx, details: det, err: idErr}
 			}
 			for _, target := range snapTargets {
-				if id, ok := before[target.Name]; !ok || !identityMatches(target, id.Type, id.GUID) {
+				if id, ok := before[target.Name]; !ok || !identityMatches(target, id.Type, id.GUID, id.Origin) {
 					return result{job: ctx, details: det, err: errDatasetChanged}
 				}
 			}
@@ -298,14 +298,21 @@ func (m *browser) ensureDetails(d *model.Dataset, needProps, needSnaps, needAnce
 	})
 }
 
-func identityMatches(d *model.Dataset, gotType, gotGUID string) bool {
+func normalizedOrigin(v string) string {
+	if v == "-" {
+		return ""
+	}
+	return v
+}
+
+func identityMatches(d *model.Dataset, gotType, gotGUID, gotOrigin string) bool {
 	if d.Type != "" && gotType != d.Type {
 		return false
 	}
 	if wantGUID := d.Props["guid"].Value; wantGUID != "" && wantGUID != "-" && gotGUID != wantGUID {
 		return false
 	}
-	return true
+	return normalizedOrigin(gotOrigin) == normalizedOrigin(d.OriginProp())
 }
 
 // Serialize all I/O, including metadata planning and traversal, on the same runner.
@@ -373,8 +380,8 @@ func (m *browser) finish(r result) tea.Cmd {
 				return nil
 			}
 		}
-		// Validate dataset identity (type and GUID) before mutating inventory state.
-		if r.details.props != nil && !identityMatches(r.details.target, r.details.props["type"].Value, r.details.props["guid"].Value) {
+		// Validate dataset identity (type, GUID, and clone origin) before mutating inventory state.
+		if r.details.props != nil && !identityMatches(r.details.target, r.details.props["type"].Value, r.details.props["guid"].Value, r.details.props["origin"].Value) {
 			return fail(datasetChangedNotice)
 		}
 		if r.details.props != nil {
