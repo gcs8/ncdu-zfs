@@ -194,9 +194,8 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 	longRead := isZDB(a) || isCommandHistory(a)
 	watchDedicated := longRead && a[0] != "sudo"
 	privileged := longRead && !watchDedicated
-	isPoll := ctx.Value(pollKey{}) == true
 	isSudoTest := len(a) > 2 && a[0] == "sudo" && a[2] == "test"
-	watchMux := !longRead && !isPoll && !isSudoTest && dst == nil
+	watchMux := !longRead && !isSudoTest && dst == nil
 	watch := watchDedicated || watchMux
 	if watchDedicated || privileged {
 		args = s.dedicated()

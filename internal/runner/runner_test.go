@@ -552,7 +552,9 @@ func TestRemoteMeter(t *testing.T) {
 	for range 2 {
 		got, err := Poll(t.Context(), s, []string{"zpool", "iostat", "-Hpvly", "lab pool", "1", "1"})
 		text := string(got.Stdout)
-		if err != nil || !strings.Contains(text, "-S\n"+s.control()+"\n-o\nControlMaster=auto\n") || !strings.Contains(text, `exec env -i PATH="$PATH":/usr/sbin:/sbin:/usr/local/sbin LC_ALL=C 'zpool' 'iostat' '-Hpvly' 'lab pool' '1' '1'`) {
+		if err != nil || !strings.Contains(text, "-S\n"+s.control()+"\n-o\nControlMaster=auto\n") ||
+			!strings.Contains(text, `exec env -i PATH="$PATH":/usr/sbin:/sbin:/usr/local/sbin LC_ALL=C `) ||
+			!strings.Contains(text, `'zpool' 'iostat' '-Hpvly' 'lab pool' '1' '1'`) {
 			t.Fatal(text, err)
 		}
 	}
@@ -652,6 +654,18 @@ func TestRemoteSudoTest(t *testing.T) {
 }
 
 func TestRemoteMultiplexWatchCancel(t *testing.T) {
+	testRemoteWatchCancel(t, "zfs", func(ctx context.Context, s *SSH) (Result, error) {
+		return s.Run(ctx, []string{"zfs", "version"})
+	})
+}
+
+func TestRemoteMeterWatchCancel(t *testing.T) {
+	testRemoteWatchCancel(t, "zpool", func(ctx context.Context, s *SSH) (Result, error) {
+		return Poll(ctx, s, []string{"zpool", "iostat", "-Hpvy", "lab pool", "1", "1"})
+	})
+}
+
+func testRemoteWatchCancel(t *testing.T, name string, run func(context.Context, *SSH) (Result, error)) {
 	dir := t.TempDir()
 	pidFile := filepath.Join(dir, "pid")
 	must := func(err error) {
@@ -664,16 +678,17 @@ func TestRemoteMultiplexWatchCancel(t *testing.T) {
 		must(os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0700))
 	}
 	// Forward stdin like sshd into a separate child PID so WaitDelay killing
-	// fake ssh cannot reap zfs if the remote EOF watchdog is removed.
+	// fake ssh cannot reap the child if the remote EOF watchdog is removed.
 	write("ssh", `for arg do :; done; exec 4<&0; /bin/sh -c "$arg" <&4 4<&- & wait $!`)
-	write("zfs", `echo $$ > "`+pidFile+`.tmp" && mv "`+pidFile+`.tmp" "`+pidFile+`"; exec /bin/sleep 30`)
+	write(name, `echo $$ > "`+pidFile+`.tmp" && mv "`+pidFile+`.tmp" "`+pidFile+`"; exec /bin/sleep 30`)
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	s, err := NewSSH("test", 5*time.Second, 0, 0, false)
 	must(err)
 	defer os.RemoveAll(s.dir)
 	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := s.Run(ctx, []string{"zfs", "version"}); done <- err }()
+	go func() { _, err := run(ctx, s); done <- err }()
 	var pid int
 	for ctx.Err() == nil {
 		select {
@@ -687,16 +702,23 @@ func TestRemoteMultiplexWatchCancel(t *testing.T) {
 			}
 		}
 	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if pid <= 0 {
+		t.Fatal("no remote child PID")
+	}
+	start := time.Now()
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancel error: %v", err)
+		t.Errorf("cancel error: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed >= time.Second || len(s.slots) != 0 {
+		t.Errorf("cancel took %v, %d host slots still held", elapsed, len(s.slots))
 	}
 	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
 		t.Fatalf("remote child pid %d survived cancel: %v", pid, err)
 	}
 	write("ssh", `exit 143`)
-	if _, err := s.Run(t.Context(), []string{"zfs", "version"}); !errors.Is(err, ErrRemoteStdin) {
+	if _, err := run(t.Context(), s); !errors.Is(err, ErrRemoteStdin) {
 		t.Fatalf("missing stdin hint: %v", err)
 	}
 }
