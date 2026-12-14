@@ -541,7 +541,7 @@ func TestLogBoundary(t *testing.T) {
 	ctx := t.Context()
 	const build = "zfs-2.2.2"
 	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/lab cache"}
-	r := Local{ZDBTimeout: 3 * time.Second}
+	r := Local{ZDBTimeout: 30 * time.Second}
 	ds := block.Target{Name: "lab pool/log ds", Objset: 12, Build: build}
 	for _, flag := range []string{"-i", "-ii", "-iii", "-iv", "-h", "-hh", "-hi", "-v", "--history"} {
 		q.Flag = flag
@@ -578,13 +578,26 @@ func TestLogBoundary(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
-	for _, body := range []string{`printf 'History:\n%4097s\n' ''`, `printf 'History:\n'; dd if=/dev/zero bs=65536 count=64 2>/dev/null | tr '\000' '\n'`} {
-		if err = os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
+	run := func(body string) (*block.Logs, error) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if result, _, err := p.ReadLog(ctx, r); result != nil || !errors.Is(err, errOutputLimit) {
-			t.Fatal("missed raw byte or line limit", err)
-		}
+		result, _, err := p.ReadLog(ctx, r)
+		return result, err
+	}
+	if result, err := run(`printf 'History:\n%4097s\n' ''`); result != nil || !errors.Is(err, errOutputLimit) {
+		t.Fatal("missed line limit", err)
+	}
+	// Cross the former 4 MiB cap without hitting the old event limit.
+	result, err := run(`printf 'History:\n'; awk 'BEGIN {for(i=0;i<2048;i++) printf "2025-01-01.00:00:00 zfs set %02048d\n",i}'`)
+	if err != nil || len(result.Events) != 2048 {
+		t.Fatal("long history", err)
+	}
+	// Charge all bytes before trimming, including 256 MiB of blank lines.
+	const overflow = `printf 'History:\n'; awk 'BEGIN {line=sprintf("%4095s", "");for(i=0;i<65536;i++) print line}'`
+	if result, err := run(overflow); result != nil || !errors.Is(err, errOutputLimit) {
+		t.Fatal("missed raw byte limit", err)
 	}
 }
 

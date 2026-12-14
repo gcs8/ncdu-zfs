@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
@@ -45,15 +46,33 @@ func (m *browser) logRows() []string {
 		}
 		return rows
 	}
+	h := log.History
 	rows := []string{
-		fmt.Sprintf("%d events shown · wrap and lost-record count unknown", len(log.Events)),
+		fmt.Sprintf("%d events printed · wrap and lost-record count unknown", h.All.Count),
 		"Host time (zone unknown) · categories, not proof of success.",
-		"Not an audit trail. Newest printed entry first.",
+		"Not an audit trail. First and last follow print order.",
 	}
 	if strings.HasPrefix(p.plan.Build, "zfs-2.1.") {
 		rows = append(rows, "2.1 prints only dated commands and legacy internal events.")
 	}
-	rows = append(rows, fmt.Sprintf("%-19s  %20s  %s", "HOST TIME", "TXG", "CATEGORY"))
+	if h.All.Count == 0 {
+		return rows
+	}
+	rows = append(rows, fmt.Sprintf("%-12s %8s  %-19s  %s", "CATEGORY", "COUNT", "FIRST", "LAST"))
+	summary := func(name string, s block.EventStats) {
+		rows = append(rows, fmt.Sprintf("%-12s %8d  %-19s  %s", name, s.Count, s.First, s.Last))
+		if s.FirstTXG != nil {
+			rows = append(rows, fmt.Sprintf("  First/last TXG: %d / %d", *s.FirstTXG, *s.LastTXG))
+		}
+	}
+	summary("All", h.All)
+	for _, k := range slices.Sorted(maps.Keys(h.ByCategory)) {
+		summary(k, h.ByCategory[k])
+	}
+	if older := h.All.Count - len(log.Events); older > 0 {
+		rows = append(rows, fmt.Sprintf("%d older events summarized, not listed", older))
+	}
+	rows = append(rows, "Newest printed entry first.", fmt.Sprintf("%-19s  %20s  %s", "HOST TIME", "TXG", "CATEGORY"))
 	for _, e := range slices.Backward(log.Events) {
 		txg := "?"
 		if e.TXG != nil {

@@ -232,10 +232,12 @@ If the header is cached, press `r` for a new plan. Within five minutes of
 reading a live header, press `Z` to plan a separate read of surviving record
 counts. A missing chain does not mean there were no synchronous writes.
 
-`H` shows the last printed pool events first. The clock is local to the
-source, with no time zone in the output. History can wrap or omit records;
-counts of lost events are unknown. A category is not proof that an operation
-succeeded. No command text, property values or ioctl payloads are saved.
+`H` summarizes all printed pool events by category, then lists the last
+16,384 events, newest first. Counts include older events omitted from the
+list. Times are local to the source, with no time zone in the output.
+History can wrap or omit records; counts of lost events are unknown.
+A category is not proof that an operation succeeded. No command text,
+property values or ioctl payloads are saved.
 Unrecognized framing (including some multiline values) stops the read.
 See [limits and supported builds](DESIGN.md#intent-and-history-boundary).
 

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func decodeLog(flag, build, text string) (*Logs, error) {
@@ -116,7 +117,56 @@ func TestHistoryProjection(t *testing.T) {
 			t.Fatal(v)
 		}
 	}
-	if _, err := decodeLog("-h", "zfs-2.2.2", "History:\n"+strings.Repeat(stamp+"other\n", MaxLogRecords+1)); !errors.Is(err, ErrLimit) {
+}
+
+func TestLongHistory(t *testing.T) {
+	const n = 200003
+	d := LogDecoder{Flag: "-h", Build: "zfs-2.3.9"}
+	if err := d.Line([]byte("History:")); err != nil {
 		t.Fatal(err)
+	}
+	start := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	stamp := func(i int) string { return start.Add(time.Duration(i) * time.Second).Format(historyTime) }
+	for i := 1; i <= n; i++ {
+		op := "zfs unknown" + strconv.Itoa(i)
+		if i%2 == 0 {
+			op = "[txg:" + strconv.Itoa(i) + "] snapshot private"
+		}
+		if err := d.Line([]byte(stamp(i) + " " + op)); err != nil {
+			t.Fatalf("event %d: %v", i, err)
+		}
+	}
+	l, err := d.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(l.Events) != MaxLogRecords || cap(l.Events) != MaxLogRecords {
+		t.Fatalf("retained len=%d cap=%d", len(l.Events), cap(l.Events))
+	}
+	h := l.History
+	snap, other := h.ByCategory["snapshot"], h.ByCategory["other"]
+	if len(h.ByCategory) != 2 || h.All.Count != n || h.All.First != stamp(1) || h.All.Last != stamp(n) ||
+		snap.Count != n/2 || snap.First != stamp(2) || snap.Last != stamp(n-1) ||
+		other != (EventStats{Count: n/2 + 1, First: stamp(1), Last: stamp(n)}) {
+		t.Fatal("incorrect whole-stream summary")
+	}
+	for _, s := range []EventStats{h.All, snap} {
+		if s.FirstTXG == nil || *s.FirstTXG != 2 || s.LastTXG == nil || *s.LastTXG != n-1 {
+			t.Fatal("wrong TXG bounds")
+		}
+	}
+	for j, e := range l.Events {
+		i := n - MaxLogRecords + 1 + j
+		if e.Time != stamp(i) ||
+			i%2 == 0 && (e.Category != "snapshot" || e.TXG == nil || *e.TXG != uint64(i)) ||
+			i%2 != 0 && (e.Category != "other" || e.TXG != nil) {
+			t.Fatalf("wrong event at %d", j)
+		}
+	}
+	// A cache entry can have valid events but untrusted summaries.
+	snap.First = "private"
+	h.ByCategory["snapshot"] = snap
+	if l.Valid(d.Flag, d.Build) {
+		t.Fatal("accepted free text in cached summary")
 	}
 }

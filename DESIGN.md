@@ -214,11 +214,19 @@ comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
 `E` offers three streaming-only actions, never meters. Each requires its
 own fully visible plan and two Enter presses. Recheck the host/backend,
 ZFS build, pool GUID and cache path at plan time and around the read.
-For a dataset also check the name, GUID, objset ID and type. Use 30 s,
-4 MiB of output, 4 KiB per line before trimming and at most 16,384 records
-per command. These limits do not bound source I/O or memory. Refuse
-record/replay and cacheless access. Only sanitized observations can
-replace the previous private snapshot. No `-iii`, `-hh`, aliases or `-v`.
+For a dataset also check the name, GUID, objset ID and type. Refuse
+record/replay and cacheless access. No `-iii`, `-hh`, aliases or `-v`.
+
+| Read | Time ceiling | Stream | Line before trimming | Records |
+| --- | ---: | ---: | ---: | --- |
+| `-i`, `-ii` | 30 s | 4 MiB | 4 KiB | Refuse over 16,384 |
+| `-h` | 120 s | 256 MiB | 4 KiB | Summarize all, list newest 16,384 |
+
+A shorter `--zdb-timeout` still applies. These limits do not bound source
+I/O or memory. Discard incomplete reads without showing partial totals or
+replacing the previous private snapshot. The sanitized cache still has a
+4 MiB ceiling. History uses a new cache key because older snapshots lack
+summaries. Intent-log keys are unchanged.
 
 * `z`: `-i D` on a filesystem or volume (`P/` for the root, never bare
   `P`). Match the dataset header even if the log BP is a hole. Keep the
@@ -238,11 +246,21 @@ replace the previous private snapshot. No `-iii`, `-hh`, aliases or `-v`.
   Require a date on every event, including cached events, to reject
   unframed continuations. Consume indented input/output nvlists only
   inside the matching ioctl. Never keep command strings, names, values,
-  errno or nvlist data.
-  Unknown events map to `other`; ambiguous framing fails the read. Strings
-  are unescaped: a newline can mimic another event. zdb may skip records,
-  and `-h` gives neither wrap state nor the lost-record counter. Treat this
+  errno or nvlist data. Count all printed events and each fixed category,
+  keeping first and last times and first and last available TXGs in print
+  order, not clock order. A circular buffer holds only the newest events.
+  Say how many older events the list omits. Unknown events map to `other`;
+  ambiguous framing fails the read. Strings are unescaped: a newline can
+  mimic another event. zdb may skip records, and `-h` gives neither wrap
+  state nor the lost-record counter. Treat this
   as a view of printed lines, not a complete or authenticated audit trail.
+
+On a disposable Linux 2.2.2 file-backed pool, 10,000 property changes
+produced 20,045 printed events in 10,789,289 bytes. The local `-h` pipeline
+took 1.58 s. At that mix, 170,000 printed events would take about 87 MiB;
+internal events and ioctl bodies can expand a command history further.
+At the measured 6.5 MiB/s, 256 MiB would take about 39 s. The 120 s ceiling
+allows for slower devices and SSH. These are reader budgets, not guarantees.
 
 | OpenZFS | ZIL printers | Increasing sequence | History printer |
 | --- | --- | --- | --- |

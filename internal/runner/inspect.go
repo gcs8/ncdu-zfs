@@ -154,7 +154,11 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		}
 	} else {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		limit := 30 * time.Second
+		if q.Flag == "-h" {
+			limit = 2 * time.Minute
+		}
+		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
 	if q.Flag == "-l" || q.Flag == "-lu" {
@@ -184,6 +188,12 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		return none, orphan
 	}
 	clear(sink.buf[:sink.used])
+	if q.Flag == "-h" && sink.failure == errOutputLimit {
+		if *remaining < 0 {
+			return none, fmt.Errorf("256 MiB: %w", errOutputLimit)
+		}
+		return none, fmt.Errorf("4 KiB line: %w", errOutputLimit)
+	}
 	if sink.failure == block.ErrLimit {
 		return none, errors.New("inspection limit exceeded; no result saved")
 	}

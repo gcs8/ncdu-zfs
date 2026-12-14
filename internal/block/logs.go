@@ -9,7 +9,10 @@ import (
 	"time"
 )
 
-const MaxLogRecords = 16384
+const (
+	MaxLogRecords   = 16384 // hard limit for ZIL records; retention window for history
+	MaxHistoryBytes = 256 << 20
+)
 
 var logBuild = regexp.MustCompile(`^zfs-2\.(?:1\.14|2\.2|3\.9)(?:[-+][A-Za-z0-9.+_~-]+)?$`)
 
@@ -19,8 +22,9 @@ func LogBuild(build string) bool { return logBuild.MatchString(build) }
 // hole, not an assertion about sync writes. No counts means zdb printed
 // no histogram (it can even skip zil_parse for a checkpoint).
 type Logs struct {
-	Intent *Intent `json:",omitempty"`
-	Events []Event
+	Intent  *Intent  `json:",omitempty"`
+	Events  []Event  // newest window in print order
+	History *History `json:",omitempty"`
 }
 type Intent struct {
 	Creation uint64
@@ -34,14 +38,50 @@ type Event struct {
 	Category string
 }
 
+// History summarizes the entire printed stream, including evicted events.
+// First and last are in print order, not extrema of the host clock or TXG.
+type History struct {
+	All        EventStats
+	ByCategory map[string]EventStats
+}
+
+type EventStats struct {
+	Count             int
+	First, Last       string
+	FirstTXG, LastTXG *uint64
+}
+
+func (s *EventStats) add(e Event) {
+	if s.Count == 0 {
+		s.First = e.Time
+	}
+	s.Count++
+	s.Last = e.Time
+	if e.TXG != nil {
+		if s.FirstTXG == nil {
+			s.FirstTXG = e.TXG
+		}
+		s.LastTXG = e.TXG
+	}
+}
+
+func (h *History) add(e Event) {
+	h.All.add(e)
+	// Only category()'s fixed vocabulary reaches this map.
+	s := h.ByCategory[e.Category]
+	s.add(e)
+	h.ByCategory[e.Category] = s
+}
+
 type LogDecoder struct {
-	Flag, Build    string
-	Target         Target
-	result         Logs
-	zil            censusZIL
-	lastSeq        uint64
-	remap, history bool
-	ioctl          int
+	Flag, Build string
+	Target      Target
+	result      Logs
+	zil         censusZIL
+	lastSeq     uint64
+	remap       bool
+	next        int // oldest slot once the history ring is full
+	ioctl       int
 }
 
 func (d *LogDecoder) Line(row []byte) error {
@@ -121,8 +161,13 @@ func (d *LogDecoder) Line(row []byte) error {
 
 func (d *LogDecoder) Finish() (*Logs, error) {
 	if d.Flag == "-h" {
-		if !d.history {
-			return nil, ErrFrame
+		// Linearize the wrapped tail once, in place. No sorting by clock.
+		if d.next != 0 {
+			events := d.result.Events
+			slices.Reverse(events[:d.next])
+			slices.Reverse(events[d.next:])
+			slices.Reverse(events)
+			d.next = 0
 		}
 	} else {
 		v := d.result.Intent
@@ -154,17 +199,9 @@ func (l *Logs) Valid(flag, build string) bool {
 	}
 	v := l.Intent
 	if flag == "-h" {
-		if v != nil || l.Events == nil || len(l.Events) > MaxLogRecords {
-			return false
-		}
-		for _, e := range l.Events {
-			if !wallClock(e.Time) || !slices.Contains(categories, e.Category) {
-				return false
-			}
-		}
-		return true
+		return v == nil && l.History.valid(l.Events)
 	}
-	if flag != "-i" && flag != "-ii" || v == nil || v.Creation == 0 || l.Events != nil {
+	if flag != "-i" && flag != "-ii" || v == nil || v.Creation == 0 || l.Events != nil || l.History != nil {
 		return false
 	}
 	if v.Counts == nil {
@@ -185,6 +222,51 @@ func (l *Logs) Valid(flag, build string) bool {
 	return total > 0 && total == v.Counts["Total"]
 }
 
+// Reconcile cached summaries with everything still observable in the ring.
+func (h *History) valid(events []Event) bool {
+	if h == nil || events == nil || h.ByCategory == nil || len(h.ByCategory) > len(categories) || len(events) != min(h.All.Count, MaxLogRecords) {
+		return false
+	}
+	tail := History{ByCategory: make(map[string]EventStats)}
+	for _, e := range events {
+		if !wallClock(e.Time) || !slices.Contains(categories, e.Category) {
+			return false
+		}
+		tail.add(e)
+	}
+	if !h.All.covers(tail.All) {
+		return false
+	}
+	total := 0
+	for k, s := range h.ByCategory {
+		if !slices.Contains(categories, k) || s.Count <= 0 || !s.covers(tail.ByCategory[k]) {
+			return false
+		}
+		total += s.Count
+		delete(tail.ByCategory, k)
+	}
+	return total == h.All.Count && len(tail.ByCategory) == 0
+}
+
+func (s EventStats) covers(tail EventStats) bool {
+	if s.Count == 0 {
+		return tail.Count == 0 && s == (EventStats{})
+	}
+	// Even the shortest framed event needs a timestamp, space, byte and LF.
+	if s.Count < tail.Count || s.Count > MaxHistoryBytes/22 || !wallClock(s.First) || !wallClock(s.Last) ||
+		(s.FirstTXG == nil) != (s.LastTXG == nil) {
+		return false
+	}
+	if tail.Count > 0 && s.Last != tail.Last || tail.LastTXG != nil && !sameTXG(s.LastTXG, tail.LastTXG) {
+		return false
+	}
+	return s.Count > tail.Count || s.First == tail.First && sameTXG(s.FirstTXG, tail.FirstTXG)
+}
+
+func sameTXG(a, b *uint64) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
 const historyTime = "2006-01-02.15:04:05"
 
 func wallClock(s string) bool {
@@ -200,12 +282,12 @@ var ioctlErr = regexp.MustCompile(`^    errno: -?[0-9]+$`)
 // discard indented ioctl bodies in place. Never resynchronize past an
 // unframed continuation or infer a TXG from a command's arguments.
 func (d *LogDecoder) event(row []byte) error {
-	if !d.history {
+	if d.result.History == nil {
 		if string(row) != "History:" {
 			return ErrFrame
 		}
-		d.history = true
-		d.result.Events = []Event{}
+		d.result.History = &History{ByCategory: make(map[string]EventStats)}
+		d.result.Events = make([]Event, 0, MaxLogRecords)
 		return nil
 	}
 	if bytes.HasPrefix(row, []byte("    ")) {
@@ -221,9 +303,6 @@ func (d *LogDecoder) event(row []byte) error {
 			return ErrFrame
 		}
 		return nil
-	}
-	if len(d.result.Events) >= MaxLogRecords {
-		return ErrLimit
 	}
 	d.ioctl = 0
 	old := strings.HasPrefix(d.Build, "zfs-2.1.")
@@ -281,7 +360,13 @@ func (d *LogDecoder) event(row []byte) error {
 		}
 		e.TXG = &n
 	}
-	d.result.Events = append(d.result.Events, e)
+	d.result.History.add(e)
+	if len(d.result.Events) < MaxLogRecords {
+		d.result.Events = append(d.result.Events, e)
+	} else {
+		d.result.Events[d.next] = e
+		d.next = (d.next + 1) % MaxLogRecords
+	}
 	return nil
 }
 

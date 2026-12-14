@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/block"
@@ -114,7 +115,13 @@ func (q Inspection) ReadLog(ctx context.Context, r Runner) (*block.Logs, Inspect
 	p := q.logs
 	d := block.LogDecoder{Flag: q.Flag, Target: p.target, Build: p.build}
 	budget := 4 << 20
+	if q.Flag == "-h" {
+		budget = block.MaxHistoryBytes
+	}
 	if _, err = q.inspect(ctx, r, a, d.Line, &budget, block.MaxCensusLine); err != nil {
+		if q.Flag == "-h" && errors.Is(err, context.DeadlineExceeded) {
+			return nil, none, fmt.Errorf("history incomplete, not cached: %w", err)
+		}
 		if errors.Is(err, block.ErrFrame) {
 			err = errShape
 		}

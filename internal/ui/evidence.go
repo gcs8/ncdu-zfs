@@ -332,11 +332,13 @@ func (m *browser) evidenceLines() []string {
 	}
 	switch q.Flag {
 	case "-i", "-ii", "-h":
-		rows = append(rows, "Source I/O and RAM may be high. Esc cancels.", "30 s · 4 MiB · 4 KiB lines · 16,384 records")
+		rows = append(rows, "Source I/O and RAM may be high. Esc cancels.")
 		if q.Flag == "-h" {
-			rows = append(rows, "Sensitive pool history: discard commands and ioctl payloads.", "Save only time, TXG and event category.")
+			rows = append(rows, "120 s · 256 MiB · 4 KiB lines · newest 16,384 events",
+				"Sensitive pool history: discard commands and ioctl payloads.",
+				"Save counts, host times, TXGs and categories only.")
 		} else {
-			rows = append(rows, "Sensitive dataset log: no names or record details saved.")
+			rows = append(rows, "30 s · 4 MiB · 4 KiB lines · 16,384 records", "Sensitive dataset log: no names or record details saved.")
 			if q.Flag == "-i" {
 				rows = append(rows, "Header only. Z requests counts with separate consent.")
 			}
