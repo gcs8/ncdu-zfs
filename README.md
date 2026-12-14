@@ -67,7 +67,7 @@ Check that the version matches the release. On failure, stop and retry in a new 
 
 ## Quick start
 
-Use a terminal at least **68 columns × 10 rows**. Pick one command. For SSH, replace `user@storage`, verify and accept the host key first, and set up key-based login. Check that `ssh -o BatchMode=yes user@storage zpool list` works without prompting.
+Use a terminal at least **68 columns × 10 rows**. Pick one command. For SSH, replace `user@storage`, verify and accept the host key first, and set up key-based login. Check that `ssh -o BatchMode=yes user@storage true` returns without prompting. (A plain `zpool list` over SSH may say `command not found` on TrueNAS SCALE; ncdu-zfs adds the `sbin` directories itself.)
 
 ```sh
 ./ncdu-zfs                         # Browse local pools

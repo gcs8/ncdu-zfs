@@ -237,11 +237,11 @@ bash scripts/package-release.sh "$(git describe --tags --exact-match HEAD)" &&
 
 Use a fresh checkout without `dist/`. This procedure is for v0.2.0 onward. The first release was built without visible tags.
 
-Public CI runs `go test -race -count=1 ./...` with cgo. For private builds, run it locally because the private runner lacks a C compiler.
+CI runs `go test -race -count=1 ./...` with cgo on Linux. Run the same command locally if your environment has a C compiler.
 
 ## Privileges and commands
 
-Start without sudo. For SSH, verify the host key and arrange noninteractive login first. Check `ssh -o BatchMode=yes user@storage zpool list` with the same account. If the shell can't find `zpool`, check its search path. ncdu-zfs appends standard `sbin` paths for remote queries.
+Start without sudo. For SSH, verify the host key and arrange noninteractive login first. Check `ssh -o BatchMode=yes user@storage true` with the same account. A plain `zpool list` over SSH may report `command not found` on appliances such as TrueNAS SCALE; that is expected, because ncdu-zfs appends the standard `sbin` paths for remote queries.
 
 ### Commands ncdu-zfs runs
 
