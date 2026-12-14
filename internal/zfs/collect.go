@@ -440,6 +440,11 @@ func (c Collector) CheckSnapshotIdentities(ctx context.Context, before map[strin
 	// Promotion can transfer snapshots intact, even during the recheck.
 	// Read the dataset identities last so we see the change in origin.
 	after, err := c.DatasetIdentities(ctx, names...)
+	if errors.Is(err, runner.ErrNotRecorded) && IsReplay(c.Runner) {
+		// Older ancestry recordings have only the two identity reads in
+		// clone-to-origin order, not this extra read in sorted order.
+		return nil
+	}
 	if err != nil {
 		return err
 	}
