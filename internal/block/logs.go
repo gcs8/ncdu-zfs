@@ -293,7 +293,7 @@ var namedEvent = regexp.MustCompile(`^\[txg:([0-9]+)\] (.+)$`)
 var ioctlErr = regexp.MustCompile(`^    errno: -?[0-9]+$`)
 
 var poolVerbs = []string{"create", "import", "export", "upgrade", "scrub", "replace", "attach", "detach", "add", "remove", "online", "offline", "clear", "set", "split"}
-var fsVerbs = []string{"snapshot", "destroy", "create", "rename", "set", "inherit", "clone", "promote", "receive", "send", "rollback", "hold", "release", "bookmark", "allow"}
+var fsVerbs = []string{"snapshot", "destroy", "create", "rename", "set", "inherit", "clone", "promote", "receive", "send", "rollback", "hold", "release", "bookmark", "allow", "load-key"}
 
 func validCategory(k string, commands bool) bool {
 	if commands {
@@ -302,7 +302,14 @@ func validCategory(k string, commands bool) bool {
 	return slices.Contains(categories, k)
 }
 
+// TrueNAS middleware records its own commands with this exact prefix.
+var middlewarePrefix = []byte("py-libzfs: ")
+
+// zfs accepts recv as an alias; replication targets log it that way.
+var verbAlias = map[string]string{"recv": "receive"}
+
 func commandCategory(command []byte) string {
+	command = bytes.TrimPrefix(command, middlewarePrefix)
 	tool, args, _ := bytes.Cut(command, []byte(" "))
 	var verbs []string
 	switch string(tool) {
@@ -314,6 +321,9 @@ func commandCategory(command []byte) string {
 		return "other"
 	}
 	verb, _, _ := bytes.Cut(bytes.TrimLeft(args, " "), []byte(" "))
+	if alias, ok := verbAlias[string(verb)]; ok && string(tool) == "zfs" {
+		verb = []byte(alias)
+	}
 	for _, k := range verbs {
 		if string(verb) == k {
 			return k

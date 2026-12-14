@@ -242,3 +242,26 @@ func testLongHistory(t *testing.T, flag string) {
 		t.Fatal("accepted free text in cached summary")
 	}
 }
+
+// Live replication target (TrueNAS SCALE): half the history was "zfs recv",
+// and middleware commands carry a "py-libzfs: " prefix. Both must map to
+// real categories, and nothing else may be loosened.
+func TestCommandCategoryAliases(t *testing.T) {
+	for in, want := range map[string]string{
+		"zfs recv -s -F pool/ds":                 "receive",
+		"zfs receive pool/ds":                    "receive",
+		"py-libzfs: zfs snapshot pool/ds@s":      "snapshot",
+		"py-libzfs: zpool scrub pool":            "scrub",
+		"py-libzfs: zfs load-key pool/enc":       "load-key",
+		"zfs load-key -a":                        "load-key",
+		"zpool recv pool":                        "other",
+		"py-libzfs:zfs snapshot pool/ds@s":       "other",
+		"other-tool: zfs snapshot pool/ds@s":     "other",
+		"py-libzfs: py-libzfs: zfs destroy p/ds": "other",
+		"zfs mount pool/ds":                      "other",
+	} {
+		if got := commandCategory([]byte(in)); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
