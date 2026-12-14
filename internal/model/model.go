@@ -28,8 +28,9 @@ type Properties map[string]Property
 // an explicit dash from a property the command did not report.
 func Number(s string) *int64 { return NumberInto(new(int64), s) }
 
-// ParseNumber parses a nonnegative base-10 int64 without heap allocation.
-func ParseNumber(s string) (int64, bool) {
+type bytesOrString interface{ ~string | ~[]byte }
+
+func parseNumber[T bytesOrString](s T) (int64, bool) {
 	if len(s) == 0 {
 		return 0, false
 	}
@@ -39,7 +40,7 @@ func ParseNumber(s string) (int64, bool) {
 			d := s[i] - '0'
 			if d > 9 {
 				if i == 0 && len(s) > 1 && (s[0] == '+' || s[0] == '-') {
-					v, err := strconv.ParseInt(s, 10, 64)
+					v, err := strconv.ParseInt(string(s), 10, 64)
 					if err != nil || v < 0 {
 						return 0, false
 					}
@@ -51,46 +52,22 @@ func ParseNumber(s string) (int64, bool) {
 		}
 		return n, true
 	}
-	v, err := strconv.ParseInt(s, 10, 64)
+	v, err := strconv.ParseInt(string(s), 10, 64)
 	if err != nil || v < 0 {
 		return 0, false
 	}
 	return v, true
 }
 
+// ParseNumber parses a nonnegative base-10 int64 without heap allocation.
+func ParseNumber(s string) (int64, bool) { return parseNumber(s) }
+
 // ParseNumberBytes parses a nonnegative base-10 int64 from raw bytes without allocation.
-func ParseNumberBytes(b []byte) (int64, bool) {
-	if len(b) == 0 {
-		return 0, false
-	}
-	if len(b) <= 18 {
-		var n int64
-		for i := 0; i < len(b); i++ {
-			d := b[i] - '0'
-			if d > 9 {
-				if i == 0 && len(b) > 1 && (b[0] == '+' || b[0] == '-') {
-					v, err := strconv.ParseInt(string(b), 10, 64)
-					if err != nil || v < 0 {
-						return 0, false
-					}
-					return v, true
-				}
-				return 0, false
-			}
-			n = n*10 + int64(d)
-		}
-		return n, true
-	}
-	v, err := strconv.ParseInt(string(b), 10, 64)
-	if err != nil || v < 0 {
-		return 0, false
-	}
-	return v, true
-}
+func ParseNumberBytes(b []byte) (int64, bool) { return parseNumber(b) }
 
 // NumberInto and RatioInto let bulk parsers supply backing storage.
 func NumberInto(dst *int64, s string) *int64 {
-	n, ok := ParseNumber(s)
+	n, ok := parseNumber(s)
 	if !ok {
 		return nil
 	}
@@ -100,7 +77,7 @@ func NumberInto(dst *int64, s string) *int64 {
 
 // NumberIntoBytes parses raw decimal bytes into dst without copying to string.
 func NumberIntoBytes(dst *int64, b []byte) *int64 {
-	n, ok := ParseNumberBytes(b)
+	n, ok := parseNumber(b)
 	if !ok {
 		return nil
 	}
@@ -114,10 +91,10 @@ func Ratio(s string) *float64 { return RatioInto(new(float64), s) }
 
 var pow10 = [...]float64{1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6}
 
-// ParseRatioBytes parses a nonnegative ratio (with optional trailing "x").
+// parseRatio parses a nonnegative ratio (with optional trailing "x").
 // For <=15 digits and <=6 fractional digits both operands are exact in IEEE-754
 // float64, so a single division yields the exact same rounding as ParseFloat.
-func ParseRatioBytes(b []byte) (float64, bool) {
+func parseRatio[T bytesOrString](b T) (float64, bool) {
 	if len(b) > 0 && b[len(b)-1] == 'x' {
 		b = b[:len(b)-1]
 	}
@@ -127,7 +104,8 @@ func ParseRatioBytes(b []byte) (float64, bool) {
 	var mant uint64
 	digits, frac := 0, -1
 	fast := true
-	for _, c := range b {
+	for i := 0; i < len(b); i++ {
+		c := b[i]
 		if c >= '0' && c <= '9' {
 			digits++
 			if digits > 15 {
@@ -162,9 +140,11 @@ func ParseRatioBytes(b []byte) (float64, bool) {
 	return n, true
 }
 
+func ParseRatioBytes(b []byte) (float64, bool) { return parseRatio(b) }
+
 func RatioInto(dst *float64, s string) *float64 {
-	n, err := strconv.ParseFloat(strings.TrimSuffix(s, "x"), 64)
-	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+	n, ok := parseRatio(s)
+	if !ok {
 		return nil
 	}
 	*dst = n
@@ -173,7 +153,7 @@ func RatioInto(dst *float64, s string) *float64 {
 
 // RatioIntoBytes parses raw ratio bytes into dst without copying to string.
 func RatioIntoBytes(dst *float64, b []byte) *float64 {
-	n, ok := ParseRatioBytes(b)
+	n, ok := parseRatio(b)
 	if !ok {
 		return nil
 	}

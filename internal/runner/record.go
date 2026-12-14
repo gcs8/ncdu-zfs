@@ -57,49 +57,57 @@ func NewRecord(dir string, next Runner, sudo bool) (*Record, error) {
 }
 
 // Close flushes the append-only journal into a final atomically renamed manifest.json.
-func (r *Record) Close() {
+func (r *Record) Close() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.log == nil {
-		return
+		return nil
 	}
-	_ = r.log.Close()
+	closeErr := r.log.Close()
 	r.log = nil
 	logPath := filepath.Join(r.dir, "manifest.jsonl")
 	if r.count == 0 {
-		_ = os.Remove(logPath)
-		return
+		if err := errors.Join(closeErr, os.Remove(logPath)); err != nil {
+			return fmt.Errorf("%w: finalize manifest: %w", ErrRecord, err)
+		}
+		return nil
+	}
+	fail := func(err error) error {
+		return fmt.Errorf("%w: finalize manifest (journal retained at %s): %w", ErrRecord, logPath, errors.Join(closeErr, err))
 	}
 	raw, err := os.ReadFile(logPath)
 	if err != nil {
-		return
+		return fail(err)
 	}
 	entries, err := parseManifestLines(raw)
 	if err != nil {
-		return
+		return fail(err)
 	}
 	out, err := json.MarshalIndent(entries, "", "  ")
 	if err != nil {
-		return
+		return fail(err)
 	}
 	out = append(out, '\n')
 	tmp := filepath.Join(r.dir, "manifest.tmp")
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
-		return
+		return fail(err)
 	}
 	_, wErr := f.Write(out)
 	sErr := f.Sync()
 	cErr := f.Close()
-	if errors.Join(wErr, sErr, cErr) != nil {
+	if err := errors.Join(wErr, sErr, cErr); err != nil {
 		_ = os.Remove(tmp)
-		return
+		return fail(err)
 	}
 	if err := os.Rename(tmp, filepath.Join(r.dir, "manifest.json")); err != nil {
 		_ = os.Remove(tmp)
-		return
+		return fail(err)
 	}
-	_ = os.Remove(logPath)
+	if err := errors.Join(closeErr, os.Remove(logPath)); err != nil {
+		return fmt.Errorf("%w: finalize manifest: %w", ErrRecord, err)
+	}
+	return nil
 }
 
 func parseManifestLines(data []byte) ([]entry, error) {
@@ -222,17 +230,26 @@ func (r *Replay) Has(a []string) bool {
 	return ok
 }
 
-func (r *Replay) load() error {
+func (r *Replay) readManifest() ([]entry, error) {
 	data, err := r.root.ReadFile("manifest.json")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var entries []entry
 	if err = json.Unmarshal(data, &entries); err != nil {
-		return fmt.Errorf("manifest: %w", err)
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	return entries, nil
+}
+
+func (r *Replay) load() error {
+	entries, err := r.readManifest()
+	if err != nil {
+		return err
 	}
 	// If manifest.json is still empty, load any entries from an active or
-	// interrupted append-only manifest.jsonl journal.
+	// interrupted append-only manifest.jsonl journal. If the journal vanished
+	// concurrently with Record.Close publishing manifest.json, re-read it.
 	if len(entries) == 0 {
 		if logData, lErr := r.root.ReadFile("manifest.jsonl"); lErr == nil {
 			if entries, err = parseManifestLines(logData); err != nil {
@@ -240,6 +257,8 @@ func (r *Replay) load() error {
 			}
 		} else if !errors.Is(lErr, os.ErrNotExist) {
 			return lErr
+		} else if entries, err = r.readManifest(); err != nil {
+			return err
 		}
 	}
 	for _, e := range entries {

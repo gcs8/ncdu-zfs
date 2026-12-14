@@ -66,7 +66,7 @@ func (o options) backend() (runner.Runner, error) {
 	return runner.Local{Timeout: o.timeout, ZDBTimeout: o.zdbTimeout, ScanTimeout: o.scanTimeout, Sudo: o.sudo}, nil
 }
 
-func run(ctx context.Context, args []string, out io.Writer) error {
+func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	var o options
 	f := flag.NewFlagSet("ncdu-zfs", flag.ContinueOnError)
 	showVersion := f.Bool("version", false, "print the release version or VCS revision and exit")
@@ -172,7 +172,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		defer rec.Close()
+		defer func() {
+			retErr = errors.Join(retErr, rec.Close())
+		}()
 		r = rec
 	}
 	c := zfs.Collector{Runner: r}
