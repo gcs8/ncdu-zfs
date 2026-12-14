@@ -211,7 +211,7 @@ var errAmbiguousProperties = errors.New("ambiguous ZFS property rows: multiline 
 // Free-form strings from zfs_prop_init and zpool_prop_init. Origin and
 // encryptionroot are names, not arbitrary strings. Feature GUIDs contain ':'.
 func textProperty(key string) bool {
-	return afterText[key] != "" || strings.Contains(key, ":") && !strings.Contains(key, "@")
+	return afterText[key] != "" || model.IsUserProperty(key)
 }
 
 // ParseProperties validates one complete block per operand. A nil name set

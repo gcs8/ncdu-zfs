@@ -126,26 +126,127 @@ func canFallback(ctx context.Context, err error) bool {
 
 type propertyMap = map[string]model.Properties
 
-// Ask for keys without values first: OpenZFS supplies the exact applicable
-// list, including user properties and the version-specific pool features.
+func keyCommand(cmd string) string {
+	return strings.Replace(cmd, "name,property,source,value", "name,property", 1) + "all"
+}
+
 func (c Collector) propertyKeys(ctx context.Context, cmd string, targets ...string) (map[string]string, error) {
-	return collect(ctx, c, strings.Replace(cmd, "name,property,source,value", "name,property", 1)+"all", func(data []byte) (map[string]string, error) {
-		byName := map[string][]string{}
-		if err := rows(data, 2, func(f []string) error {
-			if !validPropertyNameBytes([]byte(f[1])) || f[1] == "all" {
-				return errAmbiguousProperties
-			}
-			byName[f[0]] = append(byName[f[0]], f[1])
-			return nil
-		}); err != nil {
+	return collect(ctx, c, keyCommand(cmd), parsePropertyKeys, targets...)
+}
+
+func parsePropertyKeys(data []byte) (map[string]string, error) {
+	byName := map[string][]string{}
+	if err := rows(data, 2, func(f []string) error {
+		if !validPropertyNameBytes([]byte(f[1])) || f[1] == "all" {
+			return errAmbiguousProperties
+		}
+		byName[f[0]] = append(byName[f[0]], f[1])
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	keys := make(map[string]string, len(byName))
+	for name, list := range byName {
+		keys[name] = strings.Join(list, ",")
+	}
+	return keys, nil
+}
+
+// OpenZFS 2.2 can parse a missing operand as a vdev instead of a pool.
+// Neither usage diagnostic alone proves an export. Require a fresh list
+// to confirm the missing operand before retrying just the surviving pools.
+func (c Collector) poolGet(ctx context.Context, command string, operands []string, names map[string]bool) (runner.Result, error) {
+	argv := strings.Fields(command)
+	r, err := c.run(ctx, append(argv, operands...))
+	if !canFallback(ctx, err) || len(r.Stdout) != 0 {
+		return r, err
+	}
+	msg := trimLine(string(r.Stderr))
+	if r.Exit == 1 && len(operands) == 1 && msg == "cannot open '"+operands[0]+"': no such pool" {
+		delete(names, operands[0])
+		return runner.Result{}, nil
+	}
+	if r.Exit != 2 {
+		return r, err
+	}
+	diagnostic, _, _ := strings.Cut(msg, "\n\nusage:\n\tget ")
+	vdevHeader := fmt.Sprintf("Expected a list of vdevs in %q, but got:", operands[0])
+	if diagnostic != "missing pool name." && !strings.HasPrefix(diagnostic, vdevHeader+"\n") {
+		return r, err
+	}
+	current, e := collect(ctx, c, "zpool list -H -o name", parseNames)
+	if e != nil {
+		return runner.Result{}, e
+	}
+	var keep []string
+	var want strings.Builder
+	if current[operands[0]] {
+		want.WriteString(vdevHeader)
+	} else {
+		want.WriteString("missing pool name.")
+	}
+	for j, n := range operands {
+		kind := "unknown"
+		if current[n] {
+			keep = append(keep, n)
+			kind = "pool"
+		}
+		if j > 0 && current[operands[0]] {
+			fmt.Fprintf(&want, "\n\t%s (%s)", n, kind)
+		}
+	}
+	if len(keep) == len(operands) || diagnostic != want.String() {
+		return r, err
+	}
+	maps.DeleteFunc(names, func(n string, _ bool) bool { return !current[n] })
+	if len(keep) == 0 {
+		return runner.Result{}, nil
+	}
+	return c.run(ctx, append(argv, keep...))
+}
+
+// OpenZFS 2.2 expands "all" using only the first pool's user keys. Probe
+// each pool in the existing serial pool task, then request the union so
+// different user keys don't multiply the native and text value reads.
+func (c Collector) poolKeys(ctx context.Context, names map[string]bool) (map[string]string, error) {
+	keys := make(map[string]string, len(names))
+	user := map[string]bool{}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		if !runner.ValidDataset(name) || strings.Contains(name, "/") {
+			return nil, fmt.Errorf("invalid pool %q", name)
+		}
+		present := map[string]bool{name: true}
+		r, err := c.poolGet(ctx, keyCommand(poolCmd), []string{name}, present)
+		if err != nil {
 			return nil, err
 		}
-		keys := make(map[string]string, len(byName))
-		for name, list := range byName {
-			keys[name] = strings.Join(list, ",")
+		if !present[name] {
+			continue
 		}
-		return keys, nil
-	}, targets...)
+		one, err := parsePropertyKeys(r.Stdout)
+		if err != nil {
+			return nil, err
+		}
+		if len(one) != 1 || one[name] == "" {
+			return nil, fmt.Errorf("invalid property keys for pool %q", name)
+		}
+		var native []string
+		for key := range strings.SplitSeq(one[name], ",") {
+			if model.IsUserProperty(key) {
+				user[key] = true
+			} else {
+				native = append(native, key)
+			}
+		}
+		keys[name] = strings.Join(native, ",")
+	}
+	if len(user) > 0 {
+		suffix := "," + strings.Join(slices.Sorted(maps.Keys(user)), ",")
+		for name := range keys {
+			keys[name] += suffix
+		}
+	}
+	return keys, nil
 }
 
 func (c Collector) properties(ctx context.Context, cmd, list string, targets []string, global bool) (propertyMap, error) {
@@ -159,7 +260,13 @@ func (c Collector) properties(ctx context.Context, cmd, list string, targets []s
 	if global {
 		operands, names = nil, nil // validate each block, intersect at join
 	}
-	r, err := c.run(ctx, append(strings.Fields(cmd+list), operands...))
+	var r runner.Result
+	var err error
+	if cmd == poolCmd && len(operands) > 0 {
+		r, err = c.poolGet(ctx, cmd+list, operands, names)
+	} else {
+		r, err = c.run(ctx, append(strings.Fields(cmd+list), operands...))
+	}
 	if err != nil {
 		if (cmd == targetCmd && !text) || global || !canFallback(ctx, err) || len(r.Stderr) == 0 {
 			return nil, err
@@ -297,6 +404,9 @@ func (c Collector) splitProperties(ctx context.Context, cmd string, names map[st
 					if len(text) > 0 && labels[n] == nil {
 						out.withheld[n] = true
 					}
+					if cmd == poolCmd {
+						maps.DeleteFunc(labels[n], func(k string, v model.Property) bool { return model.IsUserProperty(k) && v.Source == "default" })
+					}
 					maps.Copy(p, labels[n])
 					out.props[n] = p
 				}
@@ -318,7 +428,8 @@ func (c Collector) splitProperties(ctx context.Context, cmd string, names map[st
 
 // Use the old command only when replaying a recording without a key query.
 func (c Collector) allProperties(ctx context.Context, cmd string, names map[string]bool, targets ...string) (propertyResult, error) {
-	if rp := replayBackend(c.Runner); rp != nil && rp.Has(append(strings.Fields(cmd+"all"), targets...)) {
+	rp := replayBackend(c.Runner)
+	if rp != nil && rp.Has(append(strings.Fields(cmd+"all"), targets...)) {
 		return collect(ctx, c, cmd+"all", func(data []byte) (propertyResult, error) {
 			p, err := ParseProperties(data, names, nil)
 			if err != nil {
@@ -327,7 +438,13 @@ func (c Collector) allProperties(ctx context.Context, cmd string, names map[stri
 			return propertyResult{props: p}, nil
 		}, targets...)
 	}
-	keys, err := c.propertyKeys(ctx, cmd, targets...)
+	var keys map[string]string
+	var err error
+	if cmd == poolCmd && len(names) > 1 && (rp == nil || !rp.Has(strings.Fields(keyCommand(cmd)))) {
+		keys, err = c.poolKeys(ctx, names)
+	} else {
+		keys, err = c.propertyKeys(ctx, cmd, targets...)
+	}
 	if err != nil {
 		return propertyResult{}, err
 	}
@@ -815,6 +932,16 @@ func (c Collector) collectBase(ctx context.Context, scope string, needPoolProps 
 		pools            propertyResult
 		d2Names, names   map[string]bool
 	)
+	// Older targeted reports have no pool property commands.
+	if rp := replayBackend(c.Runner); rp != nil && needPoolProps && !rp.Has(strings.Fields(keyCommand(poolCmd))) {
+		needPoolProps = false
+		for name := range poolNames {
+			if rp.Has(append(strings.Fields(keyCommand(poolCmd)), name)) {
+				needPoolProps = true
+				break
+			}
+		}
+	}
 	tasks := c.baseTasks(i, poolNames, needPoolProps, &trees, &pools, &verWarn, &arcWarn)
 	scopePool, _, _ := strings.Cut(scope, "/")
 	if scope == "" || poolNames[scopePool] && runner.ValidDataset(scope) {
@@ -1086,7 +1213,7 @@ func (c Collector) Collect(ctx context.Context) (*model.Inventory, error) {
 // needed for report output, producing exact byte-identical report summaries.
 // Bookmarks are omitted because no report view reads Dataset.Bookmarks; full
 // Collect and legacy replays still populate them.
-func (c Collector) CollectReport(ctx context.Context, scope string) (*model.Inventory, error) {
+func (c Collector) CollectReport(ctx context.Context, scope string, includePoolProps bool) (*model.Inventory, error) {
 	probe := strings.Fields(datasetList2)
 	if scope != "" && runner.ValidDataset(scope) {
 		probe = append(probe, scope)
@@ -1094,7 +1221,8 @@ func (c Collector) CollectReport(ctx context.Context, scope string) (*model.Inve
 	if useLegacy(c.Runner, probe) {
 		return c.Collect(ctx)
 	}
-	i, names, err := c.collectBase(ctx, scope, false)
+	c.textRetries = new(int)
+	i, names, err := c.collectBase(ctx, scope, includePoolProps)
 	if err != nil || len(i.Pools) == 0 {
 		return i, err
 	}

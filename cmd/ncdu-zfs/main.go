@@ -196,7 +196,7 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 		return report.Files(out, tree, *asJSON)
 	}
 	if command == "report" {
-		i, err := c.CollectReport(ctx, scope)
+		i, err := c.CollectReport(ctx, scope, *asJSON)
 		if err != nil {
 			return err
 		}

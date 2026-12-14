@@ -210,6 +210,81 @@ func TestRecordedProperties(t *testing.T) {
 	}
 }
 
+func TestPoolPropertyDiscovery(t *testing.T) {
+	calls := 0
+	c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+		calls++
+		var out strings.Builder
+		for _, name := range []string{"media", "tank"} {
+			if len(a) > 6 && !slices.Contains(a[6:], name) {
+				continue
+			}
+			if a[4] == "name,property" {
+				// Without operands, only the first pool's key is listed.
+				key := name
+				if len(a) == 6 {
+					key = "media"
+				}
+				fmt.Fprintf(&out, "%s\tsize\n%s\tapp:%s\n", name, name, key)
+				continue
+			}
+			for key := range strings.SplitSeq(a[5], ",") {
+				source, value := "default", "-"
+				switch key {
+				case "size":
+					source, value = "-", "100"
+				case "app:" + name:
+					source, value = "local", name
+				}
+				fmt.Fprintf(&out, "%s\t%s\t%s\t%s\n", name, key, source, value)
+			}
+		}
+		return runner.Result{Stdout: []byte(out.String())}, nil
+	})}
+	names := map[string]bool{"media": true, "tank": true}
+	r, err := c.allProperties(t.Context(), poolCmd, names)
+	if err != nil || calls > 5 {
+		t.Fatalf("%d commands: %v", calls, err)
+	}
+	for name := range names {
+		p := r.props[name]
+		if p["app:"+name].Value != name || p["size"].Value != "100" || len(p) != 2 {
+			t.Errorf("%s: %v", name, p)
+		}
+	}
+}
+
+func TestPoolGetUsage(t *testing.T) {
+	for _, tc := range []struct {
+		diagnostic, present string
+		drop                bool
+	}{
+		{"missing pool name.", "tank", true},
+		{"Expected a list of vdevs in \"tank\", but got:\n\tmedia (unknown)", "tank", true},
+		{"missing pool name.", "tank\nmedia", false},
+		{"missing pool name.\npermission denied", "tank", false},
+		{"invalid property", "tank", false},
+	} {
+		c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+			if a[1] == "list" {
+				return runner.Result{Stdout: []byte(tc.present + "\n")}, nil
+			}
+			if slices.Contains(a, "media") {
+				return runner.Result{Exit: 2, Stderr: []byte(tc.diagnostic + "\n\nusage:\n\tget [-Hp] ...\n")}, nil
+			}
+			return runner.Result{Stdout: []byte("tank\tsize\t-\t100\n")}, nil
+		})}
+		names := []string{"tank", "media"}
+		if strings.HasPrefix(tc.diagnostic, "missing") {
+			slices.Reverse(names)
+		}
+		got, err := c.properties(t.Context(), poolCmd, "size", names, false)
+		if tc.drop && (err != nil || len(got) != 1 || got["tank"]["size"].Value != "100") || !tc.drop && err == nil {
+			t.Errorf("%q present %q: %v, %v", tc.diagnostic, tc.present, got, err)
+		}
+	}
+}
+
 func TestPropertyChurn(t *testing.T) {
 	for _, stage := range []string{"keys", "values", "explicit", "permission"} {
 		c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
@@ -222,11 +297,13 @@ func TestPropertyChurn(t *testing.T) {
 			}
 			switch {
 			case a[0] == "zpool" && a[4] == "name,property":
-				data := "tank\tsize\n"
-				if stage == "values" {
-					data += "gone	size\n"
-				} else if stage == "explicit" {
-					data += "gone	size\ngone	comment\n"
+				name := a[6]
+				if name == "gone" && (stage == "keys" || stage == "permission") {
+					return runner.Result{Exit: 1, Stderr: []byte("cannot open 'gone': no such pool\n")}, nil
+				}
+				data := name + "	size\n"
+				if name == "gone" && stage == "explicit" {
+					data += "gone	comment\n"
 				}
 				return runner.Result{Stdout: []byte(data)}, nil
 			case a[0] == "zpool" && stage == "explicit":
@@ -315,7 +392,7 @@ func TestTextCollection(t *testing.T) {
 				var b strings.Builder
 				switch {
 				case a[0] == "zpool" && a[4] == "name,property":
-					b.WriteString("tank\tsize\ntank\tcomment\ngone\tsize\ngone\tcomment\n")
+					fmt.Fprintf(&b, "%s\tsize\n%s\tcomment\n", a[6], a[6])
 				case a[0] == "zpool" && a[5] == "size":
 					b.WriteString("tank\tsize\t-\t100\ngone\tsize\t-\t80\n")
 				case a[0] == "zpool":
@@ -381,11 +458,23 @@ func TestTextCollection(t *testing.T) {
 }
 
 func TestMissingDiagnosticOperand(t *testing.T) {
-	c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
-		return runner.Result{Exit: 1, Stderr: []byte("cannot open 'tank/other': dataset does not exist\n"), Stdout: []byte("tank\ttype\t-\tfilesystem\n")}, nil
-	})}
-	if _, err := c.properties(t.Context(), fullCmd, "type", []string{"tank"}, false); !canFallback(t.Context(), err) {
-		t.Fatalf("unrelated diagnostic accepted: %v", err)
+	for _, tc := range []struct{ name, cmd, stderr string }{
+		{"unrelated", fullCmd, "cannot open 'tank/other': dataset does not exist\n"},
+		{"empty", fullCmd, ""},
+		{"target numbers require relist", targetCmd, "cannot open 'tank/home': dataset does not exist\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
+				return runner.Result{Exit: 1, Stderr: []byte(tc.stderr), Stdout: []byte("tank	type	-	filesystem\n")}, nil
+			})}
+			names := []string{"tank"}
+			if tc.cmd == targetCmd {
+				names = append(names, "tank/home")
+			}
+			if _, err := c.properties(t.Context(), tc.cmd, "type", names, false); !canFallback(t.Context(), err) {
+				t.Fatalf("expected exit error, got %v", err)
+			}
+		})
 	}
 }
 
@@ -556,7 +645,7 @@ func TestAmbiguousPropertyRows(t *testing.T) {
 			if tc.mode == "ui" || tc.mode == "pool" {
 				i, err = c.CollectUI(t.Context())
 			} else {
-				i, err = c.CollectReport(t.Context(), "")
+				i, err = c.CollectReport(t.Context(), "", false)
 			}
 			if tc.key == "" {
 				cmd := "zfs get"
@@ -1278,7 +1367,7 @@ func TestRunBoundedCapAndCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (Collector{Runner: rec}).CollectReport(t.Context(), ""); err != nil {
+	if _, err := (Collector{Runner: rec}).CollectReport(t.Context(), "", false); err != nil {
 		t.Fatalf("live recorded fallback: %v", err)
 	}
 	for range 20 {
@@ -1286,7 +1375,7 @@ func TestRunBoundedCapAndCancel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = (Collector{Runner: rp}).CollectReport(t.Context(), "")
+		_, err = (Collector{Runner: rp}).CollectReport(t.Context(), "", false)
 		rp.Close()
 		if err != nil {
 			t.Fatalf("replay diverged: %v", err)
@@ -1315,7 +1404,7 @@ func TestRunBoundedCapAndCancel(t *testing.T) {
 				return runner.Result{}, nil
 			}
 			return runner.Result{Exit: 1, Stderr: []byte("I/O error")}, nil
-		})}).CollectReport(t.Context(), "tank")
+		})}).CollectReport(t.Context(), "tank", false)
 		if (err != nil) != tc.wantErr {
 			t.Fatalf("scope %s: err=%v wantErr=%v", tc.mode, err, tc.wantErr)
 		}
