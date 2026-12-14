@@ -638,8 +638,10 @@ See OpenZFS tags `zfs-2.1.14`, `zfs-2.2.2`, `zfs-2.3.9`: `include/sys/fs/zfs.h`,
 The captures in `testdata/zpool` retain each release's first pool block with
 names, GUIDs and paths sanitized. A pre-split recording is not independent
 proof against substitution of an entire schema-correct block for a dataset
-that disappeared between the two reads. Re-record with split queries when
-provenance matters.
+that disappeared between the two reads. In old `get all` recordings, a user
+who can set user properties on a dataset can forge another unset user
+property on that same dataset, but not numbers or other datasets.
+Re-record with split queries when provenance matters.
 For `snapshots`, use the requested dataset name directly without a name scan.
 Missing properties are **unknown**, never zero. The model
 keeps value + source and distinguishes `-` (not applicable) from absent.

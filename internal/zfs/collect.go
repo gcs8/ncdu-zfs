@@ -153,42 +153,43 @@ func (c Collector) properties(ctx context.Context, cmd, list string, targets []s
 	for _, n := range targets {
 		names[n] = true
 	}
+	keys := strings.Split(list, ",")
+	text := textProperty(keys[0])
+	operands := targets
 	if global {
-		targets = nil
-		first, _, _ := strings.Cut(list, ",")
-		if cmd == fullCmd || first == "size" {
-			names = nil // unscoped numeric pools or old fallback: intersect after parsing
-		}
+		operands, names = nil, nil // validate each block, intersect at join
 	}
-	r, err := c.run(ctx, append(strings.Fields(cmd+list), targets...))
+	r, err := c.run(ctx, append(strings.Fields(cmd+list), operands...))
 	if err != nil {
-		if cmd != fullCmd || global || !canFallback(ctx, err) || len(r.Stderr) == 0 {
+		if (cmd == targetCmd && !text) || global || !canFallback(ctx, err) || len(r.Stderr) == 0 {
 			return nil, err
 		}
-		// OpenZFS still prints all surviving operands when a dataset
-		// vanishes again after the re-list. Account for each diagnostic.
+		// Account for each diagnostic before accepting surviving operands.
+		suffix := "': dataset does not exist"
+		if cmd == poolCmd {
+			suffix = "': no such pool"
+		}
 		for line := range strings.Lines(string(r.Stderr)) {
 			n, ok := strings.CutPrefix(trimLine(line), "cannot open '")
-			n, missing := strings.CutSuffix(n, "': dataset does not exist")
+			n, missing := strings.CutSuffix(n, suffix)
 			if !ok || !missing || !names[n] {
 				return nil, err
 			}
 			delete(names, n)
 		}
 	}
-	keys := strings.Split(list, ",")
 	props, err := ParseProperties(r.Stdout, names, keys)
 	if err != nil {
-		// Even a few retries can re-read thousands of datasets. Don't bisect
-		// a failed text batch with a large line surplus or shortfall. This
-		// heuristic can only withhold text, never accept or reject valid rows.
-		if textProperty(keys[0]) {
-			delta := bytes.Count(r.Stdout, []byte("\n")) - len(names)*len(keys)
-			if delta >= maxTextRetries || delta <= -maxTextRetries {
-				return nil, ctx.Err()
+		return nil, fmt.Errorf("parse %s%s: %w", cmd, list, err)
+	}
+	if text {
+		// A successful read accounts for every operand. Mark vanished names
+		// explicitly so a retry can distinguish them from untrusted text.
+		for _, n := range targets {
+			if _, present := props[n]; !present {
+				props[n] = nil
 			}
 		}
-		return nil, fmt.Errorf("parse %s%s: %w", cmd, list, err)
 	}
 	return props, nil
 }
@@ -290,7 +291,7 @@ func (c Collector) splitProperties(ctx context.Context, cmd string, names map[st
 				}
 				for _, n := range ch {
 					p := numbers[n]
-					if p == nil {
+					if label, read := labels[n]; p == nil || read && label == nil {
 						continue
 					}
 					if len(text) > 0 && labels[n] == nil {

@@ -211,7 +211,7 @@ func TestRecordedProperties(t *testing.T) {
 }
 
 func TestPropertyChurn(t *testing.T) {
-	for _, stage := range []string{"keys", "values", "permission"} {
+	for _, stage := range []string{"keys", "values", "explicit", "permission"} {
 		c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
 			cmd := strings.Join(a, " ")
 			if r, ok := baseStub(cmd); ok {
@@ -224,9 +224,16 @@ func TestPropertyChurn(t *testing.T) {
 			case a[0] == "zpool" && a[4] == "name,property":
 				data := "tank\tsize\n"
 				if stage == "values" {
-					data += "gone\tsize\n"
+					data += "gone	size\n"
+				} else if stage == "explicit" {
+					data += "gone	size\ngone	comment\n"
 				}
 				return runner.Result{Stdout: []byte(data)}, nil
+			case a[0] == "zpool" && stage == "explicit":
+				if a[len(a)-1] == "gone" {
+					return runner.Result{Exit: 1, Stderr: []byte("cannot open 'gone': no such pool\n")}, nil
+				}
+				return runner.Result{Stdout: []byte("tank	size	-	100\n")}, nil
 			case a[0] == "zpool":
 				return runner.Result{Stdout: []byte("tank\tsize\t-\t100\nnew\tsize\t-\t80\n")}, nil
 			case strings.HasPrefix(cmd, datasetList):
@@ -265,12 +272,10 @@ func TestTextRetryBudget(t *testing.T) {
 		keys[n] = fmt.Sprintf("type,used,app:label%d", j%2)
 	}
 	var calls atomic.Int32
-	var skew int
 	c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
 		if strings.HasPrefix(a[7], "app:") {
 			calls.Add(1)
-			// Invalid text at, above and below the expected line count.
-			return runner.Result{Stdout: bytes.Repeat([]byte("?\n"), (1+skew)*len(a[8:]))}, nil
+			return runner.Result{Stdout: bytes.Repeat([]byte("?\n"), len(a[8:]))}, nil
 		}
 		var b strings.Builder
 		for _, n := range a[8:] {
@@ -289,12 +294,98 @@ func TestTextRetryBudget(t *testing.T) {
 			t.Fatalf("lost counters or trusted text: %s", n)
 		}
 	}
-	for _, skew = range []int{-1, 1} {
-		calls.Store(0)
-		r, err = c.splitProperties(t.Context(), targetCmd, names, keys, "")
-		if err != nil || calls.Load() != 2 || len(r.withheld) != len(names) || len(r.props) != len(names) {
-			t.Fatalf("line skew %d: calls=%d, err=%v", skew, calls.Load(), err)
-		}
+}
+
+func TestTextCollection(t *testing.T) {
+	for _, mode := range []string{"vanished", "budget", "surplus"} {
+		t.Run(mode, func(t *testing.T) {
+			var calls atomic.Int32
+			var names []string
+			for j := range 32 {
+				names = append(names, fmt.Sprintf("tank/d%02d", j))
+			}
+			c := Collector{Runner: runFunc(func(_ context.Context, a []string) (runner.Result, error) {
+				cmd := strings.Join(a, " ")
+				if r, ok := baseStub(cmd); ok {
+					if cmd == poolList {
+						r.Stdout = append(r.Stdout, bytes.ReplaceAll(r.Stdout, []byte("tank"), []byte("gone"))...)
+					}
+					return r, nil
+				}
+				var b strings.Builder
+				switch {
+				case a[0] == "zpool" && a[4] == "name,property":
+					b.WriteString("tank\tsize\ntank\tcomment\ngone\tsize\ngone\tcomment\n")
+				case a[0] == "zpool" && a[5] == "size":
+					b.WriteString("tank\tsize\t-\t100\ngone\tsize\t-\t80\n")
+				case a[0] == "zpool":
+					calls.Add(1)
+					if mode == "budget" {
+						b.WriteString("?\n")
+					} else {
+						b.WriteString("tank\tcomment\tlocal\tkeep\n")
+						if mode != "vanished" {
+							b.WriteString("gone\tcomment\tlocal\tok\n")
+						}
+					}
+				case strings.HasPrefix(cmd, datasetList):
+					b.WriteString(strings.Join(names, "\n") + "\n")
+				case a[1] == "get":
+					text := textProperty(strings.Split(a[7], ",")[0])
+					if text {
+						calls.Add(1)
+					}
+					for _, n := range a[8:] {
+						if text && mode == "vanished" && n == "tank/d31" {
+							return runner.Result{Stdout: []byte(b.String()), Exit: 1, Stderr: []byte("cannot open 'tank/d31': dataset does not exist\n")}, nil
+						}
+						if text && (mode == "budget" || mode == "surplus" && n == "tank/d00") {
+							b.WriteString(strings.Repeat("?\n", 9))
+						}
+						for k := range strings.SplitSeq(a[7], ",") {
+							fmt.Fprintf(&b, "%s\t%s\t-\t10\n", n, k)
+						}
+					}
+				default:
+					return runner.Result{}, fmt.Errorf("unexpected %q", a)
+				}
+				return runner.Result{Stdout: []byte(b.String())}, nil
+			})}
+			i, err := c.CollectUI(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "vanished" {
+				if calls.Load() != 2 || len(i.Pools) != 1 || i.Pools[0].Props["comment"].Value != "keep" || len(i.Datasets) != 31 || i.Datasets["tank/d31"] != nil || i.Datasets["tank/d00"].Props["quantastor:name"].Value != "10" || strings.Contains(strings.Join(i.Warnings, " "), TextWarning) {
+					t.Fatalf("calls=%d pools=%d datasets=%d warnings=%v", calls.Load(), len(i.Pools), len(i.Datasets), i.Warnings)
+				}
+				return
+			}
+			if calls.Load() != 10 || len(i.Datasets) != 32 {
+				t.Fatalf("calls=%d datasets=%d", calls.Load(), len(i.Datasets))
+			}
+			if mode == "budget" {
+				if !strings.Contains(strings.Join(i.Warnings, " "), TextWarning+" (2): gone, tank") {
+					t.Fatal(i.Warnings)
+				}
+				return
+			}
+			// Four splits leave one unresolved pair. Every clean half must survive.
+			for _, n := range names[2:] {
+				if i.Datasets[n].Props["quantastor:name"].Value != "10" {
+					t.Fatalf("missing text for %s", n)
+				}
+			}
+		})
+	}
+}
+
+func TestMissingDiagnosticOperand(t *testing.T) {
+	c := Collector{Runner: runFunc(func(context.Context, []string) (runner.Result, error) {
+		return runner.Result{Exit: 1, Stderr: []byte("cannot open 'tank/other': dataset does not exist\n"), Stdout: []byte("tank\ttype\t-\tfilesystem\n")}, nil
+	})}
+	if _, err := c.properties(t.Context(), fullCmd, "type", []string{"tank"}, false); !canFallback(t.Context(), err) {
+		t.Fatalf("unrelated diagnostic accepted: %v", err)
 	}
 }
 
