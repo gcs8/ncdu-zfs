@@ -28,10 +28,57 @@ type Properties map[string]Property
 // an explicit dash from a property the command did not report.
 func Number(s string) *int64 { return NumberInto(new(int64), s) }
 
+type bytesOrString interface{ ~string | ~[]byte }
+
+func parseNumber[T bytesOrString](s T) (int64, bool) {
+	if len(s) == 0 {
+		return 0, false
+	}
+	if len(s) <= 18 {
+		var n int64
+		for i := 0; i < len(s); i++ {
+			d := s[i] - '0'
+			if d > 9 {
+				if i == 0 && len(s) > 1 && (s[0] == '+' || s[0] == '-') {
+					v, err := strconv.ParseInt(string(s), 10, 64)
+					if err != nil || v < 0 {
+						return 0, false
+					}
+					return v, true
+				}
+				return 0, false
+			}
+			n = n*10 + int64(d)
+		}
+		return n, true
+	}
+	v, err := strconv.ParseInt(string(s), 10, 64)
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v, true
+}
+
+// ParseNumber parses a nonnegative base-10 int64 without heap allocation.
+func ParseNumber(s string) (int64, bool) { return parseNumber(s) }
+
+// ParseNumberBytes parses a nonnegative base-10 int64 from raw bytes without allocation.
+func ParseNumberBytes(b []byte) (int64, bool) { return parseNumber(b) }
+
 // NumberInto and RatioInto let bulk parsers supply backing storage.
 func NumberInto(dst *int64, s string) *int64 {
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n < 0 {
+	n, ok := parseNumber(s)
+	if !ok {
+		return nil
+	}
+	*dst = n
+	return dst
+}
+
+// NumberIntoBytes parses raw decimal bytes into dst without copying to string.
+func NumberIntoBytes(dst *int64, b []byte) *int64 {
+	n, ok := parseNumber(b)
+	if !ok {
 		return nil
 	}
 	*dst = n
@@ -42,9 +89,72 @@ func (p Properties) Number(key string) *int64 { return Number(p[key].Value) }
 
 func Ratio(s string) *float64 { return RatioInto(new(float64), s) }
 
-func RatioInto(dst *float64, s string) *float64 {
-	n, err := strconv.ParseFloat(strings.TrimSuffix(s, "x"), 64)
+var pow10 = [...]float64{1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6}
+
+// parseRatio parses a nonnegative ratio (with optional trailing "x").
+// For <=15 digits and <=6 fractional digits both operands are exact in IEEE-754
+// float64, so a single division yields the exact same rounding as ParseFloat.
+func parseRatio[T bytesOrString](b T) (float64, bool) {
+	if len(b) > 0 && b[len(b)-1] == 'x' {
+		b = b[:len(b)-1]
+	}
+	if len(b) == 0 {
+		return 0, false
+	}
+	var mant uint64
+	digits, frac := 0, -1
+	fast := true
+	for i := 0; i < len(b); i++ {
+		c := b[i]
+		if c >= '0' && c <= '9' {
+			digits++
+			if digits > 15 {
+				fast = false
+				break
+			}
+			mant = mant*10 + uint64(c-'0')
+			if frac >= 0 {
+				frac++
+				if frac > 6 {
+					fast = false
+					break
+				}
+			}
+		} else if c == '.' && frac < 0 {
+			frac = 0
+		} else {
+			fast = false
+			break
+		}
+	}
+	if fast && digits > 0 {
+		if frac <= 0 {
+			return float64(mant), true
+		}
+		return float64(mant) / pow10[frac], true
+	}
+	n, err := strconv.ParseFloat(string(b), 64)
 	if err != nil || math.IsNaN(n) || math.IsInf(n, 0) || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func ParseRatioBytes(b []byte) (float64, bool) { return parseRatio(b) }
+
+func RatioInto(dst *float64, s string) *float64 {
+	n, ok := parseRatio(s)
+	if !ok {
+		return nil
+	}
+	*dst = n
+	return dst
+}
+
+// RatioIntoBytes parses raw ratio bytes into dst without copying to string.
+func RatioIntoBytes(dst *float64, b []byte) *float64 {
+	n, ok := parseRatio(b)
+	if !ok {
 		return nil
 	}
 	*dst = n
@@ -197,17 +307,86 @@ func (idx cloneIndex) add(s *Snapshot, name string) {
 	}
 }
 
+func parentName(name string) string {
+	if strings.HasSuffix(name, "/") || strings.Contains(name, "//") {
+		return path.Dir(name)
+	}
+	if idx := strings.LastIndexByte(name, '/'); idx > 0 {
+		return name[:idx]
+	}
+	return ""
+}
+
+func compareSnapTXG(a, b *Snapshot) int {
+	if a.CreateTXG == nil && b.CreateTXG == nil {
+		return 0
+	}
+	if a.CreateTXG == nil {
+		return 1
+	}
+	if b.CreateTXG == nil {
+		return -1
+	}
+	return cmp.Compare(*a.CreateTXG, *b.CreateTXG)
+}
+
+func snapsSorted(snaps []*Snapshot) bool {
+	for i := 1; i < len(snaps); i++ {
+		if compareSnapTXG(snaps[i-1], snaps[i]) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (i *Inventory) Link(snaps []*Snapshot, marks []Bookmark) {
 	for _, p := range i.Pools {
 		p.Root = i.Datasets[p.Name]
 	}
-	byName := make(map[string]*Snapshot, len(snaps))
-	for _, s := range snaps {
-		byName[s.Name] = s
-		name, _, _ := strings.Cut(s.Name, "@")
-		if d := i.Datasets[name]; d != nil {
-			d.Snapshots = append(d.Snapshots, s)
+	hasOrigins := false
+	for _, d := range i.Datasets {
+		if orig := d.Props["origin"].Value; orig != "" && orig != "-" {
+			hasOrigins = true
+			break
 		}
+	}
+	var byName map[string]*Snapshot
+	if hasOrigins && len(snaps) > 0 {
+		byName = make(map[string]*Snapshot, len(snaps))
+	}
+	// Group consecutive snapshots for the same dataset in one backing slice
+	// to avoid per-dataset slice growth allocations.
+	if len(snaps) > 0 {
+		buf := make([]*Snapshot, 0, len(snaps))
+		var cur *Dataset
+		var curName string
+		start := 0
+		flushRun := func() {
+			if cur == nil || start == len(buf) {
+				return
+			}
+			if len(cur.Snapshots) == 0 {
+				cur.Snapshots = buf[start:len(buf):len(buf)]
+			} else {
+				cur.Snapshots = append(cur.Snapshots, buf[start:]...)
+			}
+		}
+		for _, s := range snaps {
+			if byName != nil {
+				byName[s.Name] = s
+			}
+			name, _, _ := strings.Cut(s.Name, "@")
+			if name != curName {
+				flushRun()
+				curName = name
+				cur = i.Datasets[name]
+				start = len(buf)
+			}
+			if cur != nil {
+				buf = append(buf, s)
+			}
+		}
+		flushRun()
 	}
 	for _, b := range marks {
 		name, _, _ := strings.Cut(b.Name, "#")
@@ -215,30 +394,48 @@ func (i *Inventory) Link(snaps []*Snapshot, marks []Bookmark) {
 			d.Bookmarks = append(d.Bookmarks, b)
 		}
 	}
+	// Pre-count children per parent so child slices share one backing array.
+	childCount := make(map[*Dataset]int)
+	totalChildren := 0
+	for _, d := range i.Datasets {
+		if pname := parentName(d.Name); pname != "" {
+			if parent := i.Datasets[pname]; parent != nil && parent != d {
+				childCount[parent]++
+				totalChildren++
+			}
+		}
+	}
+	if totalChildren > 0 {
+		childBuf := make([]*Dataset, totalChildren)
+		offset := 0
+		for parent, n := range childCount {
+			parent.Children = childBuf[offset : offset : offset+n]
+			offset += n
+		}
+	}
 	clones := cloneIndex{}
 	for _, d := range i.Datasets {
-		if parent := i.Datasets[path.Dir(d.Name)]; parent != nil && parent != d {
-			parent.Children = append(parent.Children, d)
+		if pname := parentName(d.Name); pname != "" {
+			if parent := i.Datasets[pname]; parent != nil && parent != d {
+				parent.Children = append(parent.Children, d)
+			}
 		}
-		d.Origin = byName[d.Props["origin"].Value]
-		if d.Origin != nil {
-			clones.add(d.Origin, d.Name)
+		if byName != nil {
+			if orig := d.Props["origin"].Value; orig != "" && orig != "-" {
+				d.Origin = byName[orig]
+				if d.Origin != nil {
+					clones.add(d.Origin, d.Name)
+				}
+			}
 		}
-		slices.SortStableFunc(d.Snapshots, func(a, b *Snapshot) int {
-			if a.CreateTXG == nil && b.CreateTXG == nil {
-				return 0
-			}
-			if a.CreateTXG == nil {
-				return 1
-			}
-			if b.CreateTXG == nil {
-				return -1
-			}
-			return cmp.Compare(*a.CreateTXG, *b.CreateTXG)
-		})
+		if len(d.Snapshots) > 1 && !snapsSorted(d.Snapshots) {
+			slices.SortStableFunc(d.Snapshots, compareSnapTXG)
+		}
 	}
 	for _, d := range i.Datasets {
-		slices.SortFunc(d.Children, func(a, b *Dataset) int { return strings.Compare(a.Name, b.Name) })
+		if len(d.Children) > 1 {
+			slices.SortFunc(d.Children, func(a, b *Dataset) int { return strings.Compare(a.Name, b.Name) })
+		}
 	}
 }
 

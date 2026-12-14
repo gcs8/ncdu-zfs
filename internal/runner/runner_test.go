@@ -3,6 +3,7 @@ package runner
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -165,6 +166,7 @@ func TestRecording(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer rec.Close()
 	ctx := t.Context()
 	if _, err = rec.Run(ctx, []string{"echo", "blocked"}); err == nil {
 		t.Fatal("executed outside allowlist")
@@ -178,6 +180,16 @@ func TestRecording(t *testing.T) {
 	}
 	argv := []string{"zfs", "version"}
 	if _, err = rec.Run(ctx, argv); err != nil {
+		t.Fatal(err)
+	}
+	// An open reader of manifest.json must never see partial JSON across appends or Close.
+	mf, err := os.Open(filepath.Join(dir, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mf.Close()
+	var head [1]byte
+	if _, err := mf.Read(head[:]); err != nil {
 		t.Fatal(err)
 	}
 	// Saving another command must preserve a complete, replayable array.
@@ -202,6 +214,110 @@ func TestRecording(t *testing.T) {
 	if _, err = replay.Run(ctx, []string{"zpool", "version"}); err == nil {
 		t.Fatal("replay miss succeeded")
 	}
+	if err := rec.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	rest, err := io.ReadAll(mf)
+	if err != nil || !json.Valid(append(head[:], rest...)) {
+		t.Fatalf("open manifest reader saw invalid JSON: %v %q", err, append(head[:], rest...))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "manifest.jsonl")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("journal not cleaned up after Close: %v", err)
+	}
+	closed, err := NewReplay(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closed.Close()
+	if got, err := closed.Run(ctx, second); err != nil || got.Exit != 5 {
+		t.Fatalf("post-Close replay: %+v %v", got, err)
+	}
+	// Concurrent NewReplay across Record.Close must never observe zero entries.
+	okRunner := recordStub{}
+	for iter := range 60 {
+		cdir := filepath.Join(t.TempDir(), "c")
+		crec, err := NewRecord(cdir, okRunner, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := crec.Run(ctx, []string{"zfs", "version"}); err != nil {
+			t.Fatal(err)
+		}
+		stop := make(chan struct{})
+		var rwg sync.WaitGroup
+		miss := make(chan error, 5)
+		for range 4 {
+			rwg.Add(1)
+			go func() {
+				defer rwg.Done()
+				for {
+					rp, err := NewReplay(cdir, false)
+					if err != nil {
+						select {
+						case miss <- err:
+						default:
+						}
+						return
+					}
+					has := rp.Has([]string{"zfs", "version"})
+					rp.Close()
+					if !has {
+						select {
+						case miss <- errors.New("concurrent NewReplay observed zero entries"):
+						default:
+						}
+						return
+					}
+					select {
+					case <-stop:
+						return
+					default:
+					}
+				}
+			}()
+		}
+		if err := crec.Close(); err != nil {
+			close(stop)
+			rwg.Wait()
+			t.Fatalf("iter %d close: %v", iter, err)
+		}
+		close(stop)
+		rwg.Wait()
+		select {
+		case err := <-miss:
+			t.Fatalf("iter %d: %v", iter, err)
+		default:
+		}
+	}
+	// Finalization error must be returned by Close while retaining the recoverable journal.
+	fdir := filepath.Join(t.TempDir(), "fail")
+	frec, err := NewRecord(fdir, okRunner, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := frec.Run(ctx, []string{"zfs", "version"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fdir, "manifest.tmp"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := frec.Close(); !errors.Is(err, ErrRecord) {
+		t.Fatalf("Close did not surface finalization error: %v", err)
+	}
+	recovered, err := NewReplay(fdir, false)
+	if err != nil {
+		t.Fatalf("journal recovery after Close failure: %v", err)
+	}
+	defer recovered.Close()
+	if !recovered.Has([]string{"zfs", "version"}) {
+		t.Fatal("lost recorded entry after Close failure")
+	}
+}
+
+type recordStub struct{}
+
+func (recordStub) Run(context.Context, []string) (Result, error) {
+	return Result{Stdout: []byte("ok\n")}, nil
 }
 
 func TestRemoteZDB(t *testing.T) {
@@ -365,6 +481,7 @@ func TestWalkDiagnostics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer rec.Close()
 		check := func(r Runner) {
 			t.Helper()
 			res, err := Walk(t.Context(), r, args, parse)

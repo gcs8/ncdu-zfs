@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,22 +31,107 @@ type entry struct {
 var ErrRecord = errors.New("recording failed")
 
 type Record struct {
-	dir      string
-	next     Runner
-	sudo     bool
-	mu       sync.Mutex
-	count    int
-	manifest []byte
+	dir    string
+	next   Runner
+	sudo   bool
+	mu     sync.Mutex
+	count  int
+	log    *os.File
+	offset int64
 }
 
 func NewRecord(dir string, next Runner, sudo bool) (*Record, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
+	// Claim the directory with a valid empty manifest.json; never mutate it in
+	// place so concurrent readers and crashes never observe partial JSON.
 	if err := create(filepath.Join(dir, "manifest.json"), []byte("[]\n")); err != nil {
 		return nil, err
 	}
-	return &Record{dir: dir, next: next, sudo: sudo}, nil
+	f, err := os.OpenFile(filepath.Join(dir, "manifest.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	return &Record{dir: dir, next: next, sudo: sudo, log: f}, nil
+}
+
+// Close flushes the append-only journal into a final atomically renamed manifest.json.
+func (r *Record) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.log == nil {
+		return nil
+	}
+	closeErr := r.log.Close()
+	r.log = nil
+	logPath := filepath.Join(r.dir, "manifest.jsonl")
+	if r.count == 0 {
+		if err := errors.Join(closeErr, os.Remove(logPath)); err != nil {
+			return fmt.Errorf("%w: finalize manifest: %w", ErrRecord, err)
+		}
+		return nil
+	}
+	fail := func(err error) error {
+		return fmt.Errorf("%w: finalize manifest (journal retained at %s): %w", ErrRecord, logPath, errors.Join(closeErr, err))
+	}
+	raw, err := os.ReadFile(logPath)
+	if err != nil {
+		return fail(err)
+	}
+	entries, err := parseManifestLines(raw)
+	if err != nil {
+		return fail(err)
+	}
+	out, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		return fail(err)
+	}
+	out = append(out, '\n')
+	tmp := filepath.Join(r.dir, "manifest.tmp")
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return fail(err)
+	}
+	_, wErr := f.Write(out)
+	sErr := f.Sync()
+	cErr := f.Close()
+	if err := errors.Join(wErr, sErr, cErr); err != nil {
+		_ = os.Remove(tmp)
+		return fail(err)
+	}
+	if err := os.Rename(tmp, filepath.Join(r.dir, "manifest.json")); err != nil {
+		_ = os.Remove(tmp)
+		return fail(err)
+	}
+	if err := errors.Join(closeErr, os.Remove(logPath)); err != nil {
+		return fmt.Errorf("%w: finalize manifest: %w", ErrRecord, err)
+	}
+	return nil
+}
+
+func parseManifestLines(data []byte) ([]entry, error) {
+	var entries []entry
+	for len(data) > 0 {
+		var line []byte
+		if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
+			line, data = data[:nl], data[nl+1:]
+		} else {
+			// Ignore an incomplete trailing line without a newline terminator
+			// left by an abrupt crash mid-append.
+			break
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var e entry
+		if err := json.Unmarshal(line, &e); err != nil {
+			return nil, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, nil
 }
 
 // Recordings can contain private property values. Never follow an existing
@@ -86,6 +172,9 @@ func (r *Record) save(e entry, res Result) error {
 }
 
 func (r *Record) saveLocked(e entry, res Result, streamed bool) error {
+	if r.log == nil {
+		return ErrRecord
+	}
 	prefix := fmt.Sprintf("%04d", r.count)
 	e.Stdout, e.Stderr = prefix+".stdout", prefix+".stderr"
 	if !streamed {
@@ -96,28 +185,18 @@ func (r *Record) saveLocked(e entry, res Result, streamed bool) error {
 	if err := create(filepath.Join(r.dir, e.Stderr), res.Stderr); err != nil {
 		return err
 	}
-	// Encode just the new entry. Keep the prefix without the closing
-	// bracket so every atomic replacement is still a complete JSON array.
-	data, err := json.MarshalIndent(e, "  ", "  ")
+	// Append one JSON line in O(1) I/O per command; Close atomically renames
+	// the complete manifest.json array.
+	line, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	prefixJSON := r.manifest
-	if r.count == 0 {
-		prefixJSON = append(prefixJSON, '[')
-	} else {
-		prefixJSON = append(prefixJSON, ',')
-	}
-	prefixJSON = append(prefixJSON, "\n  "...)
-	prefixJSON = append(prefixJSON, data...)
-	tmp := filepath.Join(r.dir, "manifest.tmp")
-	if err = create(tmp, append(prefixJSON, "\n]\n"...)); err != nil {
+	line = append(line, '\n')
+	if _, err = r.log.WriteAt(line, r.offset); err != nil {
+		_ = r.log.Truncate(r.offset)
 		return err
 	}
-	if err = os.Rename(tmp, filepath.Join(r.dir, "manifest.json")); err != nil {
-		return err
-	}
-	r.manifest = prefixJSON
+	r.offset += int64(len(line))
 	r.count++
 	return nil
 }
@@ -151,14 +230,36 @@ func (r *Replay) Has(a []string) bool {
 	return ok
 }
 
-func (r *Replay) load() error {
+func (r *Replay) readManifest() ([]entry, error) {
 	data, err := r.root.ReadFile("manifest.json")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var entries []entry
 	if err = json.Unmarshal(data, &entries); err != nil {
-		return fmt.Errorf("manifest: %w", err)
+		return nil, fmt.Errorf("manifest: %w", err)
+	}
+	return entries, nil
+}
+
+func (r *Replay) load() error {
+	entries, err := r.readManifest()
+	if err != nil {
+		return err
+	}
+	// If manifest.json is still empty, load any entries from an active or
+	// interrupted append-only manifest.jsonl journal. If the journal vanished
+	// concurrently with Record.Close publishing manifest.json, re-read it.
+	if len(entries) == 0 {
+		if logData, lErr := r.root.ReadFile("manifest.jsonl"); lErr == nil {
+			if entries, err = parseManifestLines(logData); err != nil {
+				return fmt.Errorf("manifest.jsonl: %w", err)
+			}
+		} else if !errors.Is(lErr, os.ErrNotExist) {
+			return lErr
+		} else if entries, err = r.readManifest(); err != nil {
+			return err
+		}
 	}
 	for _, e := range entries {
 		if err = checkBuffered(e.Argv, r.sudo); err != nil && checkFind(e.Argv) != nil {

@@ -167,9 +167,26 @@ func TestReplay(t *testing.T) {
 	for i := 1; i <= 3; i++ {
 		_, _ = (zfs.Collector{Runner: rec}).DryRun(cctx, "tank/f", "s1", fmt.Sprintf("s%d", i))
 	}
+	if err := rec.Close(); err != nil {
+		t.Fatal(err)
+	}
 	var out bytes.Buffer
 	if err := run(t.Context(), []string{"--replay", cancelDir, "snapshots", "tank/f"}, &out); !errors.Is(err, context.Canceled) || errors.Is(err, runner.ErrNotRecorded) {
 		t.Fatalf("CLI replay of canceled snapshots: %v", err)
+	}
+	// CLI must surface Record.Close finalization errors rather than exiting 0 with empty manifest.json.
+	binDir := t.TempDir()
+	recDir := filepath.Join(t.TempDir(), "rec")
+	if err := os.WriteFile(filepath.Join(binDir, "zpool"), []byte("#!/bin/sh\n: > \""+filepath.Join(recDir, "manifest.tmp")+"\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binDir, "zfs"), []byte("#!/bin/sh\necho zfs-2.2.2\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+":/usr/bin:/bin")
+	out.Reset()
+	if err := run(t.Context(), []string{"--record", recDir, "report", "--json"}, &out); !errors.Is(err, runner.ErrRecord) {
+		t.Fatalf("CLI did not surface Record.Close failure: %v", err)
 	}
 }
 
