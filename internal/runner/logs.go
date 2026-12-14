@@ -23,6 +23,7 @@ type logPlan struct {
 }
 
 func (p *logPlan) matches(q Inspection) bool { q.logs = nil; return q == p.query }
+func (q Inspection) History() bool           { return q.Flag == block.CommandHistory || q.Flag == "-h" }
 func (q Inspection) Logs() bool              { return q.logs != nil }
 func (q Inspection) LogTarget() (block.Target, string) {
 	if q.logs == nil {
@@ -66,7 +67,7 @@ func (q Inspection) PlanLog(ctx context.Context, r Runner, host, build, guid str
 		if _, err := base.ObjectRead(ctx, r, target, Selection{}); err != nil {
 			return none, err
 		}
-	case "-h":
+	case "-h", block.CommandHistory:
 		if target != (block.Target{}) || guid != "" {
 			return none, errDenied
 		}
@@ -113,13 +114,13 @@ func (q Inspection) ReadLog(ctx context.Context, r Runner) (*block.Logs, Inspect
 		}
 	}
 	p := q.logs
-	d := block.LogDecoder{Flag: q.Flag, Target: p.target, Build: p.build}
+	d := block.LogDecoder{Flag: q.Flag, Pool: q.Pool, Target: p.target, Build: p.build}
 	budget := 4 << 20
-	if q.Flag == "-h" {
+	if q.History() {
 		budget = block.MaxHistoryBytes
 	}
 	if _, err = q.inspect(ctx, r, a, d.Line, &budget, block.MaxCensusLine); err != nil {
-		if q.Flag == "-h" && errors.Is(err, context.DeadlineExceeded) {
+		if q.History() && errors.Is(err, context.DeadlineExceeded) {
 			return nil, none, fmt.Errorf("history incomplete, not cached: %w", err)
 		}
 		if errors.Is(err, block.ErrFrame) {

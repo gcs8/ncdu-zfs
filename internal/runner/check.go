@@ -22,9 +22,28 @@ func Check(argv []string) error {
 
 var errDenied = errors.New("command outside read-only allowlist")
 
+func isCommandHistory(a []string) bool {
+	if len(a) == 5 && a[0] == "sudo" && a[1] == "-n" {
+		a = a[2:]
+	}
+	return len(a) == 3 && a[0] == "zpool" && a[1] == "history" && validPool(a[2])
+}
+
+// History is allowlisted only for a sealed stream. Never buffer, record or
+// replay its raw stdout, even when called outside the evidence collector.
+func checkBuffered(a []string, sudo bool) error {
+	if isCommandHistory(a) {
+		return errDenied
+	}
+	return check(a, sudo)
+}
+
 func check(a []string, sudo bool) error {
 	if len(a) < 2 || slices.ContainsFunc(a, func(s string) bool { return strings.ContainsAny(s, "\x00\r\n") }) {
 		return errDenied
+	}
+	if isCommandHistory(a) && (a[0] != "sudo" || sudo) {
+		return nil
 	}
 	if a[0] == "sudo" {
 		if !sudo || a[1] != "-n" || len(a) < 4 || !(a[2] == "test" || a[2] == "zdb" || a[2] == "zfs" && a[3] == "diff") {

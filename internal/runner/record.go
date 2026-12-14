@@ -59,7 +59,7 @@ func create(name string, data []byte) error {
 }
 
 func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
-	if err := check(a, r.sudo); err != nil {
+	if err := checkBuffered(a, r.sudo); err != nil {
 		return Result{}, err
 	}
 	e := entry{Argv: append([]string(nil), a...), Timestamp: time.Now().UTC()}
@@ -151,7 +151,7 @@ func (r *Replay) load() error {
 		return fmt.Errorf("manifest: %w", err)
 	}
 	for _, e := range entries {
-		if err = check(e.Argv, r.sudo); err != nil && checkFind(e.Argv) != nil {
+		if err = checkBuffered(e.Argv, r.sudo); err != nil && checkFind(e.Argv) != nil {
 			return fmt.Errorf("manifest: %w", err)
 		}
 		r.entries[strings.Join(e.Argv, "\x00")] = e
@@ -160,7 +160,7 @@ func (r *Replay) load() error {
 }
 
 func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
-	if err := check(a, r.sudo); err != nil {
+	if err := checkBuffered(a, r.sudo); err != nil {
 		return Result{}, err
 	}
 	if err := ctx.Err(); err != nil {

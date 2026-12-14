@@ -243,7 +243,13 @@ func TestPartialHistoryNotCached(t *testing.T) {
   touch "$LAB/refresh"
  fi`
 	logPanel(t, script, func(t *testing.T, m *browser, press func(string)) {
-		for _, k := range []string{"E", "H", "enter", "enter"} {
+		for _, k := range []string{"E", "H"} {
+			press(k)
+		}
+		if m.evidence.plan.Query.Flag != "history" {
+			t.Fatal("H did not plan command history", m.notice)
+		}
+		for _, k := range []string{"I", "enter", "enter"} {
 			press(k)
 		}
 		first := m.evidence.data
@@ -257,6 +263,7 @@ func TestPartialHistoryNotCached(t *testing.T) {
 			t.Fatal("partial history displayed or not reported", m.notice)
 		}
 		press("H")
+		press("I")
 		if !m.evidence.cached || !m.evidence.data.At.Equal(first.At) || len(m.evidence.data.Logs.Events) != 1 {
 			t.Fatal("partial read replaced good cache")
 		}

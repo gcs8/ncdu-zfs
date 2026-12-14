@@ -11,7 +11,7 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/report"
 )
 
-const logKeys = "z intent header   Z counts after z   H pool history"
+const logKeys = "z intent   Z counts after z   H commands   I internal (TXG) after H"
 
 func (m *browser) logRows() []string {
 	p := m.evidence
@@ -52,7 +52,10 @@ func (m *browser) logRows() []string {
 		"Host time (zone unknown) · categories, not proof of success.",
 		"Not an audit trail. First and last follow print order.",
 	}
-	if strings.HasPrefix(p.plan.Build, "zfs-2.1.") {
+	commands := p.flag == block.CommandHistory
+	if commands {
+		rows = append(rows, "Command history · I to plan internal events (TXG).")
+	} else if strings.HasPrefix(p.plan.Build, "zfs-2.1.") {
 		rows = append(rows, "2.1 prints only dated commands and legacy internal events.")
 	}
 	if h.All.Count == 0 {
@@ -72,7 +75,15 @@ func (m *browser) logRows() []string {
 	if older := h.All.Count - len(log.Events); older > 0 {
 		rows = append(rows, fmt.Sprintf("%d older events summarized, not listed", older))
 	}
-	rows = append(rows, "Newest printed entry first.", fmt.Sprintf("%-19s  %20s  %s", "HOST TIME", "TXG", "CATEGORY"))
+	rows = append(rows, "Newest printed entry first.")
+	if commands {
+		rows = append(rows, "HOST TIME            CATEGORY")
+		for _, e := range slices.Backward(log.Events) {
+			rows = append(rows, e.Time+"  "+e.Category)
+		}
+		return rows
+	}
+	rows = append(rows, fmt.Sprintf("%-19s  %20s  %s", "HOST TIME", "TXG", "CATEGORY"))
 	for _, e := range slices.Backward(log.Events) {
 		txg := "?"
 		if e.TXG != nil {

@@ -49,6 +49,9 @@ Allowed:
   contains `n` (dry run) and the argv contains no other subcommand-like
   arguments. `zfs destroy -nvp pool/ds@a%b` is the only form the code builds.
   Anything else is rejected.
+- `zpool history POOL` only, or `sudo -n zpool history POOL` with
+  `--sudo`. Require one validated pool and a sealed streaming plan. No
+  flags, dataset arguments, buffered execution, recording or replay.
 - `zpool list`, `zpool get`, `zpool status`, `zpool version`. For meters
   allow `zpool status -t P` and only `zpool iostat FLAGS P 1 1` with
   `-Hpvy`, `-Hpvly`, `-Hpvqy`, `-Hpvry` or `-Hpvwy`. These skip the first
@@ -85,7 +88,7 @@ may choose to copy (clearly labelled).
 ## Pool evidence boundary
 
 M6a-2 uses a streaming-only runner separate from ordinary buffered `Run`.
-Prefix every inspection with `zdb -U CACHE -P` (optional leading `sudo -n`
+Prefix every zdb inspection with `zdb -U CACHE -P` (optional leading `sudo -n`
 only when explicitly enabled). Use the same cache resolver as M4. `CACHE`
 is a clean absolute path, with `-`/empty mapped to `/etc/zfs/zpool.cache`.
 Require `test -f` and `test -s` on the inspected host, never `-e` or `-p`.
@@ -211,22 +214,26 @@ comparison covers upstream 2.1.14, 2.2.2 and 2.3.9, not every vendor patch.
 
 ### Intent and history boundary
 
-`E` offers three streaming-only actions, never meters. Each requires its
+`E` offers four streaming-only log actions, never meters. Each requires its
 own fully visible plan and two Enter presses. Recheck the host/backend,
-ZFS build, pool GUID and cache path at plan time and around the read.
+ZFS build, pool GUID and (for zdb) cache path at plan time and around the read.
 For a dataset also check the name, GUID, objset ID and type. Refuse
-record/replay and cacheless access. No `-iii`, `-hh`, aliases or `-v`.
+record/replay and cacheless zdb access. No `-iii`, `-hh`, aliases or `-v`.
 
 | Read | Time ceiling | Stream | Line before trimming | Records |
 | --- | ---: | ---: | ---: | --- |
 | `-i`, `-ii` | 30 s | 4 MiB | 4 KiB | Refuse over 16,384 |
-| `-h` | 120 s | 256 MiB | 4 KiB | Summarize all, list newest 16,384 |
+| `H`: `zpool history P` | 60 s | 64 MiB | 4 KiB | 1,000,000 lines including framing; list newest 16,384 events |
+| `I`: `-h P` | 60 s | 64 MiB | 4 KiB | Summarize all, list newest 16,384 |
 
-A shorter `--zdb-timeout` still applies. These limits do not bound source
+The smaller timeout wins: `--timeout` (default 30 s) for `H`,
+`--zdb-timeout` for zdb. These limits do not bound source
 I/O or memory. Discard incomplete reads without showing partial totals or
 replacing the previous private snapshot. The sanitized cache still has a
-4 MiB ceiling. History uses a new cache key because older snapshots lack
-summaries. Intent-log keys are unchanged.
+4 MiB ceiling per source. `commands-v1` and `logs-v3` isolate the two
+history views from each other and prior history caches. Intent-log keys
+are unchanged. Ticket expiry gates planning, refresh and dispatch only,
+never the post-read identity and version checks.
 
 * `z`: `-i D` on a filesystem or volume (`P/` for the root, never bare
   `P`). Match the dataset header even if the log BP is a hole. Keep the
@@ -239,8 +246,14 @@ summaries. Intent-log keys are unchanged.
   by type. 2.1 stops at `TX_WRITE2`; 2.2 and 2.3 add four types through
   `TX_CLONE_RANGE`. A checkpoint can suppress parsing. zdb ignores the
   return from `zil_parse`: printed counts need not cover the whole chain.
-* `H`: `-h P` projects the host wall clock (zone unknown), optional TXG
-  and a fixed event category. 2.1 prints dated commands and legacy internal
+* `H`: `zpool history P` runs as the login user unless `--sudo` selects
+  `sudo -n` up front. Never escalate on failure or print stderr. Require
+  the exact `History for 'P':` header, then a host timestamp and nonempty
+  command per line. Accept a final blank separator. Only match a fixed
+  verb for the printed tool (`zpool` or `zfs`); otherwise use `other`.
+  Discard command text immediately. No TXG or zdb cache dependency.
+* `I` from the `H` plan or result: `-h P` projects the host wall clock
+  (zone unknown), optional TXG and a fixed event category. 2.1 prints dated commands and legacy internal
   events only. 2.2 and 2.3 add named events and ioctl records. Their
   printers allow missing times, but the writers timestamp records.
   Require a date on every event, including cached events, to reject
@@ -255,12 +268,19 @@ summaries. Intent-log keys are unchanged.
   state nor the lost-record counter. Treat this
   as a view of printed lines, not a complete or authenticated audit trail.
 
-On a disposable Linux 2.2.2 file-backed pool, 10,000 property changes
-produced 20,045 printed events in 10,789,289 bytes. The local `-h` pipeline
-took 1.58 s. At that mix, 170,000 printed events would take about 87 MiB;
-internal events and ioctl bodies can expand a command history further.
-At the measured 6.5 MiB/s, 256 MiB would take about 39 s. The 120 s ceiling
-allows for slower devices and SSH. These are reader budgets, not guarantees.
+Both sources use the same ring and whole-stream summaries. Remote reads
+use a dedicated SSH connection with an EOF watchdog or, with `--sudo`,
+a controlling PTY. The two commands never fall back to each other.
+
+On a large TrueNAS SCALE 25.10 / OpenZFS 2.3.9 pool, `zpool history`
+printed 18,613,427 bytes in 169,820 lines in 5 s. The limits leave room
+for longer command streams and slower SSH links without moving gigabytes.
+`zdb -h` took 29 s locally for 1,100,695,664 bytes, 35,167,380 lines and
+1,108,504 dated events. Roughly 34 million lines were indented ioctl data.
+The old 256 MiB ceiling took 71 s to reach over SSH. `zpool history -i`
+also printed 1,102,286,614 bytes (35,353,120 lines); `-il` printed about
+1.13 GB. Neither is an allowed alternative. Charge skipped bodies against
+the 64 MiB limit so the internal view fails early on such pools.
 
 | OpenZFS | ZIL printers | Increasing sequence | History printer |
 | --- | --- | --- | --- |

@@ -11,7 +11,9 @@ import (
 
 const (
 	MaxLogRecords   = 16384 // hard limit for ZIL records; retention window for history
-	MaxHistoryBytes = 256 << 20
+	MaxHistoryBytes = 64 << 20
+	MaxCommandLines = 1_000_000
+	CommandHistory  = "history" // zpool subcommand, never a zdb flag
 )
 
 var logBuild = regexp.MustCompile(`^zfs-2\.(?:1\.14|2\.2|3\.9)(?:[-+][A-Za-z0-9.+_~-]+)?$`)
@@ -67,32 +69,37 @@ func (s *EventStats) add(e Event) {
 
 func (h *History) add(e Event) {
 	h.All.add(e)
-	// Only category()'s fixed vocabulary reaches this map.
+	// Only the fixed category vocabulary reaches this map.
 	s := h.ByCategory[e.Category]
 	s.add(e)
 	h.ByCategory[e.Category] = s
 }
 
 type LogDecoder struct {
-	Flag, Build string
-	Target      Target
-	result      Logs
-	zil         censusZIL
-	lastSeq     uint64
-	remap       bool
-	next        int // oldest slot once the history ring is full
-	ioctl       int
+	Flag, Build, Pool string
+	Target            Target
+	lines             int
+	footer            bool
+	result            Logs
+	zil               censusZIL
+	lastSeq           uint64
+	remap             bool
+	next              int // oldest slot once the history ring is full
+	ioctl             int
 }
 
 func (d *LogDecoder) Line(row []byte) error {
 	if len(row) > MaxCensusLine {
 		return ErrLimit
 	}
-	if len(row) == 0 {
-		return nil
-	}
 	if bytes.ContainsAny(row, "\x00\r\n") {
 		return ErrFrame
+	}
+	if d.Flag == CommandHistory {
+		return d.command(row)
+	}
+	if len(row) == 0 {
+		return nil
 	}
 	if d.Flag == "-h" {
 		return d.event(row)
@@ -160,7 +167,7 @@ func (d *LogDecoder) Line(row []byte) error {
 }
 
 func (d *LogDecoder) Finish() (*Logs, error) {
-	if d.Flag == "-h" {
+	if d.Flag == "-h" || d.Flag == CommandHistory {
 		// Linearize the wrapped tail once, in place. No sorting by clock.
 		if d.next != 0 {
 			events := d.result.Events
@@ -198,8 +205,8 @@ func (l *Logs) Valid(flag, build string) bool {
 		return false
 	}
 	v := l.Intent
-	if flag == "-h" {
-		return v == nil && l.History.valid(l.Events)
+	if flag == "-h" || flag == CommandHistory {
+		return v == nil && l.History.valid(l.Events, flag == CommandHistory)
 	}
 	if flag != "-i" && flag != "-ii" || v == nil || v.Creation == 0 || l.Events != nil || l.History != nil {
 		return false
@@ -223,13 +230,16 @@ func (l *Logs) Valid(flag, build string) bool {
 }
 
 // Reconcile cached summaries with everything still observable in the ring.
-func (h *History) valid(events []Event) bool {
-	if h == nil || events == nil || h.ByCategory == nil || len(h.ByCategory) > len(categories) || len(events) != min(h.All.Count, MaxLogRecords) {
+func (h *History) valid(events []Event, commands bool) bool {
+	if h == nil || events == nil || h.ByCategory == nil || len(events) != min(h.All.Count, MaxLogRecords) {
+		return false
+	}
+	if commands && (h.All.Count >= MaxCommandLines || h.All.FirstTXG != nil || h.All.LastTXG != nil) {
 		return false
 	}
 	tail := History{ByCategory: make(map[string]EventStats)}
 	for _, e := range events {
-		if !wallClock(e.Time) || !slices.Contains(categories, e.Category) {
+		if !wallClock(e.Time) || !validCategory(e.Category, commands) || commands && e.TXG != nil {
 			return false
 		}
 		tail.add(e)
@@ -239,7 +249,8 @@ func (h *History) valid(events []Event) bool {
 	}
 	total := 0
 	for k, s := range h.ByCategory {
-		if !slices.Contains(categories, k) || s.Count <= 0 || !s.covers(tail.ByCategory[k]) {
+		if !validCategory(k, commands) || commands && (s.FirstTXG != nil || s.LastTXG != nil) ||
+			s.Count <= 0 || !s.covers(tail.ByCategory[k]) {
 			return false
 		}
 		total += s.Count
@@ -255,6 +266,9 @@ func (s EventStats) covers(tail EventStats) bool {
 	// Even the shortest framed event needs a timestamp, space, byte and LF.
 	if s.Count < tail.Count || s.Count > MaxHistoryBytes/22 || !wallClock(s.First) || !wallClock(s.Last) ||
 		(s.FirstTXG == nil) != (s.LastTXG == nil) {
+		return false
+	}
+	if s.Count == 1 && (s.First != s.Last || !sameTXG(s.FirstTXG, s.LastTXG)) {
 		return false
 	}
 	if tail.Count > 0 && s.Last != tail.Last || tail.LastTXG != nil && !sameTXG(s.LastTXG, tail.LastTXG) {
@@ -278,6 +292,73 @@ var legacyEvent = regexp.MustCompile(`^\[internal ([a-z_ ]+) txg:([0-9]+)\](?: |
 var namedEvent = regexp.MustCompile(`^\[txg:([0-9]+)\] (.+)$`)
 var ioctlErr = regexp.MustCompile(`^    errno: -?[0-9]+$`)
 
+var poolVerbs = []string{"create", "import", "export", "upgrade", "scrub", "replace", "attach", "detach", "add", "remove", "online", "offline", "clear", "set", "split"}
+var fsVerbs = []string{"snapshot", "destroy", "create", "rename", "set", "inherit", "clone", "promote", "receive", "send", "rollback", "hold", "release", "bookmark", "allow"}
+
+func validCategory(k string, commands bool) bool {
+	if commands {
+		return k == "other" || slices.Contains(poolVerbs, k) || slices.Contains(fsVerbs, k)
+	}
+	return slices.Contains(categories, k)
+}
+
+func commandCategory(command []byte) string {
+	tool, args, _ := bytes.Cut(command, []byte(" "))
+	var verbs []string
+	switch string(tool) {
+	case "zpool":
+		verbs = poolVerbs
+	case "zfs":
+		verbs = fsVerbs
+	default:
+		return "other"
+	}
+	verb, _, _ := bytes.Cut(bytes.TrimLeft(args, " "), []byte(" "))
+	for _, k := range verbs {
+		if string(verb) == k {
+			return k
+		}
+	}
+	return "other"
+}
+
+// zpool history prints one exact pool header, dated commands and a final
+// blank separator. Never interpret command arguments as internal records.
+func (d *LogDecoder) command(row []byte) error {
+	d.lines++
+	if d.lines > MaxCommandLines {
+		return ErrLimit
+	}
+	if d.result.History == nil {
+		if d.lines != 1 || d.Pool == "" || string(row) != "History for '"+d.Pool+"':" {
+			return ErrFrame
+		}
+		d.startHistory()
+		return nil
+	}
+	if d.footer {
+		return ErrFrame
+	}
+	if len(row) == 0 {
+		d.footer = true
+		return nil
+	}
+	if len(row) < 21 || row[19] != ' ' || !wallClock(string(row[:19])) {
+		return ErrFrame
+	}
+	command := bytes.TrimLeft(row[20:], " \t")
+	if len(command) == 0 {
+		return ErrFrame
+	}
+	d.addEvent(Event{Time: string(row[:19]), Category: commandCategory(command)})
+	return nil
+}
+
+func (d *LogDecoder) startHistory() {
+	d.result.History = &History{ByCategory: make(map[string]EventStats)}
+	d.result.Events = make([]Event, 0, MaxLogRecords)
+}
+
 // dump_history prints unescaped strings. Accept only framed events and
 // discard indented ioctl bodies in place. Never resynchronize past an
 // unframed continuation or infer a TXG from a command's arguments.
@@ -286,8 +367,7 @@ func (d *LogDecoder) event(row []byte) error {
 		if string(row) != "History:" {
 			return ErrFrame
 		}
-		d.result.History = &History{ByCategory: make(map[string]EventStats)}
-		d.result.Events = make([]Event, 0, MaxLogRecords)
+		d.startHistory()
 		return nil
 	}
 	if bytes.HasPrefix(row, []byte("    ")) {
@@ -360,6 +440,11 @@ func (d *LogDecoder) event(row []byte) error {
 		}
 		e.TXG = &n
 	}
+	d.addEvent(e)
+	return nil
+}
+
+func (d *LogDecoder) addEvent(e Event) {
 	d.result.History.add(e)
 	if len(d.result.Events) < MaxLogRecords {
 		d.result.Events = append(d.result.Events, e)
@@ -367,7 +452,6 @@ func (d *LogDecoder) event(row []byte) error {
 		d.result.Events[d.next] = e
 		d.next = (d.next + 1) % MaxLogRecords
 	}
-	return nil
 }
 
 var categories = []string{"create", "snapshot", "destroy", "set property", "import", "export", "scrub", "upgrade", "other"}

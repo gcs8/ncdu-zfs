@@ -35,6 +35,19 @@ func (c Collector) PlanEvidence(ctx context.Context, p EvidencePlan, ordinal int
 	case *runner.Record, *runner.Replay:
 		return p, runner.ErrEvidenceMode
 	}
+	// Command history uses the kernel, not a device cache. Bind the same
+	// live pool and build even when cachefile=none or the cache is private.
+	if q.Flag == block.CommandHistory {
+		if runner.Check([]string{"zpool", "history", q.Pool}) != nil {
+			return p, errIdentity
+		}
+		guid, err := c.poolValue(ctx, q.Pool, "guid")
+		if err != nil || guid != q.GUID {
+			return p, errIdentity
+		}
+		err = c.bindLog(ctx, &p)
+		return p, err
+	}
 	logRead := q.Logs() || q.Flag == "-i" || q.Flag == "-h" || q.Flag == "-ii"
 	if !q.Logs() && q.Flag == "-ii" {
 		return p, errLogHeader
@@ -96,7 +109,7 @@ func (c Collector) bindLog(ctx context.Context, p *EvidencePlan) error {
 		return errors.New("ZFS version changed or unavailable; refresh inventory")
 	}
 	var target block.Target
-	if q.Flag != "-h" {
+	if !q.History() {
 		target, err = c.objset(ctx, BlockScope{Name: p.Dataset, GUID: p.DatasetGUID, Volume: p.Volume, Build: p.Build})
 		if err != nil {
 			return errIdentity

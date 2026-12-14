@@ -481,6 +481,70 @@ func TestIntentTicketExpiry(t *testing.T) {
 	})
 }
 
+func TestHistoryCacheVersions(t *testing.T) {
+	dir := logLab(t)
+	script := `#!/bin/sh
+ case "$1" in
+  get) case "$5" in guid) echo 1000;; cachefile) echo "$LAB/cache";; esac;;
+  history) if test -e "$LAB/deny"; then echo 'private: permission denied' >&2; exit 1; fi
+  echo "History for 'tank':"
+  echo '2025-01-01.01:01:01 zfs clone private/dataset@snap tank/log'
+  echo;; esac`
+	if err := os.WriteFile(filepath.Join(dir, "zpool"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := Collector{Runner: runner.Local{}}
+	ctx := t.Context()
+	for _, flag := range []string{"-h", "history"} {
+		if flag == "history" {
+			if err := os.Remove(filepath.Join(dir, "cache")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p, err := c.PlanEvidence(ctx, EvidencePlan{Build: "zfs-2.2.2", Query: runner.Inspection{Pool: "tank", GUID: "1000", Flag: flag}}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if flag == "-h" {
+			root := filepath.Join(dir, "ncdu-zfs", "1000")
+			if err := os.MkdirAll(root, 0700); err != nil {
+				t.Fatal(err)
+			}
+			for _, version := range []string{"logs-v1-", "logs-v2-"} {
+				old := version + p.file()[strings.LastIndexByte(p.file(), '-')+1:]
+				if err := os.WriteFile(filepath.Join(root, old), []byte("obsolete"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if got, err := p.Cached(); err != nil || got != nil {
+			t.Fatal("reused obsolete or other source", err)
+		}
+		e, _, err := c.RunEvidence(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = p.Save(e); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.Cached(); err != nil || got == nil {
+			t.Fatal("missing fresh cache", err)
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, "ncdu-zfs", "1000", p.file()))
+		if err != nil || bytes.Contains(raw, []byte("private")) || bytes.Contains(raw, []byte("tank")) || bytes.Contains(raw, []byte("zfs ")) {
+			t.Fatal("raw arguments in cache", err)
+		}
+		if flag == "history" {
+			if err = os.WriteFile(filepath.Join(dir, "deny"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got, _, err := c.RunEvidence(ctx, p); got != nil || err == nil || !strings.Contains(err.Error(), "--sudo") || strings.Contains(err.Error(), "private") {
+				t.Fatal("missing or unsafe permission hint")
+			}
+		}
+	}
+}
+
 func TestLogConsentAndIdentity(t *testing.T) {
 	dir := logLab(t)
 	ctx := t.Context()
