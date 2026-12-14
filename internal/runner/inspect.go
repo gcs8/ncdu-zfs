@@ -49,7 +49,20 @@ func decimalID(s string) bool {
 // numeric ranges, user-entered device paths or recording backend.
 func (q Inspection) Argv() ([]string, error) {
 	if q.logs != nil && !q.logs.matches(q) || q.share != nil && !q.share.matches(q) ||
-		!validPool(q.Pool) || !decimalID(q.GUID) || !cachePath(q.Cache) || q.deep != nil && q.Flag != "-mmm" {
+		!validPool(q.Pool) || !decimalID(q.GUID) || q.deep != nil && q.Flag != "-mmm" {
+		return nil, errDenied
+	}
+	if q.Flag == block.CommandHistory {
+		if q.logs == nil || q.Cache != "" {
+			return nil, errDenied
+		}
+		a := []string{"zpool", "history", q.Pool}
+		if q.Sudo {
+			a = append([]string{"sudo", "-n"}, a...)
+		}
+		return a, check(a, q.Sudo)
+	}
+	if !cachePath(q.Cache) {
 		return nil, errDenied
 	}
 	a := []string{"zdb", "-U", q.Cache, "-P", q.Flag}
@@ -154,7 +167,11 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		}
 	} else {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		limit := 30 * time.Second
+		if q.History() {
+			limit = time.Minute
+		}
+		ctx, cancel = context.WithTimeout(ctx, limit)
 		defer cancel()
 	}
 	if q.Flag == "-l" || q.Flag == "-lu" {
@@ -166,7 +183,7 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 			return none, errMembers
 		}
 	}
-	sink := &inspectionSink{visit: line, lineLimit: lineLimit, remaining: remaining}
+	sink := &inspectionSink{commandHistory: q.Flag == block.CommandHistory, visit: line, lineLimit: lineLimit, remaining: remaining}
 	var directory Objects
 	if q.Flag == "-dddd" && q.Objects.backend == nil {
 		directory = Objects{pool: q.Pool, guid: q.GUID, cache: q.Cache, backend: r}
@@ -184,7 +201,19 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		return none, orphan
 	}
 	clear(sink.buf[:sink.used])
+	if q.History() && sink.failure == errOutputLimit {
+		if *remaining < 0 {
+			if q.Flag == "-h" {
+				return none, errors.New("internal history exceeds 64 MiB; use H for command history")
+			}
+			return none, fmt.Errorf("command history exceeds 64 MiB: %w", errOutputLimit)
+		}
+		return none, fmt.Errorf("4 KiB line: %w", errOutputLimit)
+	}
 	if sink.failure == block.ErrLimit {
+		if q.Flag == block.CommandHistory {
+			return none, fmt.Errorf("1,000,000 lines: %w", errOutputLimit)
+		}
 		return none, errors.New("inspection limit exceeded; no result saved")
 	}
 	if sink.failure != nil {
@@ -194,6 +223,9 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		return none, err
 	}
 	if res.Exit != 0 {
+		if q.Flag == block.CommandHistory && !q.Sudo {
+			return none, errors.New("history unavailable; if permission denied, retry with --sudo")
+		}
 		return none, fmt.Errorf("inspection exited %d; no evidence saved", res.Exit)
 	}
 	if sink.used != 0 || sink.directory != nil && (directory.ids[0] == "" || directory.ids[1] == "") {
@@ -207,15 +239,15 @@ const inspectionLine = 64 << 10
 // A line lives only in bounded scratch until the consumer has decoded it.
 // Never tee untrusted lines or include them in diagnostics, even on the PTY.
 type inspectionSink struct {
-	pty             ptyDiagnostic
-	cancel          context.CancelFunc
-	visit           func([]byte) error
-	directory       *Objects
-	buf             [inspectionLine]byte
-	lineLimit, used int
-	remaining       *int
-	sawDirectory    bool
-	failure         error
+	pty                          ptyDiagnostic
+	cancel                       context.CancelFunc
+	visit                        func([]byte) error
+	directory                    *Objects
+	buf                          [inspectionLine]byte
+	lineLimit, used              int
+	remaining                    *int
+	sawDirectory, commandHistory bool
+	failure                      error
 }
 
 func (q Inspection) Allocator() bool { return q.Flag == "-m" || q.Flag == "-mm" || q.Flag == "-mmm" }
@@ -233,7 +265,13 @@ func (s *inspectionSink) Write(p []byte) (int, error) {
 		if !complete {
 			break
 		}
-		row := bytes.TrimRight(s.buf[:s.used], " \r\t")
+		row := s.buf[:s.used]
+		if s.commandHistory {
+			// Preserve the exact pool header; tolerate only the PTY line ending.
+			row = bytes.TrimSuffix(row, []byte("\r"))
+		} else {
+			row = bytes.TrimRight(row, " \r\t")
+		}
 		err := s.decode(row)
 		clear(s.buf[:s.used])
 		s.used = 0

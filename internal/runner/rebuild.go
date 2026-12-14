@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
 )
 
@@ -155,6 +156,12 @@ func (q Inspection) CacheFile(host, build string) string {
 	key, _ := json.Marshal([]any{host, build, q.GUID, q.Leaf, a})
 	if q.logs != nil {
 		key, _ = json.Marshal([]any{host, build, q.GUID, q.logs.guid, q.logs.target, a})
+		switch q.Flag {
+		case block.CommandHistory:
+			return fmt.Sprintf("commands-v1-%x.json", sha256.Sum256(key))
+		case "-h":
+			return fmt.Sprintf("logs-v3-%x.json", sha256.Sum256(key))
+		}
 		return fmt.Sprintf("logs-v1-%x.json", sha256.Sum256(key))
 	}
 	if q.Allocator() {

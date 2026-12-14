@@ -38,7 +38,7 @@ type Local struct {
 }
 
 func (l Local) Run(ctx context.Context, a []string) (Result, error) {
-	if err := check(a, l.Sudo); err != nil {
+	if err := checkBuffered(a, l.Sudo); err != nil {
 		return Result{}, err
 	}
 	return execute(ctx, commandTimeout(l.Timeout, l.ZDBTimeout, a), a, false, nil)
@@ -92,7 +92,7 @@ func (s *SSH) Close() {
 }
 
 func (s *SSH) Run(ctx context.Context, a []string) (Result, error) {
-	if err := check(a, s.sudo); err != nil {
+	if err := checkBuffered(a, s.sudo); err != nil {
 		return Result{}, err
 	}
 	return s.run(ctx, a, nil)
@@ -104,11 +104,12 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 	}
 	args := s.args()
 	command := remote(a)
-	// Only long-running zdb needs a watchdog or a cancellation PTY.
+	// Long-running zdb and command history need a watchdog or a cancellation PTY.
 	// sudo -n test is a short, non-interactive stat; use ordinary -T SSH
 	// so its diagnostics stay separate from stdout.
-	watch := a[0] == "zdb"
-	privileged := isZDB(a) && !watch
+	longRead := isZDB(a) || isCommandHistory(a)
+	watch := longRead && a[0] != "sudo"
+	privileged := longRead && !watch
 	if watch || privileged {
 		args = s.dedicated()
 		if watch {
@@ -133,6 +134,9 @@ func (s *SSH) run(ctx context.Context, a []string, dst io.Writer) (Result, error
 	var stdinHint error
 	if watch {
 		stdinHint = ErrZDBStdin
+		if isCommandHistory(a) {
+			stdinHint = errors.New("remote history stopped; check SSH StdinNull or -n for closed stdin")
+		}
 	}
 	return sshResult(r, err, stdinHint, privileged)
 }
@@ -203,7 +207,7 @@ const watchCommand = `exec 3<&0; "$@" </dev/null 3<&- & pid=$!; ` +
 const waitWatched = `wait "$pid" 2>/dev/null; rc=$?; kill "$wd" 2>/dev/null; wait "$wd" 2>/dev/null; exit "$rc"`
 
 const ptyAllocationFailed = "PTY allocation request failed"
-const ttyRefused = "PTY refused by remote sshd; refusing un-cancellable zdb"
+const ttyRefused = "PTY refused by remote sshd; refusing un-cancellable read"
 
 var ErrNoPTY = errors.New(ttyRefused)
 var ErrFindStdin = errors.New("remote find stopped; check SSH StdinNull or -n for closed stdin")
@@ -295,7 +299,7 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 	}
 	start := time.Now()
 	var err error
-	if a[0] == "sudo" && isZDB(a) {
+	if a[0] == "sudo" && (isZDB(a) || isCommandHistory(a)) {
 		err = runSudo(ctx, cmd)
 		var orphan *OrphanError
 		if errors.As(err, &orphan) {
@@ -331,7 +335,7 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 type OrphanError struct{ PID int }
 
 func (e *OrphanError) Error() string {
-	return fmt.Sprintf("zdb may still be running as root, pid %d", e.PID)
+	return fmt.Sprintf("inspection may still be running as root, pid %d", e.PID)
 }
 
 func runSudo(ctx context.Context, cmd *exec.Cmd) error {

@@ -207,7 +207,8 @@ checkpoint allocation. Opening it never starts zdb. Choose a source:
 | `b` | `-lu` includes the selected device's uberblock ring. These are candidates, not the selected pool uberblock. |
 | `f` | `-dddd` on MOS object 1 resolves the read, write and optional enable-TXG ZAP IDs. Review and confirm the resolved command separately. Zero references and missing counts are distinct; neither is a byte value. |
 | `z` / `Z` | Selected dataset intent-log header, then counts from a separate read. |
-| `H` | Pool history by host time, TXG when printed and category only. |
+| `H` | Command history: host time and category, no TXGs. |
+| `I` after `H` | Internal events via `zdb -h`, including TXGs where printed. |
 | `d` / `D` | `-D` dedup table classes and sizes, then `-DD` reference histogram. |
 | `t` / `T` | `-T` block cloning totals or `-TT` per vdev, on 2.2 and 2.3. |
 | `1` | `-m` slab geometry, flushed space maps, log maps and removal summaries. |
@@ -220,22 +221,38 @@ requests a fresh plan, not a traversal. A cache hit shows the timestamp;
 counts require fresh object-ID resolution even when loading a cached matrix.
 Only sanitized fields go to the private local cache. Treat command previews,
 GUIDs and screenshots as sensitive. `--record` and `--replay` disable the
-new zdb actions. No key loading, discovery, fallback to a backup cache, or
+history and streaming zdb actions. No key loading, discovery, fallback to a backup cache, or
 checkpoint open. `cachefile=none` leaves the kernel views available.
 
 See the [execution and disclosure contract](DESIGN.md#pool-evidence-boundary).
 
-### Intent log and pool history (E → z, Z or H)
+### Intent log and pool history (E → z, Z, H or I)
 
 `z` shows the selected filesystem or volume's claim and replay fields.
 If the header is cached, press `r` for a new plan. Within five minutes of
 reading a live header, press `Z` to plan a separate read of surviving record
 counts. A missing chain does not mean there were no synchronous writes.
 
-`H` shows the last printed pool events first. The clock is local to the
-source, with no time zone in the output. History can wrap or omit records;
-counts of lost events are unknown. A category is not proof that an operation
-succeeded. No command text, property values or ioctl payloads are saved.
+`H` previews `zpool history POOL` as the login user. If permission is
+denied, restart with `--sudo` to use `sudo -n zpool history POOL` instead.
+No automatic retry or `-i`/`-l` flags. From the `H` plan or result, `I`
+previews `zdb -U CACHE -P -h POOL` for internal events and available TXGs.
+Each read needs **Enter twice**. `H` does not require a zdb cache file.
+
+Both reads stop at 64 MiB, 4 KiB per line or 60 seconds. A shorter
+`--timeout` (default 30 seconds) applies to `H`, `--zdb-timeout` to `I`.
+`H` also stops above 1,000,000 lines. On a large SCALE 25.10 / OpenZFS
+2.3.9 pool, command history took 5 s for 18,613,427 bytes (169,820 lines).
+Internal history took 29 s locally for 1,100,695,664 bytes (35,167,380
+lines), mostly ioctl details. Use `H` if `I` exceeds the limit.
+
+Each view summarizes all printed events by category, then lists the last
+16,384 events, newest first. Each has a separate 4 MiB sanitized cache.
+An incomplete read never replaces a good result. Times are local to the
+source, with no time zone in the output.
+History can wrap or omit records; counts of lost events are unknown.
+A category is not proof that an operation succeeded. No command text,
+property values or ioctl payloads are saved.
 Unrecognized framing (including some multiline values) stops the read.
 See [limits and supported builds](DESIGN.md#intent-and-history-boundary).
 
@@ -422,10 +439,11 @@ On TrueNAS SCALE these are `/usr/sbin/zdb` and `/usr/bin/test` with
 `/sbin/zdb` and `/bin/test`. For privileged checks under `/etc/`, only
 `/etc/zfs/` paths are allowed. A failed check blocks zdb.
 
-Only sudo zdb requires a PTY. Without `--sudo`, remote zdb uses a separate SSH
-connection and stops when its input closes. During a traversal, only Esc
-or Ctrl-C cancels it. If local sudo has not exited after five seconds, the
-browser reports its PID so you can check whether zdb is still running.
+Privileged zdb and command history require a PTY. Without `--sudo`,
+both use a separate SSH connection and stop when its input closes.
+Esc or Ctrl-C cancels a traversal. If local sudo has not exited after
+five seconds, the browser reports its PID so you can check whether the
+read is still running.
 
 Use `?` or `h` for the calculations and `r` to preview a new traversal.
 Results include the special allocation at capture time, top metadata types

@@ -11,6 +11,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
@@ -29,7 +30,7 @@ type poolPanel struct {
 }
 
 var evidenceKeys = map[string]string{
-	"z": "-i", "Z": "-ii", "H": "-h",
+	"z": "-i", "Z": "-ii", "H": block.CommandHistory, "I": "-h",
 	"c": "-C", "u": "-u", "l": "-l", "b": "-lu", "f": "-dddd",
 	"1": "-m", "2": "-mm", "d": "-D", "D": "-DD", "t": "-T", "T": "-TT",
 }
@@ -79,6 +80,10 @@ func (m *browser) evidenceKey(k string) tea.Cmd {
 		return nil
 	}
 	if flag := evidenceKeys[k]; flag != "" {
+		if flag == "-h" && p.flag != block.CommandHistory {
+			m.notice = "Open command history (H) first"
+			return nil
+		}
 		if flag == "-ii" && (p.flag != "-i" || p.data == nil || p.cached) {
 			m.notice = "Read a live header first (z, then r if cached)"
 			return nil
@@ -326,17 +331,26 @@ func (m *browser) evidenceLines() []string {
 	}
 	rows = append(rows, "", "Exact command:")
 	rows = append(rows, report.Command(a...))
-	rows = append(rows, "", "Read-only raw devices · active pool state can change.")
+	if q.Flag != block.CommandHistory {
+		rows = append(rows, "", "Read-only raw devices · active pool state can change.")
+	}
 	if q.Allocator() || q.Sharing() {
 		rows = append(rows, "zdb may use GiB of source RAM. Output limits do not cap RAM.")
 	}
 	switch q.Flag {
+	case block.CommandHistory:
+		rows = append(rows, "", "Command history · 60 s max (--timeout applies) · Esc cancels.",
+			"64 MiB · 1,000,000 lines · 4 KiB per line · newest 16,384",
+			"Keep counts, host times and categories only. No command text.",
+			"Press I for a separate internal events (TXG) plan.")
 	case "-i", "-ii", "-h":
-		rows = append(rows, "Source I/O and RAM may be high. Esc cancels.", "30 s · 4 MiB · 4 KiB lines · 16,384 records")
+		rows = append(rows, "Source I/O and RAM may be high. Esc cancels.")
 		if q.Flag == "-h" {
-			rows = append(rows, "Sensitive pool history: discard commands and ioctl payloads.", "Save only time, TXG and event category.")
+			rows = append(rows, "Internal events (TXG) · 60 s max · 64 MiB · 4 KiB lines",
+				"Sensitive pool history: discard commands and ioctl payloads.",
+				"Keep counts, times, TXGs and categories · newest 16,384.")
 		} else {
-			rows = append(rows, "Sensitive dataset log: no names or record details saved.")
+			rows = append(rows, "30 s · 4 MiB · 4 KiB lines · 16,384 records", "Sensitive dataset log: no names or record details saved.")
 			if q.Flag == "-i" {
 				rows = append(rows, "Header only. Z requests counts with separate consent.")
 			}
@@ -536,7 +550,11 @@ func (m *browser) evidenceView() string {
 		if !m.planFits() {
 			note = "Enlarge terminal to see full plan before confirming"
 		} else if p.armed {
-			note = warning.Render("Confirm device I/O: press Enter again · Esc cancel")
+			action := "device I/O"
+			if p.flag == block.CommandHistory {
+				action = "history read"
+			}
+			note = warning.Render("Confirm " + action + ": press Enter again · Esc cancel")
 		}
 	}
 	if len(p.plan.Leaves) > 0 {

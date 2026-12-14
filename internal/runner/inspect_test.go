@@ -422,7 +422,7 @@ func TestInspectionNoPTY(t *testing.T) {
 		script string
 		want   error
 	}{
-		{`printf 'sensitive PTY refused by remote sshd; refusing un-cancellable zdb' >&2;exit 97`, ErrNoPTY},
+		{`printf 'sensitive PTY refused by remote sshd; refusing un-cancellable read' >&2;exit 97`, ErrNoPTY},
 		{`printf 'sensitive PTY allocation request failed on channel 0' >&2;exit 255`, ErrNoPTY},
 		{`printf 'incomplete';echo sensitive >&2;exit 255`, ErrTransport},
 		{`echo sensitive >&2;exit 97`, nil},
@@ -537,11 +537,85 @@ func TestAllocatorBudgetsAndCancellation(t *testing.T) {
 	}
 }
 
+func TestCommandHistoryBoundary(t *testing.T) {
+	plain := []string{"zpool", "history", "lab pool"}
+	sudo := append([]string{"sudo", "-n"}, plain...)
+	if Check(plain) != nil || check(sudo, true) != nil || Check(sudo) == nil {
+		t.Fatal("history privilege boundary")
+	}
+	for _, cmd := range []string{
+		"zpool history", "zpool history -i", "zpool history -i tank", "zpool history -l tank", "zpool history -p tank",
+		"zpool history tank/log", "zpool history tank other", "sudo zpool history tank", "sudo -n zpool get all tank",
+		"sudo -n zpool history -i tank", "sudo -n zpool history tank/log",
+	} {
+		if check(strings.Fields(cmd), true) == nil {
+			t.Fatal(cmd)
+		}
+	}
+	for _, privileged := range []bool{false, true} {
+		q := Inspection{Pool: "lab pool", GUID: "42", Flag: "history", Sudo: privileged}
+		if _, err := q.Argv(); err == nil {
+			t.Fatal("unplanned history")
+		}
+		if privileged {
+			if _, err := q.PlanLog(t.Context(), Local{}, "", "zfs-2.2.2", "", block.Target{}); err == nil {
+				t.Fatal("sudo on plain runner")
+			}
+		}
+		backend := Local{Sudo: privileged}
+		p, err := q.PlanLog(t.Context(), backend, "", "zfs-2.2.2", "", block.Target{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := plain
+		if privileged {
+			want = sudo
+		}
+		if a, err := p.Argv(); err != nil || !slices.Equal(a, want) {
+			t.Fatal(a, err)
+		}
+		if _, err := backend.Run(t.Context(), want); err != errDenied {
+			t.Fatal("raw buffered history")
+		}
+		if _, err := p.Inspect(t.Context(), backend, func([]byte) error { return nil }); err != errDenied {
+			t.Fatal("raw callback")
+		}
+		q.Pool = "lab pool/ds"
+		if _, err := q.PlanLog(t.Context(), backend, "", "zfs-2.2.2", "", block.Target{}); err == nil {
+			t.Fatal("dataset history")
+		}
+	}
+}
+
+func TestHistoryDeadline(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	for _, flag := range []string{"-h", block.CommandHistory} {
+		q := Inspection{Pool: "lab", GUID: "42", Flag: flag}
+		tool, header := "zpool", "History for 'lab':"
+		if flag == "-h" {
+			tool, header, q.Cache = "zdb", "History:", "/cache"
+		}
+		body := "#!/bin/sh\necho \"" + header + "\"\necho '2025-01-01.00:00:00 zfs set private'\nexec sleep 30\n"
+		if err := os.WriteFile(filepath.Join(dir, tool), []byte(body), 0700); err != nil {
+			t.Fatal(err)
+		}
+		r := Local{Timeout: 100 * time.Millisecond, ZDBTimeout: 100 * time.Millisecond}
+		plan, err := q.PlanLog(t.Context(), r, "", "zfs-2.2.2", "", block.Target{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, _, err := plan.ReadLog(t.Context(), r); got != nil || !errors.Is(err, context.DeadlineExceeded) || err.Error() != "history incomplete, not cached: context deadline exceeded" {
+			t.Fatal(flag, err)
+		}
+	}
+}
+
 func TestLogBoundary(t *testing.T) {
 	ctx := t.Context()
 	const build = "zfs-2.2.2"
 	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/lab cache"}
-	r := Local{ZDBTimeout: 3 * time.Second}
+	r := Local{ZDBTimeout: 30 * time.Second}
 	ds := block.Target{Name: "lab pool/log ds", Objset: 12, Build: build}
 	for _, flag := range []string{"-i", "-ii", "-iii", "-iv", "-h", "-hh", "-hi", "-v", "--history"} {
 		q.Flag = flag
@@ -578,13 +652,26 @@ func TestLogBoundary(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+":/bin:/usr/bin")
-	for _, body := range []string{`printf 'History:\n%4097s\n' ''`, `printf 'History:\n'; dd if=/dev/zero bs=65536 count=64 2>/dev/null | tr '\000' '\n'`} {
-		if err = os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
+	run := func(body string) (*block.Logs, error) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\n"+body+"\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		if result, _, err := p.ReadLog(ctx, r); result != nil || !errors.Is(err, errOutputLimit) {
-			t.Fatal("missed raw byte or line limit", err)
-		}
+		result, _, err := p.ReadLog(ctx, r)
+		return result, err
+	}
+	if result, err := run(`printf 'History:\n%4097s\n' ''`); result != nil || !errors.Is(err, errOutputLimit) {
+		t.Fatal("missed line limit", err)
+	}
+	// Cross the former 4 MiB cap without hitting the old event limit.
+	result, err := run(`printf 'History:\n'; awk 'BEGIN {for(i=0;i<2048;i++) printf "2025-01-01.00:00:00 zfs set %02048d\n",i}'`)
+	if err != nil || len(result.Events) != 2048 {
+		t.Fatal("long history", err)
+	}
+	// Charge all bytes before trimming, including 64 MiB of blank lines.
+	const overflow = `printf 'History:\n'; awk 'BEGIN {line=sprintf("%4095s", "");for(i=0;i<16384;i++) print line}'`
+	if result, err := run(overflow); result != nil || err == nil || err.Error() != "internal history exceeds 64 MiB; use H for command history" {
+		t.Fatal("missed raw byte limit", err)
 	}
 }
 
