@@ -78,6 +78,27 @@ Use `ncdu-zfs --sudo metadata --run tank` from your own account to keep the resu
 | How large a special mirror might I need? | Compare low and high estimates at a threshold of zero for metadata alone, then 4, 8, 16, 32, 64 or 128 KiB for small blocks. The model divides projected use by 0.75 and rounds up for usable capacity. Raw two- and three-way sizes include the mirror copies. These are estimates, not current placement. |
 | How many blocks are small? | `B` reads an existing local capture only. Tab cycles bytes, counts and cumulative bytes. LSIZE is logical, PSIZE physical and ASIZE allocated. The marker is the selected dataset's `special_small_blocks` policy on a **pool-wide** distribution. |
 
+## Metadata placement
+
+After adding a special vdev, use `M` then `p` to see which live datasets still have metadata on normal vdevs. Open a cached result or review the commands and press Enter twice. `r` prepares a fresh plan. Esc cancels a read or returns to `M`.
+
+**The CLI starts the read immediately.** It can take hours and transfer many GiB over SSH. Elapsed time and datasets done/total appear on terminal stderr, never in the JSON stream. Use Ctrl-C to cancel.
+
+```sh
+./ncdu-zfs placement tank
+./ncdu-zfs --ssh user@storage --sudo placement --json tank
+```
+
+Without a special class there is no dataset traversal. Otherwise ncdu-zfs joins `zpool status -g` to `zdb -U CACHE -P -C POOL` by top-level GUID. It reads each live filesystem and volume with `-P -dd DATASET`, then `-P -dddddbbbbbb DATASET OBJECT...` in batches of up to 64 IDs from that table. Both use the same `-U CACHE`. The root operand is `POOL/`, never the bare pool name. The traversal-only sudo entries above do **not** grant these commands. Placement is unavailable in record or replay mode.
+
+Read the pool subtotal first, then datasets in descending order of normal metadata ASIZE. **Before** means logical birth TXG below the earliest active special `create_txg`. **Since** includes that TXG. A nonzero value can indicate spill, not proof of a cause. If an active special has no known creation TXG, the split is unknown. Removed, removing, log, dedup-class and unrecognized vdevs are not counted as normal. This describes the current topology, not the history of removed devices.
+
+- Object 0 (dnode blocks) and zvol trees are read in full within [limits](REFERENCE.md#inspection-limits). Directories up to 3,000, multi-level plain files up to 300 and other objects up to 300 are read in full. Larger groups use a fixed-seed uniform reservoir sample without replacement, separately per dataset and type.
+- `sampled/eligible` counts objects, not blocks. An **estimated** group multiplies each measured byte bucket by eligible / sampled, rounding to the nearest byte. Any subtotal containing an estimate is estimated. A few unusually large objects can skew the result. **Exact** means all eligible objects in the stated group, not an atomic pool measurement.
+- Every printed DVA contributes its ASIZE, including extra copies, gang and repeated dedup references. Mirror members aren't additional DVAs. Holes, embedded and redacted pointers contribute no allocated bytes. Plain-file, zvol and generic data L0 blocks are excluded as in `metadata`. Visible spill pointers count with their sampled object. Single-level plain files and their spills are outside the sample; older printers omit spills.
+- **Coverage** compares the live subtotal with the latest cached `metadata` traversal for this pool GUID and host. It never launches that traversal. Snapshot-only blocks, pool internals, objset roots and accounting objects with negative IDs are outside the walk. Class allocations also include data and can lag on pools with log spacemaps. Shared references, sampling and different read times can push coverage above 100%.
+- A failed table or pointer group is **unavailable**, not zero. Partial subtotals exclude those groups and do not replace the last complete cache. Changes in pool or dataset identity during the read can invalidate the report. The cache contains names and summaries, not raw pointer output.
+
 ## Block inspector
 
 Select a filesystem, zvol, snapshot or scanned file or folder and press `i`. Use Tab / Shift+Tab, → / ← or a numbered tab. Scroll with [movement keys](REFERENCE.md#browser). Esc, `q` or `i` cancels an active read or closes the inspector. Use at least 18 terminal rows to confirm a plan.

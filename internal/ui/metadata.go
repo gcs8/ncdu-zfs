@@ -22,6 +22,7 @@ type MetadataOptions struct {
 }
 
 type metadataPanel struct {
+	placement    placementPanel
 	pool         *model.Pool
 	plan         *zfs.MetadataPlan
 	progress     *runner.BlockProgress
@@ -159,6 +160,9 @@ func (m *browser) runMetadata() tea.Cmd {
 
 func (m *browser) metadataKey(k string) tea.Cmd {
 	p := &m.meta
+	if p.placement.open {
+		return m.placementKey(k)
+	}
 	switch {
 	case k == "M" || k == "q" || k == "left" || k == "backspace":
 		m.setPanel("")
@@ -177,6 +181,8 @@ func (m *browser) metadataKey(k string) tea.Cmd {
 		}
 	case m.active != nil:
 		return nil
+	case k == "p":
+		return m.planPlacement(true)
 	case k == "r":
 		return m.planMetadata(false)
 	case k == "?" && (p.plan != nil || p.data == nil):
@@ -216,10 +222,16 @@ func (p metadataPanel) status() string {
 	if p.started.IsZero() {
 		return "Checking metadata plan and cache…"
 	}
+	if p.placement.open {
+		return fmt.Sprintf("Placement · %s · elapsed %s · Esc cancels", p.placement.progress.Status(), time.Since(p.started).Truncate(time.Second))
+	}
 	return fmt.Sprintf("Running zdb · elapsed %s · Esc cancels", time.Since(p.started).Truncate(time.Second))
 }
 
 func (p metadataPanel) lines(w int) []string {
+	if p.placement.open {
+		return p.placementLines(w)
+	}
 	if p.plan != nil {
 		if p.plan.Unavailable != "" {
 			return strings.Split(warning.Render(ansi.Wrap(report.Text(p.plan.Unavailable), w, "")), "\n")
@@ -287,6 +299,9 @@ func (m *browser) planFits() bool {
 }
 
 func (m *browser) metadataView() string {
+	if m.meta.placement.open {
+		return m.placementView()
+	}
 	p := m.meta
 	title := "Metadata  /  " + report.Text(p.pool.Name)
 	summary := "Pool allocated: " + m.size(p.pool.Allocated)
@@ -331,5 +346,5 @@ func (m *browser) metadataView() string {
 		summary += " · " + report.Text(m.metadata.Host)
 	}
 	start := min(m.detail.at, len(m.lines))
-	return m.screen(title, summary, header, m.lines[start:min(start+m.page(), len(m.lines))], note, detail, hints...)
+	return m.screen(title, summary, header, m.lines[start:min(start+m.page(), len(m.lines))], note, detail, append([]string{"p placement"}, hints...)...)
 }

@@ -47,7 +47,7 @@ var (
 	ordinary  = regexp.MustCompile(`^([a-zA-Z0-9_-]+) ([a-zA-Z0-9_-]+) (unencrypted|encrypted|authenticated|indirect-MAC) (LE|BE) (gang|contiguous) (dedup|unique) (zero|single|double|triple) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L/([0-9]+)P fill=([0-9]+)$`)
 	embedded  = regexp.MustCompile(`^et=([02]) ([a-zA-Z0-9_-]+) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L$`)
 	hole      = regexp.MustCompile(`^size=([a-f0-9]+)L birth=([0-9]+)L$`)
-	inner     = regexp.MustCompile(`^\[L(\d+) ([a-zA-Z0-9 _-]+)\] `)
+	inner     = regexp.MustCompile(`^\[L(\d+) ([a-zA-Z0-9 _-]+(?:\[\])?)\] `)
 )
 var codecs = []string{"uncompressed", "off", "lz4", "lzjb", "zle", "zstd", "gzip", "gzip-1", "gzip-2", "gzip-3", "gzip-4", "gzip-5", "gzip-6", "gzip-7", "gzip-8", "gzip-9", "empty", "on"}
 
@@ -246,6 +246,7 @@ var segment = regexp.MustCompile(`^\t\tsegment \[([0-9a-f]+), ([0-9a-f]+)\) size
 // private continuation resembling a record or an interrupted descent fails
 // the whole batch. Only object IDs already in the preflight are accepted.
 type Decoder struct {
+	Measurement                                               *Measurement
 	Sizes                                                     []uint64
 	Target                                                    Target
 	Creation                                                  uint64
@@ -292,11 +293,15 @@ func (d *Decoder) Line(row []byte) error {
 	}
 	switch d.state {
 	case "object":
-		o, err := decodeRow(row)
+		m := objRow.FindSubmatch(row)
+		if m == nil {
+			return ErrFrame
+		}
+		o, err := objectFields(m, d.Measurement != nil)
 		if err != nil || o != d.Want[d.index] {
 			return ErrFrame
 		}
-		*d = Decoder{Target: d.Target, Creation: d.Creation, Want: d.Want, Sizes: d.Sizes, Summary: d.Summary, index: d.index + 1, obj: o, state: "meta"}
+		*d = Decoder{Measurement: d.Measurement, Target: d.Target, Creation: d.Creation, Want: d.Want, Sizes: d.Sizes, Summary: d.Summary, index: d.index + 1, obj: o, state: "meta"}
 	case "meta":
 		// Only this preamble precedes the unescaped bonus viewers. A name
 		// cannot establish or replace a spill flag once we have passed it.
@@ -346,7 +351,7 @@ func (d *Decoder) Line(row []byte) error {
 		}
 		d.end[l] = off + d.obj.Block
 		if p.hole {
-			if d.skip {
+			if d.skip || d.Measurement != nil {
 				return nil
 			}
 			return d.Summary.add(p, false, false)
@@ -355,13 +360,27 @@ func (d *Decoder) Line(row []byte) error {
 			d.roots += p.fill
 		}
 		if l == 0 {
-			d.leaves++
+			if d.obj.Kind == Dnode {
+				// A dnode BP's fill counts objects, not leaf blocks. Segments
+				// describe occupied 512-byte slots, including large dnodes.
+				if p.fill > d.obj.Block/512 {
+					return ErrFrame
+				}
+				d.leaves += p.fill
+			} else {
+				d.leaves++
+			}
 			d.covered += d.obj.Block
 			if !p.redacted && p.logical != d.obj.Block {
 				return ErrFrame
 			}
 		}
-		if !d.skip {
+		if d.skip {
+			return nil
+		}
+		if d.Measurement != nil {
+			d.Measurement.add(p, d.obj.Kind, false)
+		} else {
 			return d.Summary.add(p, d.obj.Kind == Directory, false)
 		}
 	default:
@@ -392,6 +411,10 @@ func (d *Decoder) bonus(row []byte) error {
 			return err
 		}
 		if d.skip {
+			return nil
+		}
+		if d.Measurement != nil {
+			d.Measurement.add(p, d.obj.Kind, true)
 			return nil
 		}
 		return d.Summary.add(p, false, true)
@@ -442,7 +465,11 @@ func (d *Decoder) bonus(row []byte) error {
 }
 
 func (d *Decoder) finishObject() error {
-	if d.state != "bp" && d.state != "segments" || d.covered != d.segBytes || d.roots != d.leaves ||
+	segments := d.covered == d.segBytes
+	if d.obj.Kind == Dnode {
+		segments = d.segBytes >= d.leaves*512 && d.segBytes <= d.covered && d.segBytes%512 == 0
+	}
+	if d.state != "bp" && d.state != "segments" || !segments || d.roots != d.leaves ||
 		d.obj.Disk > 0 && d.leaves == 0 && !d.spillFlag {
 		return ErrFrame
 	}
@@ -451,6 +478,9 @@ func (d *Decoder) finishObject() error {
 	}
 	if d.hasMode && ((d.obj.Kind == Directory) != (d.mode&0170000 == 0040000)) {
 		return ErrFrame
+	}
+	if d.Measurement != nil {
+		return nil
 	}
 	if len(d.Sizes) > 0 {
 		if d.skip {

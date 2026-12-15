@@ -131,6 +131,10 @@ func decodeRow(line []byte) (Object, error) {
 	if m == nil {
 		return Object{}, ErrFrame
 	}
+	return objectFields(m, false)
+}
+
+func objectFields(m [][]byte, placement bool) (Object, error) {
 	o := Object{ID: num(m[1], 10), Levels: num(m[2], 10), Indirect: num(m[3], 10), Block: num(m[4], 10), Disk: num(m[5], 10), Span: num(m[7], 10)}
 	switch string(m[8]) {
 	case File:
@@ -140,9 +144,18 @@ func decodeRow(line []byte) (Object, error) {
 	case Volume:
 		o.Kind = Volume
 	default:
-		return o, nil
+		if !placement {
+			return o, nil
+		}
+		if string(m[8]) == Dnode {
+			o.Kind = Dnode
+		} else if i := slices.Index(objsetKinds, string(m[8])); i >= 0 {
+			o.Kind = objsetKinds[i]
+		} else {
+			return Object{}, ErrFrame
+		}
 	}
-	if o.ID == 0 || o.ID>>48 != 0 || o.Levels < 1 || o.Levels > 32 ||
+	if (o.ID == 0) != (o.Kind == Dnode) || o.ID>>48 != 0 || o.Levels < 1 || o.Levels > 32 ||
 		o.Indirect < 512 || o.Indirect > 1<<24 || o.Block < 512 || o.Block > 1<<24 ||
 		o.Span == 0 || o.Span>>63 != 0 || o.Span%o.Block != 0 || o.Disk>>63 != 0 {
 		return Object{}, ErrFrame

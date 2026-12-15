@@ -45,10 +45,14 @@ func metadataFile(out io.Writer, pool, from string, json bool) error {
 // Keep terminal redraws out of stdout and join the display goroutine before
 // printing diagnostics or results, including on cancellation.
 func metadataProgress(ctx context.Context, stderr *os.File) (context.Context, func()) {
+	p := new(runner.BlockProgress)
 	if !term.IsTerminal(stderr.Fd()) {
 		return ctx, func() {}
 	}
-	p := new(runner.BlockProgress)
+	return runner.WithBlockProgress(ctx, p), showProgress(stderr, "Metadata", p.Status)
+}
+
+func showProgress(stderr *os.File, title string, status func() string) func() {
 	start := time.Now()
 	stop, done := make(chan struct{}), make(chan struct{})
 	go func() {
@@ -57,7 +61,7 @@ func metadataProgress(ctx context.Context, stderr *os.File) (context.Context, fu
 		var last string
 		defer ticker.Stop()
 		for {
-			line := fmt.Sprintf("Metadata elapsed %s  %s", time.Since(start).Truncate(time.Second), p.Status())
+			line := fmt.Sprintf("%s elapsed %s  %s", title, time.Since(start).Truncate(time.Second), status())
 			if line != last {
 				fmt.Fprint(stderr, "\r\033[K", line)
 				last = line
@@ -70,7 +74,32 @@ func metadataProgress(ctx context.Context, stderr *os.File) (context.Context, fu
 			}
 		}
 	}()
-	return runner.WithBlockProgress(ctx, p), func() { close(stop); <-done }
+	return func() { close(stop); <-done }
+}
+
+func (o options) placement(ctx context.Context, out io.Writer, c zfs.Collector, pool string, asJSON bool) error {
+	p, err := c.PlanPlacement(ctx, pool, o.host, o.sudo)
+	if err != nil {
+		return err
+	}
+	progress := new(zfs.PlacementProgress)
+	stop := func() {}
+	if term.IsTerminal(os.Stderr.Fd()) && len(p.Command()) != 0 {
+		stop = showProgress(os.Stderr, "Placement", progress.Status)
+	}
+	v, err := c.RunPlacement(ctx, p, progress)
+	stop()
+	if err != nil {
+		return err
+	}
+	if !v.Partial && len(v.SpecialIDs) > 0 && ctx.Err() == nil {
+		if err = p.Save(v); err != nil {
+			err = fmt.Errorf("save placement cache: %w", err)
+		} else if note := zdbcache.SudoNote(); note != "" {
+			fmt.Fprintln(os.Stderr, report.Text(note))
+		}
+	}
+	return errors.Join(err, report.Placement(v, p.GUID(), o.host).Write(out, asJSON))
 }
 
 func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, pool string, execute, json bool) error {

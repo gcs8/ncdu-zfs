@@ -135,6 +135,10 @@ func (q Inspection) Inspect(ctx context.Context, r Runner, line func([]byte) err
 
 // Only the validated inspection gate and sealed object plans call this.
 func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func([]byte) error, remaining *int, lineLimit int) (Objects, error) {
+	return q.inspectBounded(ctx, r, a, line, remaining, lineLimit, 30*time.Second)
+}
+
+func (q Inspection) inspectBounded(ctx context.Context, r Runner, a []string, line func([]byte) error, remaining *int, lineLimit int, limit time.Duration) (Objects, error) {
 	var none Objects
 	var err error
 	var local *Local
@@ -167,7 +171,6 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 		}
 	} else {
 		var cancel context.CancelFunc
-		limit := 30 * time.Second
 		if q.History() {
 			limit = time.Minute
 		}

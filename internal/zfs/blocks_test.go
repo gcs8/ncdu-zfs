@@ -135,3 +135,22 @@ func TestSkippedObjectAccounting(t *testing.T) {
 		}
 	}
 }
+
+func TestPlacementTopology(t *testing.T) {
+	nodes := []DiskNode{
+		{Depth: 1, ID: 0, GUID: "10"}, {Depth: 1, ID: 1, GUID: "11", Created: 70},
+		{Depth: 2, ID: 0, GUID: "15", Created: 2}, {Depth: 1, ID: 2, GUID: "12", Created: 42},
+		{Depth: 1, ID: 3, GUID: "13", Removing: true, Created: 3},
+		{Depth: 1, ID: 4, GUID: "14", Kind: "indirect", Created: 4},
+		{Depth: 1, ID: 5, GUID: "16", Kind: "hole", Created: 5},
+	}
+	classes := map[string]string{"10": "normal", "11": "special", "12": "special", "13": "special", "14": "special", "15": "special", "16": "special"}
+	top := blockTopology(nodes, classes)
+	if top.Created != 42 || !reflect.DeepEqual(top.Classes, map[uint64]string{0: "normal", 1: "special", 2: "special", 3: "unresolved", 4: "unresolved", 5: "unresolved"}) {
+		t.Fatal(top)
+	}
+	nodes[1].Created = 0
+	if blockTopology(nodes, classes).Created != 0 {
+		t.Fatal("invented a birth boundary")
+	}
+}

@@ -254,17 +254,7 @@ func (c Collector) SizeBlocks(ctx context.Context, p BlockPlan) (BlockPlan, erro
 	if err != nil {
 		return p, err
 	}
-	p.classes = map[uint64]string{}
-	for _, v := range cfg.Nodes {
-		if v.Depth != 1 {
-			continue
-		}
-		class := p.topology[v.GUID]
-		if v.Removing || v.Kind == "indirect" || v.Kind == "hole" || class == "" {
-			class = "unresolved"
-		}
-		p.classes[v.ID] = class
-	}
+	p.classes = blockTopology(cfg.Nodes, p.topology).Classes
 	p.read, p.Table, err = p.read.Preflight(ctx)
 	if err != nil {
 		return p, err

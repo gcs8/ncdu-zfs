@@ -29,6 +29,14 @@ func TestObjectReadGate(t *testing.T) {
 		if !slices.Equal(a, []string{"zdb", "-U", q.Cache, "-P", "-dd", target}) || Check(a) == nil {
 			t.Fatal(a)
 		}
+		if target == "lab pool/" {
+			deep := p
+			deep.deep = true
+			deep.ids = []uint64{0, 7}
+			if a := deep.Commands()[0]; !slices.Equal(a, []string{"zdb", "-U", q.Cache, "-P", "-dddddbbbbbb", target, "0", "7"}) {
+				t.Fatal(a)
+			}
+		}
 		if _, err := p.Read(t.Context(), 0); err == nil {
 			t.Fatal("full walk without preflight")
 		}
@@ -38,8 +46,11 @@ func TestObjectReadGate(t *testing.T) {
 			t.Error(bad)
 		}
 	}
+	if _, err := q.Placement(t.Context(), Local{}, block.Target{Name: "lab pool/My Data@snap", Objset: 5}, block.Topology{}); !errors.Is(err, errDenied) {
+		t.Fatal("placement accepted a snapshot", err)
+	}
 	for _, opt := range []string{"-dd", "-ddddd", "-dddddbbbbbb", "-dddddbbbbbbv", "-O"} {
-		for _, id := range []string{"1", "01", "-1", "0x10", "2:8"} {
+		for _, id := range []string{"0", "1", "01", "-1", "0x10", "2:8"} {
 			a := []string{"zdb", "-U", q.Cache, "-P", opt, "lab pool/fs", id}
 			if Check(a) == nil || check(append([]string{"sudo", "-n"}, a...), true) == nil {
 				t.Error(a)

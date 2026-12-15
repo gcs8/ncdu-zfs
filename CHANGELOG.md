@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `placement [--json] POOL` and `M` → `p` show metadata on special and normal vdevs by live dataset and type, including how much predates the special class. The report labels estimates, sample sizes and coverage against a cached metadata traversal. [#68](https://github.com/gcs8/ncdu-zfs/issues/68)
+
 ## [1.0.0-rc.3](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.3) (2026-12-15)
 
 - `metadata` and `M` show special-class allocation before a traversal, elapsed time and available `zdb` estimates during it, and timing in results, JSON and cache. Running as root with `sudo` or `doas` puts all ncdu-zfs caches under root's home. Metadata saves show the location. Use `--sudo` from your account to keep your own cache. [#64](https://github.com/gcs8/ncdu-zfs/issues/64)

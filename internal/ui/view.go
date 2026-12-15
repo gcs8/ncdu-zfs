@@ -199,6 +199,8 @@ func (m *browser) keybar(hints ...string) string {
 			return "Esc cancel"
 		case m.active != nil:
 			tail = "q close"
+		case m.meta.placement.open:
+			tail = "q close"
 		case m.meta.how:
 			tail = "? / h results  q close"
 		case m.meta.data != nil && m.meta.plan == nil:
