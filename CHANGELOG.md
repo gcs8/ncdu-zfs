@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `install.sh` installs or updates ncdu-zfs from a GitHub release after checking its SHA-256. Run it again to update. See [Install](README.md#install).
+
 ## [1.0.0-rc.2](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.2) (2026-12-14)
 
 - Pool user properties now come from every pool. On OpenZFS 2.2, `zpool get all` without pool names lists user properties for the first pool only. Press `i` in the pool list to see them; `report --json` includes them in `pools[].user_properties` when set. [#54](https://github.com/gcs8/ncdu-zfs/issues/54)
