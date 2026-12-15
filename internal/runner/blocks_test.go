@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/block"
 )
@@ -302,6 +304,34 @@ func TestPlacementBudgets(t *testing.T) {
 	if n := placementBatch(1<<48 - 1); n < 1500 || n*18 > 32<<10 {
 		t.Fatal("wide object ID batch", n)
 	}
+}
+
+// Stall before launching a process: the table and the entire pointer group
+// must each have their own deadline, even while waiting for an SSH slot.
+func TestPlacementTimeout(t *testing.T) {
+	q, target := placementPrinter(t, "exit 1")
+	synctest.Test(t, func(t *testing.T) {
+		for _, tc := range []struct{ flag, want time.Duration }{{0, 3 * time.Minute}, {time.Second, time.Second}, {12 * time.Hour, 12 * time.Hour}} {
+			if got := PlacementTimeout(Local{ZDBTimeout: tc.flag}); got != tc.want {
+				t.Errorf("local: flag %s: got %s, want %s", tc.flag, got, tc.want)
+			}
+			r := &SSH{dir: "unused", slots: make(chan struct{}), zdbTimeout: tc.flag}
+			start := time.Now()
+			_, err := q.Placement(t.Context(), r, target, block.Topology{})
+			if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != tc.want {
+				t.Errorf("table: flag %s: %v after %s, want %s", tc.flag, err, time.Since(start), tc.want)
+			}
+			p, err := q.objectRead(t.Context(), r, target, Selection{}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			start = time.Now()
+			_, err = p.measure(t.Context(), 4, block.Reservoir{Rows: []block.Object{{ID: 1}}}, new(block.Measurement))
+			if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != tc.want {
+				t.Errorf("group: flag %s: %v after %s, want %s", tc.flag, err, time.Since(start), tc.want)
+			}
+		}
+	})
 }
 
 func TestPlacementLimits(t *testing.T) {

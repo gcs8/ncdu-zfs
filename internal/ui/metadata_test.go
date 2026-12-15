@@ -223,8 +223,15 @@ func TestReplayPlacement(t *testing.T) {
 	if m.meta.placement.plan != nil || m.key("r") != nil || m.key("enter") != nil || m.meta.armed {
 		t.Fatal("replay must not offer a live plan")
 	}
-	press("esc")
-	if m.meta.data == nil || m.meta.data.Duration <= 0 {
+	if !strings.Contains(m.View(), "file_indirect 300/512") {
+		t.Fatal("did not expand selected dataset", m.View())
+	}
+	press("esc", "a", "down", "down", "enter")
+	if !strings.Contains(m.View(), "projects  exact") {
+		t.Fatal("cannot inspect special-only dataset", m.View())
+	}
+	press("esc", "esc")
+	if m.meta.placement.open || m.meta.data == nil || m.meta.data.Duration <= 0 {
 		t.Fatal("lost traversal", m.View())
 	}
 	for _, p := range []model.Pool{{Name: "other", GUID: m.meta.pool.GUID}, {Name: "tank", GUID: "999"}} {

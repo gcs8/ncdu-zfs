@@ -3,11 +3,10 @@ package ui
 import (
 	"context"
 	"fmt"
-	"strings"
+	"slices"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
@@ -17,11 +16,15 @@ import (
 // Placement is a separate opt-in under M. Keep the metadata preview or
 // traversal intact when returning from a placement result.
 type placementPanel struct {
-	open     bool
-	plan     *zfs.PlacementPlan
-	progress *zfs.PlacementProgress
-	data     *report.PlacementReport
-	source   string
+	open      bool
+	plan      *zfs.PlacementPlan
+	progress  *zfs.PlacementProgress
+	data      *report.PlacementReport
+	source    string
+	display   report.PlacementOptions
+	table     report.PlacementTable
+	selection cursor
+	expanded  *zfs.DatasetPlacement
 }
 
 func (m *browser) planPlacement(useCache bool) tea.Cmd {
@@ -82,6 +85,7 @@ func (m *browser) runPlacement() tea.Cmd {
 			return out
 		}
 		pp.source = "live"
+		pp.display.Timeout = runner.PlacementTimeout(c.Runner)
 		pp.data = new(report.Placement(v, pp.plan.GUID(), opt.Host))
 		if len(v.SpecialIDs) > 0 && ctx.Err() == nil {
 			if err := pp.plan.Save(v); err != nil {
@@ -96,7 +100,7 @@ func (m *browser) runPlacement() tea.Cmd {
 
 func (m *browser) placementKey(k string) tea.Cmd {
 	p := &m.meta
-	pp := p.placement
+	pp := &p.placement
 	switch {
 	case k == "esc" && m.active != nil:
 		m.stop()
@@ -104,6 +108,10 @@ func (m *browser) placementKey(k string) tea.Cmd {
 		m.notice = "Placement request canceled"
 	case k == "q" || k == "M":
 		m.setPanel("")
+	case pp.expanded != nil && (k == "esc" || k == "left" || k == "backspace"):
+		pp.expanded = nil
+		m.detail = cursor{}
+		m.panelLines()
 	case k == "esc" || k == "p" || k == "left" || k == "backspace":
 		m.stop()
 		m.notice = ""
@@ -114,8 +122,24 @@ func (m *browser) placementKey(k string) tea.Cmd {
 		return nil
 	case k == "r" && !m.metadata.Replay:
 		return m.planPlacement(false)
-	case pp.data != nil:
+	case pp.expanded != nil:
 		m.detail.move(k, max(1, len(m.lines)-m.page()+1), m.page())
+	case pp.data != nil:
+		switch k {
+		case "a":
+			pp.display.All = !pp.display.All
+			pp.table = report.PlacementTable{}
+			pp.selection = cursor{}
+			m.panelLines()
+		case "enter":
+			if d := pp.selected(); d != nil {
+				pp.expanded = d
+				m.detail = cursor{}
+				m.panelLines()
+			}
+		default:
+			pp.move(k, m.page())
+		}
 	case k == "enter" && pp.plan != nil && len(pp.plan.Command()) > 0 && m.planFits():
 		if p.armed {
 			return m.runPlacement()
@@ -126,14 +150,53 @@ func (m *browser) placementKey(k string) tea.Cmd {
 	return nil
 }
 
-func (p metadataPanel) placementLines(w int) []string {
-	pp := p.placement
+func (pp placementPanel) selected() *zfs.DatasetPlacement {
+	i := pp.selection.at - pp.table.First
+	if i < 0 || i >= len(pp.table.Rows) {
+		return nil
+	}
+	return &pp.table.Rows[i]
+}
+
+// Let the summary and incomplete footer scroll into view even when they
+// exceed a page. Otherwise keep the cursor on selectable datasets.
+func (pp *placementPanel) move(k string, page int) {
+	c, t := &pp.selection, pp.table
+	c.move(k, len(t.Lines), page)
+	if len(t.Rows) == 0 {
+		return
+	}
+	first, last := t.First, t.First+len(t.Rows)-1
+	if c.at < first && first < page {
+		c.at = first
+		c.top = 0
+	}
+	if c.at > last && last >= len(t.Lines)-page {
+		c.at = last
+		c.top = max(0, len(t.Lines)-page)
+	}
+}
+
+func (m *browser) placementLines(w int) []string {
+	p := &m.meta
+	pp := &p.placement
+	if pp.expanded != nil {
+		return pp.data.Breakdown(p.units, *pp.expanded, w)
+	}
 	if pp.data != nil {
-		var lines []string
-		for _, line := range pp.data.Lines(p.units) {
-			lines = append(lines, strings.Split(ansi.Wrap(line, w, ""), "\n")...)
+		t := pp.data.Table(p.units, w-2, pp.display)
+		if pp.selected() != nil {
+			pp.selection.at += t.First - pp.table.First
 		}
-		return lines
+		// Reserve a marker column even without terminal colors.
+		if t.First > 0 {
+			for i := t.First - 1; i < t.First+len(t.Rows); i++ {
+				t.Lines[i] = "  " + t.Lines[i]
+			}
+		}
+		pp.table = t
+		pp.move("", m.page())
+		return t.Lines
 	}
 	if pp.plan == nil {
 		return nil
@@ -178,8 +241,28 @@ func (m *browser) placementView() string {
 	}
 	start := min(m.detail.at, len(m.lines))
 	hints := []string{"↑↓ scroll", "Esc metadata"}
-	if !m.metadata.Replay {
-		hints = append([]string{"r new plan"}, hints...)
+	if pp.expanded != nil {
+		header = "Per-type metadata · sampled/eligible objects"
+		hints = []string{"↑↓ scroll", "Esc table"}
+	} else if pp.data != nil {
+		start = pp.selection.top
+		if pp.table.First > 0 && start >= pp.table.First && start < pp.table.First+len(pp.table.Rows) {
+			header = m.lines[pp.table.First-1]
+		}
+		toggle := "a all"
+		if pp.display.All {
+			toggle = "a summary"
+		}
+		hints = []string{"↑↓ PgUp/PgDn", "Enter detail", toggle, "Esc metadata"}
 	}
-	return m.screen("Placement / "+report.Text(p.pool.Name), summary, header, m.lines[start:min(start+m.page(), len(m.lines))], note, "", hints...)
+	if !m.metadata.Replay {
+		hints = append(hints, "r new plan")
+	}
+	rows := m.lines[start:min(start+m.page(), len(m.lines))]
+	if pp.expanded == nil && pp.selected() != nil {
+		rows = slices.Clone(rows)
+		i := pp.selection.at - start
+		rows[i] = marker(true) + focus.Render(rows[i][2:])
+	}
+	return m.screen("Placement / "+report.Text(p.pool.Name), summary, header, rows, note, "", hints...)
 }

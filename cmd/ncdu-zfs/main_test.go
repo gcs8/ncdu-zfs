@@ -373,8 +373,8 @@ func TestMetadataProgressTerminal(t *testing.T) {
 	})
 	slave.Close()
 	out, _ := io.ReadAll(master) // Linux returns EIO at PTY EOF.
-	if !bytes.Contains(out, []byte("elapsed 0.0s")) {
-		t.Fatal("no terminal progress")
+	if !bytes.Contains(out, []byte("elapsed 0.0s")) || !bytes.HasSuffix(out, []byte("\r\033[K")) {
+		t.Fatal("terminal progress missing or not cleared")
 	}
 }
 
@@ -470,8 +470,16 @@ status) printf 'config:\n\tNAME STATE\n\ttank ONLINE\n\t  43 ONLINE\n';;
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := run(t.Context(), []string{"placement", "tank"}, &out); err != nil || !strings.Contains(out.String(), "No active special") {
-		t.Fatal(out.String(), err)
+	for _, args := range [][]string{{"placement", "tank"}, {"placement", "--all", "tank"}, {"placement", "--detail", "tank"}} {
+		out.Reset()
+		if err := run(t.Context(), args, &out); err != nil || !strings.Contains(out.String(), "No active special") {
+			t.Fatal(args, out.String(), err)
+		}
+	}
+	for _, args := range [][]string{{"placement", "--all", "--detail", "tank"}, {"--zdb-timeout", "0s", "placement", "tank"}} {
+		if err := run(t.Context(), args, &out); err == nil {
+			t.Fatal("accepted invalid flags", args)
+		}
 	}
 	for _, args := range [][]string{{"placement", "tank/fs"}, {"placement", "--replay", bin, "tank"}, {"placement", "--record", filepath.Join(bin, "rec"), "tank"}} {
 		err := run(t.Context(), args, &out)

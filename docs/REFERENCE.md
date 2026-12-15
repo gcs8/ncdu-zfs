@@ -19,7 +19,7 @@ go build ./cmd/ncdu-zfs
 ./ncdu-zfs --replay testdata/special tank
 ```
 
-Press `M`, then Enter twice to read the recorded traversal. Try `r` to see the special allocation and previous duration, then Esc to return. Press `p` to open the bundled placement result. Compare `tank/archive` with `tank/projects` (End scrolls to it). No `zdb` command runs in replay. The animations pause at selected steps and skip the waits.
+Press `M`, then Enter twice to read the recorded traversal. Try `r` to see the special allocation and previous duration, then Esc to return. Press `p` to open the bundled placement result. Press Enter on `archive` for its type breakdown. Press Esc, then `a` to include `projects`, whose metadata is entirely on special. No `zdb` command runs in replay. The animations pause at selected steps and skip the waits.
 
 For just the block table, run `./ncdu-zfs metadata --from testdata/special/metadata.blocks tank`. This omits the timing and inventory that come with the [full example](../testdata/special/README.md).
 
@@ -167,7 +167,7 @@ ncdu-zfs [flags] [pool|dataset]
 ncdu-zfs [flags] report [--json] [pool|dataset]
 ncdu-zfs [flags] files [--json] DATASET
 ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET
-ncdu-zfs [flags] placement [--json] POOL
+ncdu-zfs [flags] placement [--json] [--detail | --all] POOL
 ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL
 ```
 
@@ -177,16 +177,18 @@ ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL
 | `--sudo` | Off | Use `sudo -n` for eligible checks and inspections, not ordinary queries. |
 | `--timeout DUR` | `30s` | Per ordinary command, including mount checks. |
 | `--scan-timeout DUR` | `30m` | Per file walk. |
-| `--zdb-timeout DUR` | `12h` | Per `zdb` command, subject to [shorter limits](#inspection-limits). |
+| `--zdb-timeout DUR` | `3m` for placement tables and groups, `12h` otherwise | Per dataset table and per type in `placement` and `M` → `p`. Otherwise per `zdb` command, subject to [shorter limits](#inspection-limits). |
 | `--record DIR` / `--replay DIR` | Off | [Capture or reuse command results](#record-and-replay). |
 | `--help` / `--version` | Off | Show usage or build version. Try `snapshots --help` or `metadata --help`. |
 | `--json` | Text | All report commands: output one JSON object. |
+| `--detail` | Off | `placement`: show each dataset and its nonempty or unavailable types, with method notes. |
+| `--all` | Off | `placement`: include every dataset in the table. Use instead of `--detail`. |
 | `--exact` | Off | `snapshots`: measure all unblocked prefixes instead of sampling long curves. |
 | `--target SIZE` | None | `snapshots`: search for the minimum range meeting this size. |
 | `--run` | Off | `metadata`: start the pool traversal without a prompt. Elapsed time and any `zdb` estimate go to terminal stderr only. |
 | `--from FILE` | None | `metadata`: analyze a local capture offline. |
 
-Use positive durations such as `90s` or `2h`. Put `--json`, `--exact`, `--target`, `--run` and `--from` after the relevant subcommand.
+Use positive durations such as `90s` or `2h`. Put `--json`, `--detail`, `--all`, `--exact`, `--target`, `--run` and `--from` after the relevant subcommand.
 
 ### Reports and JSON
 
@@ -234,6 +236,23 @@ When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncd
 - Breakdown: `types_by_asize`, `types_by_blocks`, `levels_by_asize`, `levels_by_blocks`.
 - Sizing: `special`, `special_metadata_asize`, `special_metadata_mirror`, `max_copies`, `copies_assumed`, `ashift`, `ashift_assumed`, `sizing`, `how`.
 - Optional context: `special_source`, `notes`, `warnings`.
+
+### Placement text
+
+`placement POOL` starts with the live subtotal on normal and special vdevs. If the special creation TXG is known, the report says whether all measured normal metadata predates it. A cached traversal adds a coverage comparison. The table sorts by normal bytes, largest first:
+
+```text
+     NORMAL      SPECIAL  NORMAL%  MOSTLY           DATASET
+   4.86 MiB          0 B     100%  file indirect  ~ archive
+  40.00 KiB    56.00 KiB      42%  other            /
+1 dataset entirely on special
+```
+
+- `NORMAL%` is the normal share of the dataset's measured total. `<1%` and `>99%` distinguish small nonzero shares from values that would round to 0% or 100%. `MOSTLY` is the type with the most bytes on normal: dnodes, directories, file indirect, zvol indirect or other. `~` marks an estimate. `!` marks a partial row. `?` means unavailable or undefined.
+- `SINCE` appears only when some normal bytes were written at or after special creation. It counts those **normal** bytes, not all new metadata. The warning flags possible spill, even if the affected dataset falls below the cutoff.
+- The table shows all datasets with at least 100 MiB on normal, filling up to 25 rows with smaller positive amounts. Partial datasets always get a `!` row, even when no bytes could be measured. Only complete datasets contribute to the rollup. Separate counts cover datasets entirely on special and those with no measured metadata on either class. A mix of special and other vdevs gets a row.
+- Paths are relative to the pool in the heading. `/` is the pool's root dataset. The table shortens long paths in the middle with `…`, keeping the leaf when it fits. `--all` shows every row, with missing results last. `--detail` shows unshortened relative paths, sampled/eligible object counts and per-type bytes. JSON keeps the full pool-qualified names.
+- `Incomplete` groups missing measurements by reason and lists one relative path per line. For a timeout, retry with a larger limit, for example `ncdu-zfs --zdb-timeout 15m placement tank`. This starts a new inspection. Neither text option changes the reads or JSON.
 
 ### Placement JSON
 
@@ -294,7 +313,7 @@ These ceilings apply to [live reads](INSPECTION.md), not the memory or disk I/O 
 
 | Action | Time ceiling | Stream | Line | Additional limits | Cache |
 | --- | --- | --- | --- | --- | --- |
-| `M` → `p` / `placement` | 3 min per dataset table and per type, `-C` 30 s | 2 GiB per table or type, 8 GiB for zvol trees, `-C` 4 MiB | Table 4 KiB, others 64 KiB | The 2 GiB cap usually stops a table first (roughly 25 to 28 million objects at 76 to 85 bytes per row). Hard ceiling: 32 million objects. [Per-type sample limits](INSPECTION.md#metadata-placement), up to 3 commands at once | 16 MiB each for partial and complete |
+| `M` → `p` / `placement` | `--zdb-timeout` per dataset table and per type (default 3 min), `-C` at most 30 s | 2 GiB per table or type, 8 GiB for zvol trees, `-C` 4 MiB | Table 4 KiB, others 64 KiB | The 2 GiB cap usually stops a table first (roughly 25 to 28 million objects at 76 to 85 bytes per row). Hard ceiling: 32 million objects. [Per-type sample limits](INSPECTION.md#metadata-placement), up to 3 commands at once | 16 MiB each for partial and complete |
 | `M` / `metadata --run` (`-Lbbbs`) | `--zdb-timeout` | 4 MiB raw stdout | 64 KiB | Save filtered tables and a separate header | 4 MiB per file on read |
 | `E` → `c`, `u`, `l`, `b`, `f` | 30 s | 4 MiB | 64 KiB | Labels on verified members only; feature IDs from the MOS directory | 4 MiB |
 | `E` → `z`, `Z` | 30 s | 4 MiB | 4 KiB | 16,384 intent-log records | 4 MiB |

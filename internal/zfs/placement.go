@@ -280,7 +280,13 @@ func (c Collector) measurePlacement(ctx context.Context, p PlacementPlan, progre
 		}
 		out.Partial = out.Partial || d.Partial
 	}
-	slices.SortFunc(out.Datasets, func(a, b DatasetPlacement) int {
+	SortPlacement(out.Datasets)
+	return ctx.Err()
+}
+
+// SortPlacement puts unavailable measurements last and breaks ties by name.
+func SortPlacement(datasets []DatasetPlacement) {
+	slices.SortFunc(datasets, func(a, b DatasetPlacement) int {
 		normal := func(d DatasetPlacement) int64 {
 			if d.Bytes == nil {
 				return -1
@@ -289,7 +295,6 @@ func (c Collector) measurePlacement(ctx context.Context, p PlacementPlan, progre
 		}
 		return cmp.Or(cmp.Compare(normal(b), normal(a)), cmp.Compare(a.Name, b.Name))
 	})
-	return ctx.Err()
 }
 
 func unavailableDataset(name, reason string) DatasetPlacement {
