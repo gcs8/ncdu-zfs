@@ -76,14 +76,14 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	f.StringVar(&o.replay, "replay", "", "read a recorded directory instead of executing commands")
 	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per ordinary query")
 	f.DurationVar(&o.scanTimeout, "scan-timeout", runner.DefaultScanTimeout, "time limit for the file walk")
-	f.DurationVar(&o.zdbTimeout, "zdb-timeout", 12*time.Hour, "time limit for zdb")
+	f.DurationVar(&o.zdbTimeout, "zdb-timeout", 0, fmt.Sprintf("time limit for zdb (default 12h; placement tables and groups %s)", runner.DefaultPlacementTimeout))
 	f.Usage = func() {
 		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs --version
        ncdu-zfs [flags] [pool|dataset]
        ncdu-zfs [flags] report [--json] [pool|dataset]
        ncdu-zfs [flags] files [--json] DATASET
        ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET
-       ncdu-zfs [flags] placement [--json] POOL
+       ncdu-zfs [flags] placement [--json] [--detail | --all] POOL
        ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL`)
 		f.PrintDefaults()
 	}
@@ -93,10 +93,14 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	command := f.Arg(0)
 	var opt analyze.Options
 	var target, from string
-	var execute bool
+	var execute, zdbTimeoutSet bool
+	var display report.PlacementOptions
 	asJSON := f.Bool("json", false, "emit JSON with byte counts")
 	switch command {
-	case "report", "files", "placement":
+	case "report", "files":
+	case "placement":
+		f.BoolVar(&display.Detail, "detail", false, "show per-type placement for each dataset")
+		f.BoolVar(&display.All, "all", false, "list every dataset in the placement table")
 	case "metadata":
 		f.BoolVar(&execute, "run", false, "run zdb (reads every block; may take hours)")
 		f.StringVar(&from, "from", "", "analyze an unscaled zdb output file offline")
@@ -117,6 +121,9 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	}
 	var invalid string
 	f.Visit(func(v *flag.Flag) {
+		if v.Name == "zdb-timeout" {
+			zdbTimeoutSet = true
+		}
 		if v.Value.String() == "" {
 			invalid = v.Name
 		}
@@ -158,7 +165,10 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	if o.scanTimeout <= 0 {
 		return errors.New("scan-timeout must be positive")
 	}
-	if o.zdbTimeout <= 0 {
+	if display.Detail && display.All {
+		return errors.New("choose either --detail or --all")
+	}
+	if zdbTimeoutSet && o.zdbTimeout <= 0 {
 		return errors.New("zdb-timeout must be positive")
 	}
 	if o.timeout <= 0 {
@@ -189,7 +199,7 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 		return o.metadata(ctx, out, c, scope, execute, *asJSON)
 	}
 	if command == "placement" {
-		return o.placement(ctx, out, c, scope, *asJSON)
+		return o.placement(ctx, out, c, scope, *asJSON, display)
 	}
 	if command == "files" {
 		plan, err := scan.Prepare(ctx, r, scope)

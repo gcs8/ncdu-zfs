@@ -68,7 +68,7 @@ func showProgress(stderr *os.File, title string, status func() string) func() {
 			}
 			select {
 			case <-stop:
-				fmt.Fprintln(stderr)
+				fmt.Fprint(stderr, "\r\033[K")
 				return
 			case <-ticker.C:
 			}
@@ -77,7 +77,7 @@ func showProgress(stderr *os.File, title string, status func() string) func() {
 	return func() { close(stop); <-done }
 }
 
-func (o options) placement(ctx context.Context, out io.Writer, c zfs.Collector, pool string, asJSON bool) error {
+func (o options) placement(ctx context.Context, out io.Writer, c zfs.Collector, pool string, asJSON bool, display report.PlacementOptions) error {
 	p, err := c.PlanPlacement(ctx, pool, o.host, o.sudo)
 	if err != nil {
 		return err
@@ -99,7 +99,8 @@ func (o options) placement(ctx context.Context, out io.Writer, c zfs.Collector, 
 			fmt.Fprintln(os.Stderr, report.Text(note))
 		}
 	}
-	return errors.Join(err, report.Placement(v, p.GUID(), o.host).Write(out, asJSON))
+	display.Timeout = runner.PlacementTimeout(c.Runner)
+	return errors.Join(err, report.Placement(v, p.GUID(), o.host).Write(out, asJSON, display))
 }
 
 func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, pool string, execute, json bool) error {

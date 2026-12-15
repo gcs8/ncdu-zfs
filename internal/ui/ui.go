@@ -1016,6 +1016,10 @@ func (m *browser) fit() {
 		return
 	}
 	m.list.move("", m.count(), m.page())
+	if m.panel == "Metadata" && m.meta.placement.data != nil && m.meta.placement.expanded == nil {
+		m.meta.placement.move("", m.page())
+		return
+	}
 	if m.panel == "Evidence" && m.evidence.data != nil && m.evidence.data.Allocator != nil && m.evidence.slabPage == 0 {
 		m.detail.move("", len(m.evidence.data.Allocator.Vdevs[m.evidence.group].Slabs), m.slabHeight())
 	} else if m.panel == "Files" && m.files.dir != nil {

@@ -229,9 +229,6 @@ func (p metadataPanel) status() string {
 }
 
 func (p metadataPanel) lines(w int) []string {
-	if p.placement.open {
-		return p.placementLines(w)
-	}
 	if p.plan != nil {
 		if p.plan.Unavailable != "" {
 			return strings.Split(warning.Render(ansi.Wrap(report.Text(p.plan.Unavailable), w, "")), "\n")

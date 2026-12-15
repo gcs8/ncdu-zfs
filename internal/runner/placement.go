@@ -11,6 +11,24 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/block"
 )
 
+const DefaultPlacementTimeout = 3 * time.Minute
+
+// PlacementTimeout is the budget for one dataset table or one entire
+// group (all batches). An unset --zdb-timeout is distinct from an explicit
+// 12h, the default command limit for ordinary zdb traversals.
+func PlacementTimeout(r Runner) time.Duration {
+	var limit time.Duration
+	switch b := r.(type) {
+	case Local:
+		limit = b.ZDBTimeout
+	case *Local:
+		limit = b.ZDBTimeout
+	case *SSH:
+		limit = b.zdbTimeout
+	}
+	return cmp.Or(limit, DefaultPlacementTimeout)
+}
+
 // Placement uses the same sealed argv builder as the block inspector. Even
 // object zero is issued only from a complete table for the requested objset.
 func (q Inspection) Placement(ctx context.Context, r Runner, t block.Target, top block.Topology) ([]PlacementGroup, error) {
@@ -25,7 +43,7 @@ func (q Inspection) Placement(ctx context.Context, r Runner, t block.Target, top
 	samples := block.NewSamples()
 	census := block.CensusDecoder{Target: t, Samples: samples}
 	budget := groupBudget("")
-	if _, err = q.inspectBounded(ctx, r, p.Commands()[0], census.Line, &budget, block.MaxCensusLine, 3*time.Minute); err != nil {
+	if _, err = q.inspectBounded(ctx, r, p.Commands()[0], census.Line, &budget, block.MaxCensusLine, PlacementTimeout(r)); err != nil {
 		return nil, err
 	}
 	table, err := census.Finish()
@@ -104,7 +122,8 @@ func (p ObjectRead) measure(ctx context.Context, creation uint64, g block.Reserv
 	var none block.Split
 	rows := g.Rows
 	budget := groupBudget(rows[0].Kind)
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	limit := PlacementTimeout(p.backend)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.deep = true
 	p.ids = make([]uint64, len(rows))
@@ -116,7 +135,7 @@ func (p ObjectRead) measure(ctx context.Context, creation uint64, g block.Reserv
 		start := i * batch
 		want := rows[start:min(start+batch, len(rows))]
 		d := block.Decoder{Target: p.target, Creation: creation, Want: want, Measurement: m}
-		if _, err := p.q.inspectBounded(ctx, p.backend, argv, d.Line, &budget, inspectionLine, 3*time.Minute); err != nil {
+		if _, err := p.q.inspectBounded(ctx, p.backend, argv, d.Line, &budget, inspectionLine, limit); err != nil {
 			return none, err
 		}
 		if err := d.Finish(); err != nil {

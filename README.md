@@ -146,7 +146,9 @@ For a live view instead of a one-time report, open **F2** from a list. Turn on *
 
 Press `M` to see [how much metadata the pool has](docs/INSPECTION.md#pool-metadata) and whether it would fit on a special mirror. Compare the **Meta** row with the small-block thresholds to see how much extra space file data could take.
 
-Press `p` from `M` for [placement by dataset](docs/INSPECTION.md#metadata-placement). Adding a special vdev doesn't move existing blocks. The **before** figure shows how much metadata on normal vdevs predates the special class. Rewriting the data gives ZFS a chance to place new metadata on the special vdev.
+Press `p` from `M` for [placement by dataset](docs/INSPECTION.md#metadata-placement). The largest amounts of metadata on normal vdevs come first. `MOSTLY` identifies the type responsible. Press Enter on a row for the breakdown, Esc to return, or `a` to include every dataset.
+
+Adding a special vdev doesn't move existing blocks. Rewriting data gives ZFS a chance to place its metadata on special. If the report shows `SINCE`, some metadata on normal vdevs was written at or after special creation. Check for possible spill.
 
 Both reads are opt-in and can cause hours of heavy `zdb` I/O. The browser opens a cached result or a preview. Press Enter twice to confirm a preview. These CLI commands start the reads immediately:
 
@@ -155,7 +157,9 @@ ncdu-zfs metadata --run tank
 ncdu-zfs placement tank
 ```
 
-![Synthetic replay: M previews the traversal, Enter twice confirms it, then p shows cached placement for datasets written before and after the special mirror was added.](docs/images/special.gif)
+Use `placement --all tank` for every row or `placement --detail tank` for per-type counts. If a group times out, try `ncdu-zfs --zdb-timeout 15m placement tank`. The default is three minutes per dataset table and per type. [Reading the table](docs/REFERENCE.md#placement-text)
+
+![Synthetic replay: confirm the traversal, open cached placement with p, inspect archive with Enter and show all datasets with a.](docs/images/special.gif)
 
 ## Is it safe?
 

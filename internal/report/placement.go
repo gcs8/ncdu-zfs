@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -57,80 +59,280 @@ func PlacementWithTraversal(v *zfs.Placement, m *MetadataReport) PlacementReport
 	return r
 }
 
-func (r PlacementReport) Write(w io.Writer, asJSON bool) error {
+type PlacementOptions struct {
+	Detail, All bool
+	Timeout     time.Duration // live limit; not recorded in the cache
+}
+
+func (r PlacementReport) Write(w io.Writer, asJSON bool, opt PlacementOptions) error {
 	if asJSON {
 		return json.NewEncoder(w).Encode(r)
 	}
-	_, err := fmt.Fprintln(w, strings.Join(r.Lines("iec"), "\n"))
+	_, err := fmt.Fprintln(w, strings.Join(r.Table("iec", 100, opt).Lines, "\n"))
 	return err
 }
 
-func (r PlacementReport) Lines(u Units) []string {
-	lines := []string{"Metadata placement / " + Text(r.Pool)}
+// PlacementTable maps contiguous dataset lines starting at First to Rows.
+// Keep this separate from the wire report: rendering must not reorder JSON.
+type PlacementTable struct {
+	Lines []string
+	First int
+	Rows  []zfs.DatasetPlacement
+}
+
+func accuracy(estimated, partial bool) string {
+	label := "exact"
+	if estimated {
+		label = "estimated"
+	}
+	if partial {
+		label += " (partial)"
+	}
+	return label
+}
+
+func datasetCount(n int) string {
+	if n == 1 {
+		return "1 dataset"
+	}
+	return fmt.Sprintf("%d datasets", n)
+}
+
+func (r PlacementReport) Table(u Units, width int, opt PlacementOptions) PlacementTable {
+	var t PlacementTable
+	add := func(line string) { t.Lines = append(t.Lines, strings.Split(ansi.Wrap(line, width, ""), "\n")...) }
+	title := "Metadata placement: " + Text(r.Pool)
 	if len(r.SpecialIDs) == 0 {
-		return append(lines, NoSpecial)
+		add(title)
+		add(NoSpecial)
+		return t
 	}
-	txg := "unknown"
-	if r.Created != 0 {
-		txg = fmt.Sprint(r.Created)
-	}
-	lines = append(lines, fmt.Sprintf("Special vdevs %v, earliest create_txg %s", r.SpecialIDs, txg),
-		fmt.Sprintf("%d datasets, finished %s in %s", len(r.Datasets), r.FinishedAt.Format(time.RFC3339), Duration(r.Duration)),
-		"ASIZE per reference, including copies. No snapshot-only blocks or pool internals.",
-		"Exact counts: sampled/eligible. Largest by dsize plus a seeded sample of the rest.")
-	accuracy := func(estimated, partial bool) string {
-		label := "exact"
-		if estimated {
-			label = "estimated"
-		}
-		if partial {
-			label += " (partial)"
-		}
-		return label
-	}
-	split := func(s *block.Split, estimated, partial bool) string {
-		if s == nil {
-			return "unavailable"
-		}
-		text := fmt.Sprintf("%s: %s total, %s special, %s normal", accuracy(estimated, partial), u.Size(&s.Total), u.Size(&s.Special), u.Size(&s.Normal))
-		if r.Created == 0 {
-			text += " (birth split unknown)"
-		} else {
-			text += fmt.Sprintf(" (%s before, %s since)", u.Size(&s.Before), u.Size(&s.Since))
-		}
-		if s.Other > 0 {
-			text += ", " + u.Size(&s.Other) + " other/unresolved vdev"
-		}
-		return text
-	}
-	lines = append(lines, "Pool live subtotal "+split(r.Bytes, r.Estimated, r.Partial))
+	label := accuracy(r.Estimated, false)
 	if r.Partial {
-		lines = append(lines, "Incomplete: unavailable datasets and groups excluded.")
+		label = "partial"
+		if r.Estimated {
+			label = "estimated, partial"
+		}
 	}
-	if r.Bytes != nil && r.Bytes.Since > 0 {
-		lines = append(lines, "Normal metadata at or after special creation: check for spill.")
+	add(fmt.Sprintf("%s   (%s in %s, %s)", title, datasetCount(len(r.Datasets)), Duration(r.Duration), label))
+	add("")
+	b := r.Bytes
+	since := b != nil && b.Since > 0
+	if b == nil {
+		add("Live metadata subtotal unavailable.")
+	} else {
+		subtotal := "Live metadata"
+		if r.Partial {
+			subtotal = "Live metadata (partial subtotal)"
+		}
+		add(fmt.Sprintf("%s: %s on normal vdevs, %s on special.", subtotal, u.Size(&b.Normal), u.Size(&b.Special)))
+		if b.Other > 0 {
+			add(u.Size(&b.Other) + " is on other or unresolved vdevs.")
+		}
+		switch {
+		case since:
+			add(fmt.Sprintf("Possible spill: %s on normal since special creation (TXG %d), %s before.", u.Size(&b.Since), r.Created, u.Size(&b.Before)))
+		case b.Normal > 0 && (r.Created == 0 || b.Unknown > 0):
+			add("Special creation TXG unknown; cannot date the metadata on normal vdevs.")
+		case b.Normal > 0:
+			add(fmt.Sprintf("All measured metadata on normal predates special creation (TXG %d).", r.Created))
+		}
+		if b.Normal > 0 {
+			add("Metadata moves to special only when its data is rewritten.")
+		}
 	}
 	if r.Traversal != nil {
 		source := "Cached"
 		if r.recorded {
 			source = "Recorded"
 		}
-		text := source + " metadata traversal (exact): " + u.Size(r.Traversal) + " at " + r.TraversalAt.Format(time.RFC3339)
+		add(source + " metadata traversal (exact): " + u.Size(r.Traversal) + " at " + r.TraversalAt.Format(time.RFC3339))
 		if r.Coverage != nil {
-			text += fmt.Sprintf("; %s live coverage %.2f%% (different scopes and times)", accuracy(r.Estimated, r.Partial), *r.Coverage)
+			add(fmt.Sprintf("%s live coverage %.2f%% (different scopes and times)", accuracy(r.Estimated, r.Partial), *r.Coverage))
 		}
-		lines = append(lines, text)
 	} else if r.Warning != "" {
-		lines = append(lines, r.Warning)
+		add(Text(r.Warning))
+	}
+	if opt.Detail {
+		add(fmt.Sprintf("Special vdevs %v, finished %s", r.SpecialIDs, r.FinishedAt.Format(time.RFC3339)))
+		add("ASIZE per reference, including copies. No snapshot-only blocks or pool internals.")
+		add("Exact counts: sampled/eligible. Largest by dsize plus a seeded sample of the rest.")
+		add("Pool live subtotal " + r.split(u, b, r.Estimated, r.Partial))
+		for _, d := range r.Datasets {
+			t.Lines = append(t.Lines, "")
+			t.Lines = append(t.Lines, r.Breakdown(u, d)...)
+		}
 	} else {
-		lines = append(lines, "Coverage unknown: no cached metadata traversal.")
+		t.summary(u, width, opt.All, r.Datasets, since)
+		add("")
+		hint := "Per-type detail: placement --detail."
+		if r.Estimated {
+			hint = "~ estimated from a sample. " + hint
+		}
+		if r.Partial {
+			add("! partial: missing datasets and groups excluded.")
+		}
+		add(hint)
+	}
+	if r.Partial {
+		add("")
+		for _, line := range r.incomplete(opt.Timeout) {
+			add(line)
+		}
+	}
+	return t
+}
+
+func (t *PlacementTable) summary(u Units, width int, all bool, datasets []zfs.DatasetPlacement, since bool) {
+	rows := slices.Clone(datasets)
+	zfs.SortPlacement(rows)
+	var small, special int
+	var rest int64
+	for _, d := range rows {
+		b := d.Bytes
+		switch {
+		case all:
+		case b == nil:
+			continue // reason and name in the incomplete footer
+		case b.Normal == 0:
+			if !d.Partial && b.Special > 0 && b.Special == b.Total {
+				special++
+			}
+			continue
+		case len(t.Rows) >= 25 && b.Normal < 100<<20:
+			small++
+			rest += b.Normal
+			continue
+		}
+		t.Rows = append(t.Rows, d)
+	}
+	if len(t.Rows) > 0 {
+		header := placementPrefix("NORMAL", "SPECIAL", "NORMAL%", "SINCE", "MOSTLY", since, width)
+		t.Lines = append(t.Lines, "", header+"  DATASET")
+		t.First = len(t.Lines)
+		for _, d := range t.Rows {
+			normal, special, pct, recent, mostly := "?", "?", "?", "?", "-"
+			if b := d.Bytes; b != nil {
+				normal, special, recent = u.Size(&b.Normal), u.Size(&b.Special), u.Size(&b.Since)
+				if b.Total > 0 {
+					pct = fmt.Sprintf("%.0f%%", 100*float64(b.Normal)/float64(b.Total))
+				}
+				var largest int64
+				for _, g := range d.Types {
+					if g.Bytes != nil && g.Bytes.Normal > largest {
+						largest = g.Bytes.Normal
+						mostly = strings.ReplaceAll(Text(g.Type), "_", " ")
+					}
+				}
+			}
+			prefix := placementPrefix(normal, special, pct, recent, mostly, since, width)
+			marks := ""
+			if d.Estimated {
+				marks += "~"
+			}
+			if d.Partial {
+				marks += "!"
+			}
+			name := shortDataset(Text(d.Name), width-ansi.StringWidth(prefix)-2)
+			t.Lines = append(t.Lines, prefix+fmt.Sprintf("%-2s", marks)+name)
+		}
+	}
+	if small > 0 {
+		t.Lines = append(t.Lines, fmt.Sprintf("%s under 100 MiB on normal vdevs: %s total", datasetCount(small), u.Size(&rest)))
+	}
+	if special > 0 {
+		t.Lines = append(t.Lines, datasetCount(special)+" entirely on special")
+	}
+}
+
+func placementPrefix(normal, special, pct, recent, mostly string, since bool, width int) string {
+	gap := "  "
+	if width < 80 {
+		gap = " "
+	}
+	prefix := fmt.Sprintf("%11s%s%11s%s%7s%s", normal, gap, special, gap, pct, gap)
+	if since {
+		prefix += fmt.Sprintf("%11s%s", recent, gap)
+	}
+	size := min(13, width-len(prefix)-len(gap)-9)
+	return prefix + fmt.Sprintf("%-*s", size, ansi.Truncate(mostly, size, "…")) + gap
+}
+
+func shortDataset(name string, width int) string {
+	n := ansi.StringWidth(name)
+	if n <= width {
+		return name
+	}
+	leaf := name[strings.LastIndex(name, "/")+1:]
+	left := max(1, min(width/2, width-2-ansi.StringWidth(leaf)))
+	// A cut through a wide glyph can keep the whole glyph. Give the
+	// suffix priority, then fit the prefix in the remaining cells.
+	suffix := ansi.TruncateLeft(name, n-width+left+1, "")
+	return ansi.Truncate(name, width-1-ansi.StringWidth(suffix), "") + "…" + suffix
+}
+
+// Group identical failures without turning a failed type into a zero or
+// attributing the current invocation's deadline to a cached result.
+func (r PlacementReport) incomplete(limit time.Duration) []string {
+	names := map[string][]string{}
+	var reasons []string
+	add := func(name, kind, reason string) {
+		if reason == "timeout" {
+			reason = "timed out"
+			if limit > 0 {
+				reason += " after " + limit.String()
+			}
+			reason += "; raise --zdb-timeout"
+		}
+		key := Text(kind) + " " + Text(reason)
+		if names[key] == nil {
+			reasons = append(reasons, key)
+		}
+		names[key] = append(names[key], Text(name))
 	}
 	for _, d := range r.Datasets {
-		lines = append(lines, "", strings.TrimRight(Text(d.Name)+"  "+split(d.Bytes, d.Estimated, d.Partial)+" "+Text(d.Unavailable), " "))
-		for _, g := range d.Types {
-			line := fmt.Sprintf("  %s %d/%d  %s %s", Text(g.Type), g.Sampled, g.Population, split(g.Bytes, g.Estimated, false), Text(g.Unavailable))
-			lines = append(lines, strings.TrimRight(line, " "))
+		if d.Unavailable != "" {
+			add(d.Name, "dataset", d.Unavailable)
 		}
+		for _, g := range d.Types {
+			if g.Unavailable != "" {
+				add(d.Name, strings.ReplaceAll(g.Type, "_", " "), g.Unavailable)
+			}
+		}
+	}
+	var lines []string
+	for _, key := range reasons {
+		lines = append(lines, "Incomplete ("+datasetCount(len(names[key]))+", "+key+"):", "  "+strings.Join(names[key], ", "))
+	}
+	return lines
+}
+
+func (r PlacementReport) split(u Units, s *block.Split, estimated, partial bool) string {
+	if s == nil {
+		return "unavailable"
+	}
+	text := fmt.Sprintf("%s: %s total, %s special, %s normal", accuracy(estimated, partial), u.Size(&s.Total), u.Size(&s.Special), u.Size(&s.Normal))
+	if s.Normal > 0 {
+		if r.Created == 0 {
+			text += " (birth split unknown)"
+		} else {
+			text += fmt.Sprintf(" (%s before, %s since)", u.Size(&s.Before), u.Size(&s.Since))
+		}
+	}
+	if s.Other > 0 {
+		text += ", " + u.Size(&s.Other) + " other/unresolved vdev"
+	}
+	return text
+}
+
+func (r PlacementReport) Breakdown(u Units, d zfs.DatasetPlacement) []string {
+	lines := []string{strings.TrimRight(Text(d.Name)+"  "+r.split(u, d.Bytes, d.Estimated, d.Partial)+" "+Text(d.Unavailable), " ")}
+	for _, g := range d.Types {
+		if g.Bytes != nil && g.Bytes.Total == 0 && g.Unavailable == "" {
+			continue
+		}
+		line := fmt.Sprintf("  %s %d/%d  %s %s", Text(g.Type), g.Sampled, g.Population, r.split(u, g.Bytes, g.Estimated, false), Text(g.Unavailable))
+		lines = append(lines, strings.TrimRight(line, " "))
 	}
 	return lines
 }

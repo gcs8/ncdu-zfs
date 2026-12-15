@@ -173,7 +173,9 @@ def capture(tmp):
         plan = screen(None, 'Previous traversal', 'r')
         render('metadata.png', result + '\n' + re.sub(r'\n{3,}', '\n\n', plan))
         screen(None, 'Usable at 75%', 'Escape')
-        screen('placement.png', 'live coverage', 'p')
+        screen(None, 'live coverage', 'p')
+        full = screen(None, 'tank/projects', 'a')
+        render('placement.png', re.sub(r'\n{3,}', '\n\n', full))
 
     snaps = shutil.copytree(lab, tmp / 'snaps')
     second = pause_read(snaps / '0010.stdout')
@@ -211,14 +213,17 @@ def capture(tmp):
         resume()
         result = screen(None, 'Usable at 75%')
         archive = screen(None, 'live coverage', 'p')
-        projects = screen(None, 'tank/projects', 'End')
+        detail = screen(None, 'file_indirect 300/512', 'Enter')
+        screen(None, 'live coverage', 'Escape')
+        projects = screen(None, 'tank/projects', 'a')
         demo('special.gif', [
             ('M', 'Preview the pool traversal and check the special allocation', 2800, preview),
             ('Enter', 'Check the heavy I/O warning before confirming', 2100, confirm),
             ('Enter', 'Follow the traversal. Esc cancels it.', 1800, running),
             ('Result', 'Compare metadata alone with different small-block limits', 3000, result),
             ('p', 'Cached placement: archive still has metadata on normal vdevs', 3000, archive),
-            ('End', 'Result: older archive metadata stays on normal vdevs. Newer projects metadata is on special.', 4000, projects),
+            ('Enter', 'Open archive. Most normal bytes are file indirect blocks.', 3200, detail),
+            ('Esc then a', 'Back to the table. Show all datasets, including projects entirely on special.', 4000, projects),
         ])
 
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `placement` now ranks datasets by metadata on normal vdevs, summarizes smaller amounts and flags possible spill. Use `--all` for every row or `--detail` for per-type counts. In `M` → `p`, Enter opens a row, Esc returns and `a` toggles all rows. JSON is unchanged.
+- Fixed `--zdb-timeout` for placement tables and groups. Each still defaults to three minutes. Incomplete results identify timed-out groups and the limit to raise.
+
 - Added snapshot and special vdev demos, sizing and placement screenshots, and an offline example where `M` then `p` opens a bundled placement result.
 
 ## [1.0.0-rc.4](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.4) (2026-12-15)

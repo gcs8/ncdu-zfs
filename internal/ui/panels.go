@@ -47,7 +47,12 @@ func (m *browser) panelLines() {
 	case "bands":
 		m.lines = m.blockBands(m.selected())
 	case "Metadata":
-		m.lines = m.meta.lines(max(66, m.width-2))
+		w := max(66, m.width-2)
+		if m.meta.placement.open {
+			m.lines = m.placementLines(w)
+		} else {
+			m.lines = m.meta.lines(w)
+		}
 	case "Properties":
 		m.lines = m.properties(m.selected(), max(38, m.width-2))
 	case "Snapshots":

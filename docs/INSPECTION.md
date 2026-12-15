@@ -82,14 +82,20 @@ Use `ncdu-zfs --sudo metadata --run tank` from your own account to keep the resu
 
 ## Metadata placement
 
-After adding a special vdev, use `M` then `p` to see which live datasets still have metadata on normal vdevs. Open a cached result or review the commands and press Enter twice. `r` prepares a fresh plan. Esc cancels a read or returns to `M`.
+After adding a special vdev, use `M` then `p` to see which live datasets still have metadata on normal vdevs. Open a cached result or review the commands and press Enter twice. Use ↑/↓ or PgUp/PgDn to scroll the [placement table](REFERENCE.md#placement-text). Enter opens the selected dataset's per-type breakdown without another read. Esc returns to the table. Press `a` to toggle all datasets. `r` prepares a fresh plan. Esc cancels a read or returns from the table to `M`.
 
 **The CLI starts the read immediately.** It can take hours and transfer many GiB over SSH. Elapsed time and datasets done/total appear on terminal stderr, never in the JSON stream. Use Ctrl-C to cancel.
 
 ```sh
 ./ncdu-zfs placement tank
+./ncdu-zfs placement --all tank
+./ncdu-zfs --zdb-timeout 15m placement --detail tank
 ./ncdu-zfs --ssh user@storage --sudo placement --json tank
 ```
+
+By default, `placement` shows the largest contributors on normal vdevs and summarizes the rest. `--all` lists every dataset. `--detail` shows ASIZE per reference, including copies, with exact sampled/eligible counts. It skips types with zero bytes but preserves failures.
+
+The CLI and browser share one placement limit (`runner.PlacementTimeout`). Without `--zdb-timeout`, each dataset table and each type gets three minutes. An explicit duration replaces that default, even if longer. All batches of a type share one deadline. The initial `-C` configuration check still has a 30-second ceiling and can fail first with a very short timeout. Live results name the limit in the `Incomplete` footer. A cached result doesn't record the old limit.
 
 Without a special class there is no dataset traversal. Otherwise ncdu-zfs joins `zpool status -g` to `zdb -U CACHE -P -C POOL` by top-level GUID. It reads each live filesystem and volume with `-P -dd DATASET`, then `-P -dddddbbbbbb DATASET OBJECT...` with IDs from that table. Both use the same `-U CACHE`. The root operand is `POOL/`, never the bare pool name. For numeric-looking direct children such as `tank/123`, placement uses `-P -N -dd POOL/OBJSET` and `-P -N -dddddbbbbbb POOL/OBJSET OBJECT...`. `OBJSET` is the nonzero decimal ID from `zfs list`, not the child name. Both reads check the printed name and ID. The traversal-only sudo entries above do **not** grant these commands.
 
@@ -97,7 +103,7 @@ Live placement is unavailable in record or replay mode. In the browser, `p` can 
 
 ![Placement replay: archive has 4.86 MiB of estimated metadata on normal vdevs from before the mirror was added. Projects has 1.27 MiB on special.](images/placement.png)
 
-Each `zdb` invocation reopens the pool. Placement batches up to 3,000 IDs, allowing at most 32 KiB for the quoted ID arguments. On a file-backed OpenZFS 2.2.2 test pool, one 64-directory read took 1.54 seconds and one 3,000-directory read took 3.07 seconds. The latter replaced 47 calls within the same three-minute group limit. Times depend on pool layout, load and object sizes.
+Each `zdb` invocation reopens the pool. Placement batches up to 3,000 IDs, allowing at most 32 KiB for the quoted ID arguments. On a file-backed OpenZFS 2.2.2 test pool, one 64-directory read took 1.54 seconds and one 3,000-directory read took 3.07 seconds. The latter replaced 47 calls within the default three-minute group limit. Times depend on pool layout, load and object sizes.
 
 Read the pool subtotal first, then datasets in descending order of normal metadata ASIZE. **Before** means logical birth TXG below the earliest active special `create_txg`. **Since** includes that TXG. A nonzero value can indicate spill, not proof of a cause. If an active special has no known creation TXG, the split is unknown. Removed, removing, log, dedup-class and unrecognized vdevs are not counted as normal. This describes the current topology, not the history of removed devices.
 
