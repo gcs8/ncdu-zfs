@@ -154,3 +154,56 @@ func TestPlacementTopology(t *testing.T) {
 		t.Fatal("invented a birth boundary")
 	}
 }
+
+func TestPlacementCache(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", dir)
+	p := PlacementPlan{config: EvidencePlan{Query: runner.Inspection{Pool: "tank", GUID: "123", Cache: "/cache", Flag: "-C"}}}
+	now := time.Now().Add(-time.Minute)
+	total := PlacementTotal{Bytes: &block.Split{Special: 4096, Total: 4096}}
+	v := Placement{Pool: "tank", SpecialIDs: []uint64{1}, PlacementTotal: total,
+		StartedAt: now.Add(-time.Second), FinishedAt: now, Duration: time.Second,
+		Datasets: []DatasetPlacement{{Name: "tank", PlacementTotal: total,
+			Types: []runner.PlacementGroup{{Type: "dnodes", Population: 1, Sampled: 1, Bytes: total.Bytes}},
+		}},
+	}
+	if err := p.Save(&v); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ncdu-zfs", "123", p.file(false))
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append(raw, '\n'), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Cached(); got != nil || err == nil {
+		t.Fatal("accepted noncanonical cache")
+	}
+	v.Datasets[0].Partial = true
+	if err := p.Save(&v); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Cached(); got != nil || err == nil {
+		t.Error("incomplete dataset presented as complete")
+	}
+	v.Datasets[0].Partial = false
+	if err := p.Save(&v); err != nil {
+		t.Fatal(err)
+	}
+	v.Partial = true
+	v.Bytes = nil
+	v.Datasets = []DatasetPlacement{{Name: "tank", Unavailable: "timeout", PlacementTotal: PlacementTotal{Partial: true}}}
+	v.StartedAt = now
+	v.FinishedAt = v.StartedAt.Add(time.Second)
+	if err := p.Save(&v); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Cached(); err != nil || got == nil || !got.Partial || got.Bytes != nil {
+		t.Fatal("missing partial", got, err)
+	}
+	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, raw) {
+		t.Fatal("partial overwrote complete")
+	}
+}

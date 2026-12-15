@@ -92,7 +92,7 @@ func (o options) placement(ctx context.Context, out io.Writer, c zfs.Collector, 
 	if err != nil {
 		return err
 	}
-	if !v.Partial && len(v.SpecialIDs) > 0 && ctx.Err() == nil {
+	if len(v.SpecialIDs) > 0 && ctx.Err() == nil {
 		if err = p.Save(v); err != nil {
 			err = fmt.Errorf("save placement cache: %w", err)
 		} else if note := zdbcache.SudoNote(); note != "" {

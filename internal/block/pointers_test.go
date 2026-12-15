@@ -1,6 +1,7 @@
 package block
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -196,14 +197,14 @@ func TestPlacementCopies(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m.add(p, Directory, false)
-		m.add(p, Volume, false)
+		m.add(p, Object{Kind: Directory}, false)
+		m.add(p, Object{Kind: Volume}, false)
 	}
 	if m.Bytes != (Split{Before: 12288, Since: 8192, Special: 8192, Other: 12288}) {
 		t.Fatal(m.Bytes)
 	}
 	m.Created = 0
-	m.add(pointer{level: 1, copies: 1, birth: 12, addresses: [3]address{{0, 4096}}}, Volume, false)
+	m.add(pointer{level: 1, copies: 1, birth: 12, addresses: [3]address{{0, 4096}}}, Object{Kind: Volume}, false)
 	if m.Bytes.Unknown != 4096 {
 		t.Fatal(m.Bytes)
 	}
@@ -224,6 +225,14 @@ func TestPlacementScale(t *testing.T) {
 			t.Fatal(i)
 		}
 	}
+	a.Sort()
+	for _, g := range a {
+		for i := 1; i < len(g.Rows); i++ {
+			if g.Rows[i-1].ID >= g.Rows[i].ID {
+				t.Fatal("duplicate or unsorted IDs")
+			}
+		}
+	}
 	var out Split
 	if err := out.AddSample(Split{Special: 1, Before: 4096, Since: 8192}, 2, 5); err != nil || out != (Split{Special: 3, Before: 10240, Since: 20480, Normal: 30720, Total: 30723}) {
 		t.Fatal(out, err)
@@ -231,7 +240,142 @@ func TestPlacementScale(t *testing.T) {
 	if err := out.AddSample(Split{Before: 1 << 60}, 20, 40); err != nil || out.Normal != 1<<61+30720 {
 		t.Fatal(out, err)
 	}
+	saved := out
+	if out.AddSample(Split{Before: 1}, 3, 2) != ErrFrame || out.AddSample(Split{Special: 1, Before: 7 << 60}, 1, 1) != ErrLimit || out != saved {
+		t.Fatal("invalid sample changed totals", out)
+	}
 	if out.AddSample(Split{Special: 1 << 60}, 1, 100) == nil || out.AddSample(Split{Special: 7 << 60}, 1, 1) == nil || out.AddSample(Split{}, 0, 5) == nil {
 		t.Fatal("unrepresentable sample")
+	}
+}
+
+const leaf = "DVA[0]=<0:0:1000> [L0 %s] fletcher4 lz4 unencrypted LE contiguous unique single size=1000L/1000P birth=42L/42P fill=1"
+
+func TestPlacementDnodeSegments(t *testing.T) {
+	// On 2.1 and 2.2 a full block of large dnodes can stop segment
+	// enumeration early. The pointer tree must still reconcile in full.
+	for _, build := range []string{"zfs-2.1.14", "zfs-2.2.2", "zfs-2.3.9"} {
+		for _, tc := range []struct {
+			fill, segment int
+			ok            bool
+		}{
+			{8, 4096, true}, {8, 512, build != "zfs-2.3.9"}, {8, 0, false}, {8, 513, false}, {8, 4608, false}, {9, 4096, false},
+		} {
+			d := Decoder{Target: Target{Build: build}, obj: Object{Kind: Dnode, Levels: 1, Block: 4096, Span: 8192, Disk: 4096}, state: "bp", Measurement: &Measurement{}}
+			err := d.Line([]byte(strings.Replace(fmt.Sprintf("0 L0 "+leaf, Dnode), "fill=1", fmt.Sprintf("fill=%d", tc.fill), 1)))
+			if err == nil && tc.segment > 0 {
+				err = d.Line([]byte(fmt.Sprintf("\t\tsegment [0, %x) size %d", tc.segment, tc.segment)))
+			}
+			if err == nil {
+				err = d.Finish()
+			}
+			if (err == nil) != tc.ok {
+				t.Errorf("%s %+v: %v", build, tc, err)
+			}
+		}
+	}
+}
+
+func TestPlacementTailHoles(t *testing.T) {
+	for _, kind := range []string{File, Volume} {
+		for _, inspection := range []bool{false, true} {
+			d := Decoder{state: "bp", obj: Object{Levels: 2, Block: 4096, Span: 4096, Kind: kind}, Summary: &Summary{}}
+			if !inspection {
+				d.Measurement = &Measurement{}
+			}
+			hole := " L0 HOLE [L0 " + kind + "] size=1000L birth=31L"
+			for _, bad := range []string{fmt.Sprintf("1000 L0 "+leaf, kind), "1001" + hole, "8000000000000000" + hole, "1000 L0 REDACTED [L0 " + kind + "] size=1000L birth=31L"} {
+				if d.Line([]byte(bad)) != ErrFrame {
+					t.Errorf("accepted %s", bad)
+				}
+			}
+			if err := d.Line([]byte("1000" + hole)); err != nil {
+				t.Errorf("%s inspection=%t: %v", kind, inspection, err)
+				continue
+			}
+			if d.Line([]byte("1000"+hole)) != ErrFrame || d.Line([]byte("c7000"+hole)) != nil || d.Finish() != nil || inspection && d.Summary.Holes != 2 {
+				t.Fatal("tail hole ordering or accounting")
+			}
+		}
+	}
+}
+
+func TestPlacementObjectKinds(t *testing.T) {
+	const quota = "ZFS user/group/project quota"
+	for _, tc := range []struct {
+		kind, bp string
+		want     int64
+	}{
+		{quota, "EMBEDDED [L0 ZFS user/group/project quota] et=0 lz4 size=200L/29P birth=28L", 0},
+		{"zap", fmt.Sprintf(leaf, "bswap metadata zap"), 4096}, {"uint8", fmt.Sprintf(leaf, "bswap data uint8"), 0},
+		{"zap", fmt.Sprintf(leaf, "bswap metadata uint8"), -1}, {File, fmt.Sprintf(leaf, "bswap data "+File), -1},
+	} {
+		d := Decoder{state: "bp", obj: Object{Kind: tc.kind, Block: 4096, Levels: 1, Span: 4096}, Measurement: &Measurement{}}
+		if tc.kind == quota {
+			d.obj.Block = 512
+		}
+		err := d.Line([]byte("0 L0 " + tc.bp))
+		if (err == nil) != (tc.want >= 0) || err == nil && d.Measurement.Bytes.Other != tc.want {
+			t.Errorf("%s: %v %+v", tc.kind, err, d.Measurement.Bytes)
+		}
+	}
+	for _, kind := range []string{"FUID table", "packed nvlist", Directory} {
+		d := Decoder{state: "bonus", obj: Object{Kind: kind}, Measurement: &Measurement{}}
+		if (d.Line([]byte("        fuid_nvlist[0]:")) == nil) != (kind != Directory) || d.Line([]byte("       name:")) != ErrFrame || d.Line([]byte("\tdnode flags:")) != ErrFrame {
+			t.Errorf("%s bonus indentation", kind)
+		}
+	}
+	for _, row := range []string{"0 1 4096 4096 4096 512 4096 100.00 ZFS directory", "1 1 4096 4096 4096 512 4096 100.00 unknown"} {
+		if _, err := objectFields(objRow.FindSubmatch([]byte(row)), true); err != ErrFrame {
+			t.Error(row)
+		}
+	}
+	d := Decoder{state: "bonus", obj: Object{Kind: File}, spillFlag: true, Measurement: &Measurement{}}
+	if err := d.Line([]byte(fmt.Sprintf("Spill block: "+leaf, "System attributes"))); err != nil || d.Measurement.Bytes.Other != 4096 {
+		t.Fatal("file spill omitted", err)
+	}
+}
+
+// A keyless 2.1.14 printer can walk encrypted pointers but fail its
+// separate segment lookup when it needs the parent of an L1 block.
+func TestPlacementEncryptedTree(t *testing.T) {
+	for _, kind := range []string{File, Directory, Volume, "ZFS delete queue"} {
+		tree := "\t\t(object encrypted)\nIndirect blocks:\n"
+		for i := 2; i >= 0; i-- {
+			crypt := "indirect-MAC"
+			if i == 0 {
+				crypt = "encrypted"
+			}
+			line := strings.NewReplacer("L0", fmt.Sprintf("L%d", i), "unencrypted", crypt).Replace(fmt.Sprintf("0 L0 "+leaf, kind))
+			tree += line + "\n"
+		}
+		decode := func(text string, inspect bool) (Split, error) {
+			m := &Measurement{}
+			d := Decoder{Target: Target{Build: "zfs-2.1.14-1"}, obj: Object{ID: 7, Kind: kind, Levels: 3, Indirect: 4096, Block: 4096, Span: 4096, Disk: 12288}, state: "bonus", Measurement: m, Summary: &Summary{}}
+			if inspect {
+				d.Measurement = nil
+			}
+			for line := range strings.Lines(text) {
+				if err := d.Line([]byte(strings.TrimSuffix(line, "\n"))); err != nil {
+					return Split{}, err
+				}
+			}
+			return m.Bytes, d.Finish()
+		}
+		want := int64(12288)
+		if kind == File || kind == Volume {
+			want = 8192
+		}
+		if got, err := decode(tree, false); err != nil || got.Other != want {
+			t.Error(kind, got, err)
+		}
+		for _, bad := range []string{strings.TrimPrefix(tree, "\t\t(object encrypted)\n"), strings.Replace(tree, "indirect-MAC", "unencrypted", 1), strings.Replace(tree, "fill=1", "fill=2", 1), tree[:strings.Index(tree, "0 L0")], tree + "\t\tsegment [0, 200) size 512\n"} {
+			if _, err := decode(bad, false); err != ErrFrame {
+				t.Errorf("accepted incomplete or unprotected %s", kind)
+			}
+		}
+		if _, err := decode(tree, true); err != ErrFrame {
+			t.Fatal("changed inspector framing")
+		}
 	}
 }

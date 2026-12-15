@@ -192,3 +192,103 @@ func TestMetadataCancelKeys(t *testing.T) {
 		t.Fatal("Esc did not cancel")
 	}
 }
+
+func TestPlacementConsentAndReopen(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	t.Setenv("XDG_CACHE_HOME", dir)
+	for name, body := range map[string]string{
+		"cache": "fixture",
+		"zpool": `case "$1" in
+ get) case "$5" in guid) echo 1000;;cachefile) echo "$LAB/cache";;esac;;
+ status) printf 'config:\n\ttank ONLINE\n\t  1001 ONLINE\n\tspecial\n\t  1005 ONLINE\n'
+ if [ "$MODE" = topology ] && [ -f "$LAB/listed" ]; then printf '\t  1009 ONLINE\n'; fi;;
+ *) exit 1;; esac`,
+		"zfs": `case "$1" in
+ version) echo zfs-2.2.2;;
+ list) printf 'tank\t100\t17\tfilesystem\n'
+ if [ "$MODE" = churn ]; then
+ if [ -f "$LAB/listed" ]; then printf 'tank/new\t103\t20\tfilesystem\ntank/change\t104\t19\tfilesystem\n'
+ else printf 'tank/gone\t101\t18\tfilesystem\ntank/change\t102\t19\tfilesystem\n';fi;fi
+ touch "$LAB/listed";;
+ *) exit 1;; esac`,
+		"zdb": `case "$4" in -C) cat ../../testdata/evidence/linux-config.txt; exit;; esac
+ case "$5" in tank/) n=tank; id=17;;tank/gone) n=$5; id=18;;tank/change) n=$5;id=19;;*) exit 1;;esac
+ echo "Dataset $n [ZPL], ID $id, cr_txg 36, 512, 1 objects"
+ case "$4" in
+ -dd) printf '    Object lvl iblk dblk dsize dnsize lsize %%full type\n 0 6 131072 16384 65536 512 81920 5.00 DMU dnode\n 1 1 131072 512 0 512 512 100.00 ZFS plain file\n    Dnode slots:\n\tTotal used: 1\n\tMax used: 1\n\tPercent empty: 0.000000\n';;
+ -dddddbbbbbb) awk 'NR>1 && /Object / && ++n==2{exit} NR>1{print}' ../../testdata/blocks/placement-full.txt;;
+ *) exit 1;;esac`,
+	} {
+		if err := os.WriteFile(dir+"/"+name, []byte("#!/bin/sh\nset -eu\n"+body), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("MODE", "churn")
+	m := newBrowser(t.Context(), zfs.Collector{Runner: runner.Local{}}, "")
+	pool := &model.Pool{Name: "tank", GUID: "1000"}
+	m.inv = &model.Inventory{Pools: []*model.Pool{pool}}
+	press := func(keys ...string) {
+		for _, k := range keys {
+			if cmd := m.key(k); cmd != nil {
+				for _, job := range cmd().(tea.BatchMsg) {
+					m.Update(job())
+				}
+			}
+		}
+	}
+	m.Update(tea.WindowSizeMsg{Width: 120 + len(dir), Height: 30})
+	press("M")
+	pool.GUID = "999"
+	press("p")
+	if !strings.Contains(m.notice, "GUID changed") || m.meta.placement.plan != nil {
+		t.Fatal("stale plan", m.notice)
+	}
+	pool.GUID = "1000"
+	press("esc", "p")
+	if m.key("enter") != nil || !m.meta.armed || m.active != nil {
+		t.Fatal("first Enter", m.View())
+	}
+	m.Update(tea.WindowSizeMsg{Width: 68, Height: 8})
+	if m.meta.armed || m.key("enter") != nil || m.meta.armed {
+		t.Fatal("armed cropped plan")
+	}
+	m.Update(tea.WindowSizeMsg{Width: 120 + len(dir), Height: 30})
+	press("enter")
+	if m.key("enter") == nil || m.active == nil {
+		t.Fatal("second Enter")
+	}
+	ctx := m.active
+	press("esc")
+	if ctx.Err() == nil || !m.meta.placement.open || !m.meta.started.IsZero() {
+		t.Fatal("Esc did not cancel in place")
+	}
+	press("enter", "enter")
+	v := m.meta.placement.data
+	if v == nil || !v.Partial || len(v.Datasets) != 4 || v.Bytes == nil || v.Bytes.Total != 65536 || v.Datasets[0].Name != "tank" {
+		t.Fatal("unaffected dataset lost", m.View(), m.notice)
+	}
+	for _, d := range v.Datasets[1:] {
+		if !d.Partial || d.Unavailable == "" || d.Bytes != nil || d.Types != nil {
+			t.Fatal("changed dataset counted", d)
+		}
+	}
+	press("esc", "p")
+	if m.meta.placement.source != "cache" || !strings.Contains(m.View(), "(partial)") {
+		t.Fatal("lost partial result", m.View())
+	}
+	t.Setenv("MODE", "complete")
+	press("r", "enter", "enter", "esc", "p")
+	if pp := m.meta.placement; pp.source != "cache" || pp.data == nil || pp.data.Partial || len(pp.data.Datasets) != 1 {
+		t.Fatal("complete result not promoted", m.View())
+	}
+	if err := os.Remove(dir + "/listed"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MODE", "topology")
+	press("r", "enter", "enter")
+	if m.meta.placement.data != nil || !strings.Contains(m.notice, "changed") {
+		t.Fatal("accepted topology change", m.notice)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"math/bits"
 	"math/rand/v2"
 	"slices"
+	"sort"
 )
 
 const Dnode = "DMU dnode"
@@ -20,12 +21,12 @@ func HasDataLeaves(kind string) bool {
 	return false
 }
 
-// Reservoirs keep a uniform sample without retaining a large object table.
 // Separate deterministic streams keep a change in one group from reshuffling another.
 type Reservoir struct {
 	Type       string
 	Population int
 	Rows       []Object
+	Fixed      map[uint64]bool // IDs measured without extrapolation in a sampled group
 	capacity   int
 	rng        *rand.Rand
 }
@@ -63,15 +64,36 @@ func (s *Samples) observe(o Object) {
 	}
 	g := &s[i]
 	g.Population++
+	// Keep the top tenth of the budget (at most 300 rows) in descending
+	// dsize order. A tie retains the earlier ID. Every other object reaches
+	// the reservoir exactly once, immediately or upon eviction.
+	k := g.capacity / 10
+	if k > 0 && (len(g.Rows) < k || o.Disk > g.Rows[k-1].Disk) {
+		pos := sort.Search(min(len(g.Rows), k), func(i int) bool { return g.Rows[i].Disk < o.Disk })
+		if len(g.Rows) < k {
+			g.Rows = slices.Insert(g.Rows, pos, o)
+			return
+		}
+		evicted := g.Rows[k-1]
+		copy(g.Rows[pos+1:k], g.Rows[pos:k-1])
+		g.Rows[pos], o = o, evicted
+	}
 	if len(g.Rows) < g.capacity {
 		g.Rows = append(g.Rows, o)
-	} else if j := g.rng.IntN(g.Population); j < g.capacity {
-		g.Rows[j] = o
+	} else if j := g.rng.IntN(g.Population - k); j < g.capacity-k {
+		g.Rows[k+j] = o
 	}
 }
 
 func (s *Samples) Sort() {
-	for _, g := range s {
+	for i := range s {
+		g := &s[i]
+		if g.Population > g.capacity && g.Fixed == nil {
+			g.Fixed = make(map[uint64]bool)
+			for _, o := range g.Rows[:g.capacity/10] {
+				g.Fixed[o.ID] = true
+			}
+		}
 		slices.SortFunc(g.Rows, func(a, b Object) int { return cmp.Compare(a.ID, b.ID) })
 	}
 }
@@ -95,35 +117,41 @@ type Topology struct {
 
 type Measurement struct {
 	Topology
-	Bytes Split
+	Fixed        map[uint64]bool
+	Bytes, Exact Split
+	Failure      string
 }
 
-func (m *Measurement) add(p pointer, kind string, spill bool) {
-	if p.hole || p.redacted || p.embedded || !spill && p.level == 0 && HasDataLeaves(kind) {
+func (m *Measurement) add(p pointer, o Object, spill bool) {
+	if p.hole || p.redacted || p.embedded || !spill && p.level == 0 && (p.data || HasDataLeaves(o.Kind)) {
 		return
+	}
+	dst := &m.Bytes
+	if m.Fixed[o.ID] {
+		dst = &m.Exact
 	}
 	// The streamed byte budget and parseBP's size bound keep raw sums in range.
 	for _, a := range p.addresses[:p.copies] {
 		n := int64(a.asize)
 		switch m.Classes[a.top] {
 		case "special":
-			m.Bytes.Special += n
+			dst.Special += n
 		case "normal":
 			switch {
 			case m.Created == 0:
-				m.Bytes.Unknown += n
+				dst.Unknown += n
 			case p.birth < m.Created:
-				m.Bytes.Before += n
+				dst.Before += n
 			default:
-				m.Bytes.Since += n
+				dst.Since += n
 			}
 		default:
-			m.Bytes.Other += n
+			dst.Other += n
 		}
 	}
 }
 
-// AddSample scales once per group, rounding each bucket to the nearest byte.
+// AddSample scales once per stratum, rounding each bucket to the nearest byte.
 // Use a double-width product: even a representable estimate may overflow int64
 // before division. A failed addition leaves the accumulated totals unchanged.
 func (s *Split) AddSample(raw Split, sampled, population int) error {

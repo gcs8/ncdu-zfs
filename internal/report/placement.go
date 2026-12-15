@@ -64,13 +64,10 @@ func (r PlacementReport) Lines(u Units) []string {
 		txg = fmt.Sprint(r.Created)
 	}
 	lines = append(lines, fmt.Sprintf("Special vdevs %v, earliest create_txg %s", r.SpecialIDs, txg),
-		fmt.Sprintf("%d live datasets, finished %s in %s", len(r.Datasets), r.FinishedAt.Format(time.RFC3339), r.Duration),
+		fmt.Sprintf("%d datasets, finished %s in %s", len(r.Datasets), r.FinishedAt.Format(time.RFC3339), r.Duration),
 		"ASIZE per reference, including copies. No snapshot-only blocks or pool internals.",
-		"Exact counts: sampled/eligible objects. Estimates scale a seeded random sample.")
-	split := func(s *block.Split, estimated, partial bool) string {
-		if s == nil {
-			return "unavailable"
-		}
+		"Exact counts: sampled/eligible. Largest by dsize plus a seeded sample of the rest.")
+	accuracy := func(estimated, partial bool) string {
 		label := "exact"
 		if estimated {
 			label = "estimated"
@@ -78,7 +75,13 @@ func (r PlacementReport) Lines(u Units) []string {
 		if partial {
 			label += " (partial)"
 		}
-		text := fmt.Sprintf("%s: %s total, %s special, %s normal", label, u.Size(&s.Total), u.Size(&s.Special), u.Size(&s.Normal))
+		return label
+	}
+	split := func(s *block.Split, estimated, partial bool) string {
+		if s == nil {
+			return "unavailable"
+		}
+		text := fmt.Sprintf("%s: %s total, %s special, %s normal", accuracy(estimated, partial), u.Size(&s.Total), u.Size(&s.Special), u.Size(&s.Normal))
 		if r.Created == 0 {
 			text += " (birth split unknown)"
 		} else {
@@ -91,7 +94,7 @@ func (r PlacementReport) Lines(u Units) []string {
 	}
 	lines = append(lines, "Pool live subtotal "+split(r.Bytes, r.Estimated, r.Partial))
 	if r.Partial {
-		lines = append(lines, "Incomplete: unavailable groups excluded; result not cached.")
+		lines = append(lines, "Incomplete: unavailable datasets and groups excluded.")
 	}
 	if r.Bytes != nil && r.Bytes.Since > 0 {
 		lines = append(lines, "Normal metadata at or after special creation: check for spill.")
@@ -99,11 +102,7 @@ func (r PlacementReport) Lines(u Units) []string {
 	if r.Traversal != nil {
 		text := "Cached metadata traversal (exact): " + u.Size(r.Traversal) + " at " + r.TraversalAt.Format(time.RFC3339)
 		if r.Coverage != nil {
-			label := "exact"
-			if r.Estimated {
-				label = "estimated"
-			}
-			text += fmt.Sprintf("; %s live coverage %.2f%% (different scopes and times)", label, *r.Coverage)
+			text += fmt.Sprintf("; %s live coverage %.2f%% (different scopes and times)", accuracy(r.Estimated, r.Partial), *r.Coverage)
 		}
 		lines = append(lines, text)
 	} else if r.Warning != "" {

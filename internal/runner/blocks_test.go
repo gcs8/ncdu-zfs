@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -16,6 +17,7 @@ import (
 )
 
 func TestObjectReadGate(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	q := Inspection{Pool: "lab pool", GUID: "42", Cache: "/data/cache file", Flag: "-C"}
 	for _, target := range []string{"lab pool", "lab pool/My Data", "lab pool/My Data@two words"} {
 		p, err := q.ObjectRead(t.Context(), Local{}, block.Target{Name: target, Objset: 5}, Selection{})
@@ -280,4 +282,124 @@ func TestBonusFrameInjection(t *testing.T) {
 		}
 	}
 	t.Logf("%d byte-split cases: %d rejected, %d unchanged, %d wrong", cases, refused, cases-refused-changed, changed)
+}
+
+func placementPrinter(t *testing.T, script string) (Inspection, block.Target) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":/bin:/usr/bin")
+	t.Setenv("LAB", dir)
+	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\nset -eu\n"+script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	return Inspection{Pool: "lab pool", GUID: "42", Cache: "/data/cache file", Flag: "-C"}, block.Target{Name: "lab pool/fs", Objset: 17}
+}
+
+func TestPlacementBudgets(t *testing.T) {
+	if int64(groupBudget(block.Volume)) != min(int64(math.MaxInt), 8<<30) || int64(groupBudget(block.File)) != min(int64(math.MaxInt), 2<<30) {
+		t.Fatal("volume output limit")
+	}
+	if n := placementBatch(1<<48 - 1); n < 1500 || n*18 > 32<<10 {
+		t.Fatal("wide object ID batch", n)
+	}
+}
+
+func TestPlacementLimits(t *testing.T) {
+	q, target := placementPrinter(t, `echo 'Dataset lab pool/fs [ZPL], ID 17, cr_txg 4, 1234, 32000001 objects'`)
+	_, err := q.Placement(t.Context(), Local{}, target, block.Topology{})
+	if !errors.Is(err, block.ErrLimit) || PlacementFailure(err) != "output limit" {
+		t.Error(err, PlacementFailure(err))
+	}
+	if !PlacementFatal(t.Context(), ErrTransport) || PlacementFatal(t.Context(), errors.Join(context.DeadlineExceeded, ErrTransport)) || !PlacementFatal(t.Context(), &OrphanError{}) {
+		t.Error("transport or timeout misclassified")
+	}
+}
+
+func TestPlacementNumericOperand(t *testing.T) {
+	q, target := placementPrinter(t, `[ "$1" = -U ] && [ "$2" = '/data/cache file' ] && [ "$3" = -P ] && [ "$4" = -N ] && [ "$6" = 'lab pool/17' ] || exit 1
+ echo "Dataset $DS [ZPL], ID 17, cr_txg 4, 1234, 1 objects"
+ echo '    Object lvl iblk dblk dsize dnsize lsize %full type'
+ echo ' 0 1 131072 512 0 512 512 100.00 DMU dnode'
+ case "$5:$#:${7-}" in
+ -dd:6:) printf ' 1 1 131072 512 0 512 512 100.00 ZFS plain file\n    Dnode slots:\n\tTotal used: 1\n\tMax used: 1\n\tPercent empty: 0.000000\n';;
+ -dddddbbbbbb:7:0) printf '\tdnode flags: USED_BYTES\n\tdnode maxblkid: 0\nIndirect blocks:\n';;
+ *) exit 1;; esac`)
+	for _, child := range []string{"123", "0", "0x34"} {
+		target.Name = "lab pool/" + child
+		t.Setenv("DS", target.Name)
+		g, err := q.Placement(t.Context(), Local{}, target, block.Topology{})
+		if err != nil || len(g) != 1 || g[0].Bytes == nil {
+			t.Errorf("%s: %v %+v", child, err, g)
+		}
+	}
+	t.Setenv("DS", "lab pool/other")
+	if _, err := q.Placement(t.Context(), Local{}, target, block.Topology{}); !errors.Is(err, block.ErrFrame) {
+		t.Error("wrong dataset", err)
+	}
+	for _, bad := range []block.Target{{Name: "lab pool/0"}, {Name: "lab pool/123", Objset: 1 << 48}, {Name: "other/123", Objset: 17}, {Name: "lab pool/123@s", Objset: 17}} {
+		if _, err := q.Placement(t.Context(), Local{}, bad, block.Topology{}); !errors.Is(err, errDenied) {
+			t.Error(bad, err)
+		}
+	}
+	long := q
+	long.Pool = strings.Repeat("a", 253)
+	if _, err := long.Placement(t.Context(), Local{}, block.Target{Name: long.Pool + "/0", Objset: 17}, block.Topology{}); !errors.Is(err, errDenied) {
+		t.Error("oversize numeric operand", err)
+	}
+	for _, args := range [][]string{{"-N", "-dd", "lab pool/17"}, {"-N", "-dddddbbbbbb", "lab pool/17", "0"}, {"-N", "-dd", "lab pool/0"}, {"-N", "-dd", "lab pool/0x11"}} {
+		a := append([]string{"zdb", "-U", q.Cache, "-P"}, args...)
+		if Check(a) == nil || check(append([]string{"sudo", "-n"}, a...), true) == nil {
+			t.Error(a)
+		}
+	}
+}
+
+// One dominant directory and one dominant file. The remaining objects
+// have a constant metadata charge, so extrapolation should be exact.
+func TestPlacementSkewAndBatches(t *testing.T) {
+	q, target := placementPrinter(t, `echo 'Dataset lab pool/fs [ZPL], ID 17, cr_txg 4, 1234, 10084 objects'
+ cols='    Object lvl iblk dblk dsize dnsize lsize %full type'
+ case "$4" in
+ -dd) echo "$cols"; echo ' 0 1 131072 512 0 512 512 100.00 DMU dnode'
+ awk 'BEGIN{for(i=1;i<=10084;i++) print i,2,131072,4096,(i==3||i==10084?1048576:8192),512,4096,"100.00",(i<=5042?"ZFS directory":"ZFS plain file")}'
+ printf '    Dnode slots:\n\tTotal used: 10084\n\tMax used: 10084\n\tPercent empty: 0.000000\n';;
+ -dddddbbbbbb) [ "$5" = 'lab pool/fs' ]; shift 5; echo "$#" >> "$LAB/batches"
+ if [ "$1" = 0 ]; then echo "$cols"; printf ' 0 1 131072 512 0 512 512 100.00 DMU dnode\n\tdnode flags: USED_BYTES\n\tdnode maxblkid: 0\nIndirect blocks:\n';exit;fi
+ printf '%s\n' "$@" | awk -v cols="$cols" '{
+ i=$1;big=(i==3||i==10084);kind=(i<=5042?"ZFS directory":"ZFS plain file"); print cols
+ print i,2,131072,4096,(big?1048576:8192),512,4096,"100.00",kind
+ print "\tdnode flags: USED_BYTES\n\tdnode maxblkid: 0\nIndirect blocks:"
+ for(j=1;j>=0;j--) printf "0 L%d DVA[0]=<%s> [L%d %s] fletcher4 lz4 unencrypted LE contiguous unique single size=%sL/1000P birth=42L/42P fill=1\n",j,(big?"1:0:20000":"0:0:1000"),j,kind,(j?"20000":"1000")
+ print "\t\tsegment [0, 1000) size 4096"}' ;;
+ *) exit 1;; esac`)
+	g, err := q.Placement(t.Context(), Local{}, target, block.Topology{Classes: map[uint64]string{1: "special", 0: "normal"}})
+	if err != nil || len(g) != 3 {
+		t.Fatal(g, err)
+	}
+	for i, n := range map[int]int64{1: 2, 2: 1} {
+		if v := g[i]; !v.Estimated || v.Population != 5042 || v.Bytes == nil || v.Bytes.Special != n*131072 || v.Bytes.Normal != n*5041*4096 {
+			t.Errorf("%s: %+v", v.Type, v.Bytes)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(os.Getenv("LAB"), "batches")); err != nil || string(b) != "1\n3000\n300\n" {
+		t.Error("batch sizes", string(b), err)
+	}
+}
+
+func TestPlacementDiagnostic(t *testing.T) {
+	q, target := placementPrinter(t, `echo 'Dataset lab pool/fs [ZPL], ID 17, cr_txg 4, 1234, 1 objects'
+ echo '    Object lvl iblk dblk dsize dnsize lsize %full type'
+ if [ "$4" = -dd ] || [ "$6" = 0 ];then echo ' 0 1 131072 512 0 512 512 100.00 DMU dnode';fi
+ if [ "$4" = -dd ] || [ "$6" = 7 ];then echo ' 7 1 131072 512 0 512 512 100.00 ZFS directory';fi
+ if [ "$4" = -dd ];then printf '    Dnode slots:\n\tTotal used: 1\n\tMax used: 7\n\tPercent empty: 85.714286\n';exit;fi
+ printf '\tdnode flags: USED_BYTES\n\tdnode maxblkid: 0\nIndirect blocks:\n'
+ if [ "$6" = 7 ];then echo ' 0 L0 PRIVATE_MARKER';fi`)
+	groups, err := q.Placement(t.Context(), Local{}, target, block.Topology{})
+	if err != nil || len(groups) != 2 || groups[0].Bytes == nil || groups[1].Unavailable != "object 7: block pointer syntax" || groups[1].Bytes != nil {
+		t.Fatal(groups, err)
+	}
+	b, err := json.Marshal(groups)
+	if err != nil || bytes.Contains(b, []byte("PRIVATE_MARKER")) {
+		t.Fatal("raw printer text in diagnostic")
+	}
 }

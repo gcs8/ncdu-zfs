@@ -217,7 +217,7 @@ func (q Inspection) inspectBounded(ctx context.Context, r Runner, a []string, li
 		if q.Flag == block.CommandHistory {
 			return none, fmt.Errorf("1,000,000 lines: %w", errOutputLimit)
 		}
-		return none, errors.New("inspection limit exceeded; no result saved")
+		return none, fmt.Errorf("inspection limit exceeded; no result saved: %w", block.ErrLimit)
 	}
 	if sink.failure != nil {
 		return none, sink.failure

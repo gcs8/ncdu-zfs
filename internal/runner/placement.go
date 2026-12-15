@@ -1,9 +1,11 @@
 package runner
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/block"
@@ -15,14 +17,14 @@ func (q Inspection) Placement(ctx context.Context, r Runner, t block.Target, top
 	if !ValidDataset(t.Name) {
 		return nil, errDenied
 	}
-	p, err := q.ObjectRead(ctx, r, t, Selection{})
+	p, err := q.objectRead(ctx, r, t, Selection{}, true)
 	if err != nil {
 		return nil, err
 	}
 	p.ids = nil // full table, including on volumes; Commands appends / to a pool root
 	samples := block.NewSamples()
 	census := block.CensusDecoder{Target: t, Samples: samples}
-	budget := placementBudget(2)
+	budget := groupBudget("")
 	if _, err = q.inspectBounded(ctx, r, p.Commands()[0], census.Line, &budget, block.MaxCensusLine, 3*time.Minute); err != nil {
 		return nil, err
 	}
@@ -37,7 +39,8 @@ func (q Inspection) Placement(ctx context.Context, r Runner, t block.Target, top
 			continue
 		}
 		result := PlacementGroup{Type: g.Type, Population: g.Population, Sampled: len(g.Rows), Estimated: len(g.Rows) < g.Population}
-		raw, err := p.measure(ctx, table.Creation, g.Rows, top)
+		m := &block.Measurement{Topology: top, Fixed: g.Fixed}
+		measured, err := p.measure(ctx, table.Creation, g, m)
 		if err != nil {
 			if PlacementFatal(ctx, err) {
 				return nil, err
@@ -45,12 +48,9 @@ func (q Inspection) Placement(ctx context.Context, r Runner, t block.Target, top
 			// Do not extrapolate a prefix or treat the unmeasured group as zero.
 			result.Sampled = 0
 			result.Estimated = false
-			result.Unavailable = PlacementFailure(err)
+			result.Unavailable = cmp.Or(m.Failure, PlacementFailure(err))
 		} else {
-			result.Bytes = new(block.Split)
-			if err = result.Bytes.AddSample(raw, result.Sampled, result.Population); err != nil {
-				return nil, err
-			}
+			result.Bytes = &measured
 		}
 		groups = append(groups, result)
 	}
@@ -65,8 +65,6 @@ type PlacementGroup struct {
 	Bytes       *block.Split `json:"bytes"`
 	Unavailable string       `json:"unavailable,omitempty"`
 }
-
-func placementBudget(gib int64) int { return int(min(gib<<30, math.MaxInt)) }
 
 func PlacementFatal(ctx context.Context, err error) bool {
 	var orphan *OrphanError
@@ -88,14 +86,24 @@ func PlacementFailure(err error) string {
 	}
 }
 
-func (p ObjectRead) measure(ctx context.Context, creation uint64, rows []block.Object, top block.Topology) (block.Split, error) {
-	var none block.Split
-	// A volume can emit millions of data BPs to reach the indirect tree.
-	// Charge actual output (not volsize, which overstates sparse volumes).
-	budget := placementBudget(2)
-	if rows[0].Kind == block.Volume {
-		budget = placementBudget(8)
+func groupBudget(kind string) int {
+	// Charge actual output, not volsize: sparse volumes can be cheap.
+	if kind == block.Volume {
+		return min(8<<30, math.MaxInt)
 	}
+	return min(2<<30, math.MaxInt)
+}
+
+// The last ID is the widest. Allow for a space and two SSH quotes
+// per decimal operand. Do not change the block inspector's batch size.
+func placementBatch(last uint64) int {
+	return min(3000, (32<<10)/(len(strconv.FormatUint(last, 10))+3))
+}
+
+func (p ObjectRead) measure(ctx context.Context, creation uint64, g block.Reservoir, m *block.Measurement) (block.Split, error) {
+	var none block.Split
+	rows := g.Rows
+	budget := groupBudget(rows[0].Kind)
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	p.deep = true
@@ -103,10 +111,10 @@ func (p ObjectRead) measure(ctx context.Context, creation uint64, rows []block.O
 	for i, o := range rows {
 		p.ids[i] = o.ID
 	}
-	m := &block.Measurement{Topology: top}
-	for i, argv := range p.Commands() {
-		start := i * block.Batch
-		want := rows[start:min(start+block.Batch, len(rows))]
+	batch := placementBatch(p.ids[len(p.ids)-1])
+	for i, argv := range p.commands(batch) {
+		start := i * batch
+		want := rows[start:min(start+batch, len(rows))]
 		d := block.Decoder{Target: p.target, Creation: creation, Want: want, Measurement: m}
 		if _, err := p.q.inspectBounded(ctx, p.backend, argv, d.Line, &budget, inspectionLine, 3*time.Minute); err != nil {
 			return none, err
@@ -115,5 +123,13 @@ func (p ObjectRead) measure(ctx context.Context, creation uint64, rows []block.O
 			return none, err
 		}
 	}
-	return m.Bytes, ctx.Err()
+	var out block.Split
+	k := len(g.Fixed)
+	if err := out.AddSample(m.Exact, 1, 1); err != nil {
+		return none, err
+	}
+	if err := out.AddSample(m.Bytes, len(rows)-k, g.Population-k); err != nil {
+		return none, err
+	}
+	return out, ctx.Err()
 }

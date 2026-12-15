@@ -146,9 +146,14 @@ type ObjectRead struct {
 	ids       []uint64
 	table     block.Table
 	deep      bool
+	byID      bool
 }
 
 func (q Inspection) ObjectRead(ctx context.Context, r Runner, t block.Target, s Selection) (ObjectRead, error) {
+	return q.objectRead(ctx, r, t, s, false)
+}
+
+func (q Inspection) objectRead(ctx context.Context, r Runner, t block.Target, s Selection, placement bool) (ObjectRead, error) {
 	var empty ObjectRead
 	dataset, _, snap := strings.Cut(t.Name, "@")
 	pool, child, _ := strings.Cut(dataset, "/")
@@ -161,8 +166,10 @@ func (q Inspection) ObjectRead(ctx context.Context, r Runner, t block.Target, s 
 	default:
 		return empty, ErrEvidenceMode
 	}
-	// zdb can reinterpret numeric-looking direct children as objset IDs.
-	if !snap && numericChild.MatchString(child) {
+	// zdb retries a missing numeric name as an ID, and zero opens
+	// the MOS. Only placement can use -N with a live, nonzero objset ID.
+	byID := !snap && numericChild.MatchString(child)
+	if byID && (!placement || t.Objset>>48 != 0 || len(s.Files) > 0 || len(pool)+1+len(strconv.FormatUint(t.Objset, 10)) > 255) {
 		return empty, errDenied
 	}
 	s.Files = slices.Clone(s.Files)
@@ -175,7 +182,7 @@ func (q Inspection) ObjectRead(ctx context.Context, r Runner, t block.Target, s 
 	if err := s.verify(ctx, r); err != nil {
 		return empty, err
 	}
-	p := ObjectRead{q: q, backend: r, target: t, selection: s}
+	p := ObjectRead{q: q, backend: r, target: t, selection: s, byID: byID}
 	if t.Zvol {
 		if len(s.Files) != 0 {
 			return empty, errDenied
@@ -191,7 +198,9 @@ func (q Inspection) ObjectRead(ctx context.Context, r Runner, t block.Target, s 
 	return p, nil
 }
 
-func (p ObjectRead) Commands() [][]string {
+func (p ObjectRead) Commands() [][]string { return p.commands(block.Batch) }
+
+func (p ObjectRead) commands(batchSize int) [][]string {
 	if p.backend == nil {
 		return nil
 	}
@@ -205,6 +214,9 @@ func (p ObjectRead) Commands() [][]string {
 	// The slash selects the root objset. Bare pool names dispatch to MOS.
 	if name == p.q.Pool {
 		name += "/"
+	} else if p.byID {
+		prefix = append(prefix, "-N")
+		name = p.q.Pool + "/" + strconv.FormatUint(p.target.Objset, 10)
 	}
 	prefix = append(prefix, flag, name)
 	if len(p.ids) == 0 {
@@ -214,7 +226,7 @@ func (p ObjectRead) Commands() [][]string {
 		return [][]string{prefix}
 	}
 	var out [][]string
-	for batch := range slices.Chunk(p.ids, block.Batch) {
+	for batch := range slices.Chunk(p.ids, batchSize) {
 		a := slices.Clone(prefix)
 		for _, id := range batch {
 			a = append(a, strconv.FormatUint(id, 10))

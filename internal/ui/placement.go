@@ -72,7 +72,7 @@ func (m *browser) runPlacement() tea.Cmd {
 		}
 		pp.source = "live"
 		pp.data = new(report.Placement(v, pp.plan.GUID(), opt.Host))
-		if !v.Partial && len(v.SpecialIDs) > 0 && ctx.Err() == nil {
+		if len(v.SpecialIDs) > 0 && ctx.Err() == nil {
 			if err := pp.plan.Save(v); err != nil {
 				out.err = fmt.Errorf("result not cached: %w", err)
 			} else if note := zdbcache.SudoNote(); note != "" {
@@ -132,10 +132,11 @@ func (p metadataPanel) placementLines(w int) []string {
 		return []string{report.NoSpecial}
 	}
 	prefix := report.Command(a[:len(a)-2]...)
-	return []string{report.Command(a...), prefix + " -dd DATASET", prefix + " -dddddbbbbbb DATASET OBJECT...", "",
+	return []string{report.Command(a...), prefix + " -dd DATASET", prefix + " -dddddbbbbbb DATASET OBJECT...",
+		prefix + " -N -dd POOL/OBJSET", prefix + " -N -dddddbbbbbb POOL/OBJSET OBJECT...", "",
 		warning.Render("Heavy I/O: reads all live dataset tables, up to 3 at once."),
 		"Reads dnodes and zvol trees within limits. Samples large groups.",
-		"Root uses POOL/. Object IDs come from each table. No snapshots."}
+		"Root: POOL/. Numeric children: -N. IDs from live tables only."}
 }
 
 func (m *browser) placementView() string {
@@ -145,6 +146,9 @@ func (m *browser) placementView() string {
 	if pp.data != nil {
 		summary = pp.source + " · " + localStamp(pp.data.FinishedAt)
 		header = "Live metadata by normal ASIZE"
+		if pp.data.Partial {
+			header += " (partial)"
+		}
 	} else if pp.plan != nil && len(pp.plan.Command()) > 0 {
 		switch {
 		case !m.planFits():

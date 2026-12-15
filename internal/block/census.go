@@ -55,13 +55,14 @@ var (
 
 // Known ZPL and ZVOL type labels, including the generic new-type names.
 // Accept only these constants, never arbitrary printer suffixes.
-var objsetKinds = []string{
+var objsetKinds = append([]string{
 	File, Directory, Volume, "zvol prop", "ZFS master node", "ZFS delete queue", "ZFS znode",
 	"ZFS ACL", "ZFS V0 ACL", "ZFS SYSACL", "ZFS user/group/project quota", "ZFS user/group/project used",
 	"FUID table", "FUID table size", "SA master node", "SA attr registration", "SA attr layouts", "System attributes",
 	"other uint8[]", "other uint64[]", "other ZAP", "object directory", "object array", "packed nvlist", "packed nvlist size",
-	"uint8", "uint16", "uint32", "uint64", "zap", "dnode", "objset", "znode", "oldacl", "acl",
-}
+}, byteswapKinds...)
+
+var byteswapKinds = []string{"uint8", "uint16", "uint32", "uint64", "zap", "dnode", "objset", "znode", "oldacl", "acl"}
 
 type CensusDecoder struct {
 	// Placement samples a single bounded -dd stream instead of pre-counting.

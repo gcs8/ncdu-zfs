@@ -232,8 +232,7 @@ func (c Collector) measurePlacement(ctx context.Context, p PlacementPlan, progre
 				if runner.PlacementFatal(ctx, err) {
 					return err
 				}
-				d.Unavailable = runner.PlacementFailure(err)
-				d.Partial = true
+				*d = unavailableDataset(t.Name, runner.PlacementFailure(err))
 			} else {
 				d.Types = groups
 				for _, g := range groups {
@@ -252,8 +251,21 @@ func (c Collector) measurePlacement(ctx context.Context, p PlacementPlan, progre
 	// Rebind dataset GUIDs and objsets, kernel membership and the pool cache
 	// before accepting a multi-command observation. Never follow a replacement.
 	after, err := c.placementTargets(ctx, p)
-	if err != nil || !slices.Equal(targets, after) {
-		return errIdentity
+	if err != nil {
+		return err
+	}
+	live := make(map[string]placementTarget, len(after))
+	for _, t := range after {
+		live[t.Name] = t
+	}
+	for i, t := range targets {
+		if live[t.Name] != t {
+			out.Datasets[i] = unavailableDataset(t.Name, "dataset changed or disappeared")
+		}
+		delete(live, t.Name)
+	}
+	for name := range live {
+		out.Datasets = append(out.Datasets, unavailableDataset(name, "dataset appeared during inspection"))
 	}
 	classes, err := c.topClasses(ctx, out.Pool)
 	if err != nil || !maps.Equal(classes, p.classes) {
@@ -275,23 +287,24 @@ func (c Collector) measurePlacement(ctx context.Context, p PlacementPlan, progre
 			}
 			return d.Bytes.Normal
 		}
-		if c := cmp.Compare(normal(b), normal(a)); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.Name, b.Name)
+		return cmp.Or(cmp.Compare(normal(b), normal(a)), cmp.Compare(a.Name, b.Name))
 	})
 	return ctx.Err()
 }
 
-func (p PlacementPlan) file() string {
+func unavailableDataset(name, reason string) DatasetPlacement {
+	return DatasetPlacement{Name: name, Unavailable: reason, PlacementTotal: PlacementTotal{Partial: true}}
+}
+
+func (p PlacementPlan) file(partial bool) string {
 	data, _ := json.Marshal([]any{p.config.Host, p.config.Build, p.Command(), p.classes})
-	return fmt.Sprintf("placement-v1-%x.json", sha256.Sum256(data))
+	return fmt.Sprintf("placement-v2-%x-partial-%t.json", sha256.Sum256(data), partial)
 }
 
 const placementCacheLimit = 16 << 20
 
 func (p PlacementPlan) Save(v *Placement) error {
-	if v.Partial || len(v.SpecialIDs) == 0 {
+	if len(v.SpecialIDs) == 0 {
 		return errEvidence
 	}
 	data, err := json.Marshal(v)
@@ -306,7 +319,7 @@ func (p PlacementPlan) Save(v *Placement) error {
 		return err
 	}
 	defer dir.Close()
-	return writeAtomic(dir, p.file(), data)
+	return writeAtomic(dir, p.file(v.Partial), data)
 }
 
 func (p PlacementPlan) Cached() (*Placement, error) {
@@ -318,7 +331,22 @@ func (p PlacementPlan) Cached() (*Placement, error) {
 		return nil, err
 	}
 	defer dir.Close()
-	data, err := zdbcache.Read(dir, p.file(), placementCacheLimit)
+	// Keep the last complete run even if a newer partial is displayed.
+	var latest *Placement
+	for _, partial := range []bool{false, true} {
+		v, err := p.read(dir, partial)
+		if err != nil {
+			return nil, err
+		}
+		if v != nil && (latest == nil || v.FinishedAt.After(latest.FinishedAt)) {
+			latest = v
+		}
+	}
+	return latest, nil
+}
+
+func (p PlacementPlan) read(dir *os.Root, partial bool) (*Placement, error) {
+	data, err := zdbcache.Read(dir, p.file(partial), placementCacheLimit)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -326,9 +354,10 @@ func (p PlacementPlan) Cached() (*Placement, error) {
 		return nil, err
 	}
 	var v Placement
-	if json.Unmarshal(data, &v) != nil || v.Pool != p.config.Query.Pool || v.Partial ||
-		len(v.SpecialIDs) == 0 || v.Bytes == nil || len(v.Datasets) == 0 || v.StartedAt.IsZero() ||
-		v.Duration <= 0 || v.FinishedAt.After(time.Now()) || v.FinishedAt.Sub(v.StartedAt) != v.Duration {
+	if json.Unmarshal(data, &v) != nil || v.Pool != p.config.Query.Pool || v.Partial != partial ||
+		len(v.SpecialIDs) == 0 || !partial && v.Bytes == nil || len(v.Datasets) == 0 || v.StartedAt.IsZero() ||
+		v.Duration <= 0 || v.FinishedAt.After(time.Now()) || v.FinishedAt.Sub(v.StartedAt) != v.Duration ||
+		slices.ContainsFunc(v.Datasets, func(d DatasetPlacement) bool { return d.Partial }) != partial {
 		return nil, errEvidence
 	}
 	canonical, err := json.Marshal(v)

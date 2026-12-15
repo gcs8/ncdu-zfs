@@ -3,6 +3,7 @@ package block
 import (
 	"bytes"
 	"cmp"
+	"fmt"
 	"math/bits"
 	"regexp"
 	"slices"
@@ -39,6 +40,7 @@ type pointer struct {
 	copies                                int
 	addresses                             [3]address
 	embedded, hole, redacted, gang, dedup bool
+	data, protected                       bool
 }
 
 var (
@@ -47,13 +49,15 @@ var (
 	ordinary  = regexp.MustCompile(`^([a-zA-Z0-9_-]+) ([a-zA-Z0-9_-]+) (unencrypted|encrypted|authenticated|indirect-MAC) (LE|BE) (gang|contiguous) (dedup|unique) (zero|single|double|triple) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L/([0-9]+)P fill=([0-9]+)$`)
 	embedded  = regexp.MustCompile(`^et=([02]) ([a-zA-Z0-9_-]+) size=([a-f0-9]+)L/([a-f0-9]+)P birth=([0-9]+)L$`)
 	hole      = regexp.MustCompile(`^size=([a-f0-9]+)L birth=([0-9]+)L$`)
-	inner     = regexp.MustCompile(`^\[L(\d+) ([a-zA-Z0-9 _-]+(?:\[\])?)\] `)
+	inner     = regexp.MustCompile(`^\[L(\d+) ([a-zA-Z0-9 _/-]+(?:\[\])?)\] `)
 )
 var codecs = []string{"uncompressed", "off", "lz4", "lzjb", "zle", "zstd", "gzip", "gzip-1", "gzip-2", "gzip-3", "gzip-4", "gzip-5", "gzip-6", "gzip-7", "gzip-8", "gzip-9", "empty", "on"}
 
 // 2.1 does not print spill BPs. 2.1 and 2.2 can print a gang copy
 // label one below the number of DVAs; the addresses remain authoritative.
 func (t Target) legacySpill() bool { return strings.HasPrefix(t.Build, "zfs-2.1.") }
+
+func (t Target) pre23() bool { return t.legacySpill() || strings.HasPrefix(t.Build, "zfs-2.2.") }
 
 func (t Target) parseBP(raw []byte, level uint64, kind string) (pointer, error) {
 	p := pointer{level: level}
@@ -96,7 +100,17 @@ func (t Target) parseBP(raw []byte, level uint64, kind string) (pointer, error) 
 		}
 	}
 	m := inner.FindSubmatch(raw)
-	if m == nil || num(m[1], 10) != level || kind != "" && !bytes.Equal(m[2], []byte(kind)) {
+	if m == nil || num(m[1], 10) != level {
+		return p, ErrFrame
+	}
+	// For DMU_OT_NEWTYPE the table gives only the byteswap name.
+	// snprintf_blkptr adds the metadata bit, which determines L0 placement.
+	if slices.Contains(byteswapKinds, kind) {
+		p.data = string(m[2]) == "bswap data "+kind
+		if !p.data && string(m[2]) != "bswap metadata "+kind {
+			return p, ErrFrame
+		}
+	} else if kind != "" && !bytes.Equal(m[2], []byte(kind)) {
 		return p, ErrFrame
 	}
 	raw = raw[len(m[0]):]
@@ -127,13 +141,13 @@ func (t Target) parseBP(raw []byte, level uint64, kind string) (pointer, error) 
 			return p, ErrFrame
 		}
 		codec = m[2]
+		p.protected = level == 0 && string(m[3]) == "encrypted" || level > 0 && string(m[3]) == "indirect-MAC"
 		p.gang = string(m[5]) == "gang"
 		names := [4]string{"zero", "single", "double", "triple"}
 		if string(m[7]) != names[p.copies] {
-			legacy := t.legacySpill() || strings.HasPrefix(t.Build, "zfs-2.2.")
 			// The old printer decrements only if DVA[2] is small enough.
 			// Unused address slots are zero for one- and two-DVA pointers.
-			if !legacy || !p.gang || p.addresses[2].asize > p.addresses[1].asize/2 || string(m[7]) != names[p.copies-1] {
+			if !t.pre23() || !p.gang || p.addresses[2].asize > p.addresses[1].asize/2 || string(m[7]) != names[p.copies-1] {
 				return p, ErrFrame
 			}
 		}
@@ -255,15 +269,27 @@ type Decoder struct {
 	index                                                     int
 	state                                                     string
 	obj                                                       Object
-	end                                                       [32]uint64
+	end, protectedFill                                        [32]uint64
+	encrypted                                                 bool
 	gen, mode, size, segEnd, segBytes, covered, roots, leaves uint64
 	hasGen, hasMode, hasSize, spillFlag, skip                 bool
+}
+
+// Only fixed check names and preflight IDs can cross the inspection boundary.
+func (d *Decoder) reject(check string) error {
+	if d.Measurement != nil {
+		if d.obj.Kind != "" {
+			check = fmt.Sprintf("object %d: %s", d.obj.ID, check)
+		}
+		d.Measurement.Failure = check
+	}
+	return ErrFrame
 }
 
 func (d *Decoder) Line(row []byte) error {
 	if d.state == "spill" {
 		if !bytes.Equal(row, []byte("Indirect blocks:")) {
-			return ErrFrame
+			return d.reject("missing heading after spill")
 		}
 		d.state = "bp"
 		return nil
@@ -274,7 +300,7 @@ func (d *Decoder) Line(row []byte) error {
 	if d.state == "" {
 		txg, _, err := d.Target.header(row)
 		if err != nil || txg != d.Creation {
-			return ErrFrame
+			return d.reject("dataset identity or creation TXG")
 		}
 		d.state = "header"
 		return nil
@@ -286,8 +312,9 @@ func (d *Decoder) Line(row []byte) error {
 			}
 		}
 		if d.index >= len(d.Want) {
-			return ErrFrame
+			return d.reject("extra object")
 		}
+		d.obj = d.Want[d.index]
 		d.state = "object"
 		return nil
 	}
@@ -295,11 +322,11 @@ func (d *Decoder) Line(row []byte) error {
 	case "object":
 		m := objRow.FindSubmatch(row)
 		if m == nil {
-			return ErrFrame
+			return d.reject("object row syntax")
 		}
 		o, err := objectFields(m, d.Measurement != nil)
-		if err != nil || o != d.Want[d.index] {
-			return ErrFrame
+		if err != nil || o != d.obj {
+			return d.reject("object fields changed since table")
 		}
 		*d = Decoder{Measurement: d.Measurement, Target: d.Target, Creation: d.Creation, Want: d.Want, Sizes: d.Sizes, Summary: d.Summary, index: d.index + 1, obj: o, state: "meta"}
 	case "meta":
@@ -313,12 +340,12 @@ func (d *Decoder) Line(row []byte) error {
 			}
 			d.state = "maxblkid"
 		} else if !bytes.Contains(row, []byte(" bonus ")) {
-			return ErrFrame
+			return d.reject("dnode flags")
 		}
 	case "maxblkid":
 		v, ok := bytes.CutPrefix(row, []byte("\tdnode maxblkid: "))
 		if !ok || num(v, 10) != d.obj.Span/d.obj.Block-1 {
-			return ErrFrame
+			return d.reject("maxblkid mismatch")
 		}
 		d.state = "bonus"
 	case "bonus":
@@ -327,7 +354,7 @@ func (d *Decoder) Line(row []byte) error {
 		if m := segment.FindSubmatch(row); m != nil {
 			a, b, n := num(m[1], 16), num(m[2], 16), num(m[3], 10)
 			if b <= a || a < d.segEnd || b > d.obj.Span || b-a != n {
-				return ErrFrame
+				return d.reject("segment bounds")
 			}
 			d.segBytes += n
 			d.segEnd = b
@@ -335,19 +362,24 @@ func (d *Decoder) Line(row []byte) error {
 			return nil
 		}
 		if d.state != "bp" {
-			return ErrFrame
+			return d.reject("unexpected row after segment")
 		}
 		m := offsetRow.FindSubmatch(row)
 		if m == nil {
-			return ErrFrame
+			return d.reject("block offset syntax")
 		}
 		off, l := num(m[1], 16), num(m[2], 16)
-		if l >= d.obj.Levels || off >= d.obj.Span || off < d.end[l] || off%d.obj.Block != 0 {
-			return ErrFrame
+		if l >= d.obj.Levels || off>>63 != 0 || off < d.end[l] || off%d.obj.Block != 0 {
+			return d.reject("block level, order or alignment")
 		}
 		p, err := d.Target.parseBP(m[3], l, d.obj.Kind)
 		if err != nil {
-			return err
+			return d.reject("block pointer syntax")
+		}
+		// hole_birth preserves freed pointers beyond maxblkid after
+		// truncation or discard. Only holes may exceed the current span.
+		if !p.hole && off >= d.obj.Span {
+			return d.reject("non-hole past span")
 		}
 		d.end[l] = off + d.obj.Block
 		if p.hole {
@@ -355,6 +387,10 @@ func (d *Decoder) Line(row []byte) error {
 				return nil
 			}
 			return d.Summary.add(p, false, false)
+		}
+		if d.encrypted {
+			d.encrypted = p.protected
+			d.protectedFill[l] += p.fill
 		}
 		if l == d.obj.Levels-1 {
 			d.roots += p.fill
@@ -364,7 +400,7 @@ func (d *Decoder) Line(row []byte) error {
 				// A dnode BP's fill counts objects, not leaf blocks. Segments
 				// describe occupied 512-byte slots, including large dnodes.
 				if p.fill > d.obj.Block/512 {
-					return ErrFrame
+					return d.reject("dnode fill exceeds block")
 				}
 				d.leaves += p.fill
 			} else {
@@ -372,19 +408,19 @@ func (d *Decoder) Line(row []byte) error {
 			}
 			d.covered += d.obj.Block
 			if !p.redacted && p.logical != d.obj.Block {
-				return ErrFrame
+				return d.reject("leaf size mismatch")
 			}
 		}
 		if d.skip {
 			return nil
 		}
 		if d.Measurement != nil {
-			d.Measurement.add(p, d.obj.Kind, false)
+			d.Measurement.add(p, d.obj, false)
 		} else {
 			return d.Summary.add(p, d.obj.Kind == Directory, false)
 		}
 	default:
-		return ErrFrame
+		return d.reject("unexpected object framing")
 	}
 	return nil
 }
@@ -396,33 +432,37 @@ func (d *Decoder) bonus(row []byte) error {
 	// absorb the real object header. No resynchronization after an error.
 	if bytes.Equal(row, []byte("Indirect blocks:")) {
 		if d.spillFlag && !d.Target.legacySpill() {
-			return ErrFrame
+			return d.reject("missing spill")
 		}
 		d.state = "bp"
 		return nil
 	}
 	if v, ok := bytes.CutPrefix(row, []byte("Spill block: ")); ok {
 		if !d.spillFlag || d.Target.legacySpill() {
-			return ErrFrame
+			return d.reject("unexpected spill")
 		}
 		d.state = "spill"
 		p, err := d.Target.parseBP(v, 0, "")
 		if err != nil {
-			return err
+			return d.reject("spill pointer syntax")
 		}
 		if d.skip {
 			return nil
 		}
 		if d.Measurement != nil {
-			d.Measurement.add(p, d.obj.Kind, true)
+			d.Measurement.add(p, d.obj, true)
 			return nil
 		}
 		return d.Summary.add(p, false, true)
 	}
+	d.encrypted = d.encrypted || bytes.Equal(row, []byte("\t\t(object encrypted)"))
 	// Never retain path, target, directory entries, SA xattrs or any other
 	// bonus text. Non-indented continuations are ambiguous, not data.
+	if (d.obj.Kind == "FUID table" || d.obj.Kind == "packed nvlist") && bytes.HasPrefix(row, []byte("        ")) {
+		return nil
+	}
 	if row[0] != '\t' || bytes.HasPrefix(row, []byte("\tdnode ")) {
-		return ErrFrame
+		return d.reject("ambiguous bonus continuation")
 	}
 	if bytes.HasPrefix(row, []byte("\t\t")) || bytes.HasPrefix(row, []byte("\tSA xattrs:")) {
 		return nil
@@ -434,31 +474,31 @@ func (d *Decoder) bonus(row []byte) error {
 	switch string(key) {
 	case "gen":
 		if d.hasGen {
-			return ErrFrame
+			return d.reject("duplicate generation")
 		}
 		d.gen = num(v, 10)
 		d.hasGen = true
 		if d.gen == 0 || d.gen>>63 != 0 {
-			return ErrFrame
+			return d.reject("invalid generation")
 		}
 	case "mode":
 		if d.hasMode {
-			return ErrFrame
+			return d.reject("duplicate mode")
 		}
 		d.mode = num(v, 8)
 		d.hasMode = true
 		if d.mode > 0177777 {
-			return ErrFrame
+			return d.reject("invalid mode")
 		}
 		d.skip = d.mode&0170000 != 0100000 && d.mode&0170000 != 0040000
 	case "size":
 		if d.hasSize {
-			return ErrFrame
+			return d.reject("duplicate size")
 		}
 		d.size = num(v, 10)
 		d.hasSize = true
 		if d.size>>63 != 0 {
-			return ErrFrame
+			return d.reject("invalid size")
 		}
 	}
 	return nil
@@ -467,17 +507,31 @@ func (d *Decoder) bonus(row []byte) error {
 func (d *Decoder) finishObject() error {
 	segments := d.covered == d.segBytes
 	if d.obj.Kind == Dnode {
-		segments = d.segBytes >= d.leaves*512 && d.segBytes <= d.covered && d.segBytes%512 == 0
+		// Before 2.3 dnode_next_offset can stop at a block filled
+		// with large dnodes. The BP fill checks still cover the whole tree.
+		minimum := d.leaves * 512
+		if d.Target.pre23() {
+			minimum = min(minimum, 512)
+		}
+		segments = d.segBytes >= minimum && d.segBytes <= d.covered && d.segBytes%512 == 0 && (d.leaves > 0 || d.segBytes == 0)
+	} else if d.Measurement != nil && d.encrypted && d.obj.Levels >= 3 && d.segBytes == 0 {
+		// With no key, dbuf_findbp can fail the parent read for
+		// dnode_next_offset even after visit_indirect walked the tree.
+		// Require encrypted leaves and matching MAC fill at every level.
+		segments = !slices.ContainsFunc(d.protectedFill[:d.obj.Levels], func(n uint64) bool { return n != d.leaves })
 	}
-	if d.state != "bp" && d.state != "segments" || !segments || d.roots != d.leaves ||
+	if !segments {
+		return d.reject("segment coverage mismatch")
+	}
+	if d.state != "bp" && d.state != "segments" || d.roots != d.leaves ||
 		d.obj.Disk > 0 && d.leaves == 0 && !d.spillFlag {
-		return ErrFrame
+		return d.reject("incomplete pointer tree or fill mismatch")
 	}
 	if d.hasMode && (!d.hasGen || !d.hasSize) {
-		return ErrFrame
+		return d.reject("incomplete attributes")
 	}
 	if d.hasMode && ((d.obj.Kind == Directory) != (d.mode&0170000 == 0040000)) {
-		return ErrFrame
+		return d.reject("mode mismatch")
 	}
 	if d.Measurement != nil {
 		return nil
@@ -524,7 +578,8 @@ func (d *Decoder) finishObject() error {
 
 func (d *Decoder) Finish() error {
 	if d.index != len(d.Want) {
-		return ErrFrame
+		d.obj = d.Want[d.index]
+		return d.reject("missing object")
 	}
 	return d.finishObject()
 }
