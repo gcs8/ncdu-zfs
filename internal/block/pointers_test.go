@@ -340,18 +340,15 @@ func TestPlacementObjectKinds(t *testing.T) {
 // separate segment lookup when it needs the parent of an L1 block.
 func TestPlacementEncryptedTree(t *testing.T) {
 	for _, kind := range []string{File, Directory, Volume, "ZFS delete queue"} {
-		tree := "\t\t(object encrypted)\nIndirect blocks:\n"
-		for i := 2; i >= 0; i-- {
-			crypt := "indirect-MAC"
-			if i == 0 {
-				crypt = "encrypted"
-			}
-			line := strings.NewReplacer("L0", fmt.Sprintf("L%d", i), "unencrypted", crypt).Replace(fmt.Sprintf("0 L0 "+leaf, kind))
-			tree += line + "\n"
+		const header = "		(object encrypted)\nIndirect blocks:\n"
+		row := func(level int, crypt string) string {
+			return strings.NewReplacer("L0", fmt.Sprintf("L%d", level), "unencrypted", crypt).Replace(fmt.Sprintf("0 L0 "+leaf+"\n", kind))
 		}
-		decode := func(text string, inspect bool) (Split, error) {
+		root, mid, data := row(2, "indirect-MAC"), row(1, "indirect-MAC"), row(0, "encrypted")
+		tree := header + root + mid + data
+		decode := func(text string, levels uint64, inspect bool) (Split, error) {
 			m := &Measurement{}
-			d := Decoder{Target: Target{Build: "zfs-2.1.14-1"}, obj: Object{ID: 7, Kind: kind, Levels: 3, Indirect: 4096, Block: 4096, Span: 4096, Disk: 12288}, state: "bonus", Measurement: m, Summary: &Summary{}}
+			d := Decoder{Target: Target{Build: "zfs-2.1.14-1"}, obj: Object{ID: 7, Kind: kind, Levels: levels, Indirect: 4096, Block: 4096, Span: 8192, Disk: 12288}, state: "bonus", Measurement: m, Summary: &Summary{}}
 			if inspect {
 				d.Measurement = nil
 			}
@@ -366,15 +363,34 @@ func TestPlacementEncryptedTree(t *testing.T) {
 		if kind == File || kind == Volume {
 			want = 8192
 		}
-		if got, err := decode(tree, false); err != nil || got.Other != want {
+		if got, err := decode(tree, 3, false); err != nil || got.Other != want {
 			t.Error(kind, got, err)
 		}
-		for _, bad := range []string{strings.TrimPrefix(tree, "\t\t(object encrypted)\n"), strings.Replace(tree, "indirect-MAC", "unencrypted", 1), strings.Replace(tree, "fill=1", "fill=2", 1), tree[:strings.Index(tree, "0 L0")], tree + "\t\tsegment [0, 200) size 512\n"} {
-			if _, err := decode(bad, false); err != ErrFrame {
-				t.Errorf("accepted incomplete or unprotected %s", kind)
+		fill := func(line, n string) string { return strings.Replace(line, "fill=1", "fill="+n, 1) }
+		second := strings.Replace(data, "0 L0", "1000 L0", 1)
+		pair := header + fill(root, "2") + fill(mid, "2")
+		if _, err := decode(pair+data+second, 3, false); err != nil {
+			t.Error(kind, err)
+		}
+		for name, bad := range map[string]string{
+			"missing marker":      strings.TrimPrefix(tree, "		(object encrypted)\n"),
+			"unprotected root":    strings.Replace(tree, "indirect-MAC", "unencrypted", 1),
+			"root fill":           header + fill(root, "2") + mid + data,
+			"missing leaf":        header + root + mid,
+			"partial segment":     tree + "		segment [0, 200) size 512\n",
+			"missing L1":          header + root + data,
+			"L1 fill":             header + root + fill(mid, "2") + data,
+			"swapped protection":  header + root + row(1, "encrypted") + row(0, "indirect-MAC"),
+			"balanced leaf fills": pair + fill(data, "0") + fill(second, "2"),
+		} {
+			if _, err := decode(bad, 3, false); err != ErrFrame {
+				t.Errorf("%s: %s: got %v, want ErrFrame", kind, name, err)
 			}
 		}
-		if _, err := decode(tree, true); err != ErrFrame {
+		if _, err := decode(header+mid+data, 2, false); err != ErrFrame {
+			t.Errorf("%s: two levels without segments: got %v, want ErrFrame", kind, err)
+		}
+		if _, err := decode(tree, 3, true); err != ErrFrame {
 			t.Fatal("changed inspector framing")
 		}
 	}

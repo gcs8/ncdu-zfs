@@ -169,7 +169,7 @@ func TestCensusStreamLimits(t *testing.T) {
 		}
 	}
 	emit("row\n")
-	if _, err := q.Inspect(ctx, Local{}, func([]byte) error { return block.ErrLimit }); err == nil || strings.Contains(err.Error(), "block") || !strings.Contains(err.Error(), "inspection limit") {
+	if _, err := q.Inspect(ctx, Local{}, func([]byte) error { return block.ErrLimit }); !errors.Is(err, block.ErrLimit) || err.Error() != "inspection limit exceeded; no result saved" {
 		t.Errorf("decoder limit: %v", err)
 	}
 	emit(strings.Replace(string(raw), dead, "\t\tTX_CREATE len 88, txg 1, seq 1\n\t\t\t(encrypted)\n"+dead, 1))

@@ -138,6 +138,11 @@ func (q Inspection) inspect(ctx context.Context, r Runner, a []string, line func
 	return q.inspectBounded(ctx, r, a, line, remaining, lineLimit, 30*time.Second)
 }
 
+type inspectionLimitError struct{}
+
+func (inspectionLimitError) Error() string { return "inspection limit exceeded; no result saved" }
+func (inspectionLimitError) Unwrap() error { return block.ErrLimit }
+
 func (q Inspection) inspectBounded(ctx context.Context, r Runner, a []string, line func([]byte) error, remaining *int, lineLimit int, limit time.Duration) (Objects, error) {
 	var none Objects
 	var err error
@@ -217,7 +222,7 @@ func (q Inspection) inspectBounded(ctx context.Context, r Runner, a []string, li
 		if q.Flag == block.CommandHistory {
 			return none, fmt.Errorf("1,000,000 lines: %w", errOutputLimit)
 		}
-		return none, fmt.Errorf("inspection limit exceeded; no result saved: %w", block.ErrLimit)
+		return none, inspectionLimitError{}
 	}
 	if sink.failure != nil {
 		return none, sink.failure

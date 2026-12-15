@@ -307,7 +307,7 @@ func TestPlacementBudgets(t *testing.T) {
 func TestPlacementLimits(t *testing.T) {
 	q, target := placementPrinter(t, `echo 'Dataset lab pool/fs [ZPL], ID 17, cr_txg 4, 1234, 32000001 objects'`)
 	_, err := q.Placement(t.Context(), Local{}, target, block.Topology{})
-	if !errors.Is(err, block.ErrLimit) || PlacementFailure(err) != "output limit" {
+	if !errors.Is(err, block.ErrLimit) || err.Error() != "inspection limit exceeded; no result saved" || PlacementFailure(err) != "output limit" {
 		t.Error(err, PlacementFailure(err))
 	}
 	if !PlacementFatal(t.Context(), ErrTransport) || PlacementFatal(t.Context(), errors.Join(context.DeadlineExceeded, ErrTransport)) || !PlacementFatal(t.Context(), &OrphanError{}) {

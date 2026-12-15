@@ -114,6 +114,8 @@ Select a filesystem, zvol, snapshot or scanned file or folder and press `i`. Use
 | `5` | Age | Birth transaction groups (TXGs), not wall-clock age. Old blocks aren't necessarily shared. |
 | `6` | Objects | [Object count and retained lists](#objects). Not available on Files rows. |
 
+After truncation or discard, the block inspector counts holes beyond the current end of the object in both `Holes` and `Pointers`, without adding allocated bytes.
+
 For a new block inspection, open `2`. If cached, `r` requests a new sizing plan. Page Down through **all** commands, then press Enter twice. This checks the topology (`-C`) and sizes objects (`-dd`). Review the selected object IDs and pointer estimate. Press Enter twice again to read the listed pointer batches (`-dddddbbbbbb`).
 
 Files and folders need a complete file scan. A zvol uses payload object 1. Large selections can be sampled by size, up to 1,024 objects. Check the displayed coverage. Results count references in that selection, not exclusive bytes, and aren't extrapolated. Limits include 250,000 pointers and 64 MiB of pointer output. Ambiguous numeric dataset names or a changed identity can also prevent a read. Try a smaller folder or file.

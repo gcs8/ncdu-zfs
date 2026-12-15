@@ -389,6 +389,10 @@ func (d *Decoder) Line(row []byte) error {
 			return d.Summary.add(p, false, false)
 		}
 		if d.encrypted {
+			// A zero and a double fill can cancel in the per-level sum.
+			if d.Measurement != nil && d.obj.Levels >= 3 && l == 0 && d.obj.Kind != Dnode && !p.redacted && !p.embedded && p.fill != 1 {
+				return d.reject("invalid encrypted leaf fill")
+			}
 			d.encrypted = p.protected
 			d.protectedFill[l] += p.fill
 		}
