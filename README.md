@@ -58,7 +58,7 @@ The script picks the build for `uname -sm` and checks the archive against the re
 | root on TrueNAS | `/root/bin`. TrueNAS keeps it across upgrades, and it doesn't depend on a data pool being unlocked. CORE already has it in root's PATH. On SCALE, add `path+=(/root/bin)` to `/root/.zshrc`. |
 | root elsewhere | `/usr/local/bin` |
 
-Add `--dir DIR` to use another directory, or `--version 1.0.0-rc.3` to install an exact release.
+Add `--dir DIR` to use another directory, or `--version 1.0.0-rc.4` to install an exact release.
 
 ### Install by hand
 
@@ -66,12 +66,12 @@ Choose the build for the machine **running ncdu-zfs**, not necessarily the stora
 
 Start in an **empty directory**. The archive has **no top-level folder**: it extracts `ncdu-zfs`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md` here. Use `sh` or `bash`. On CORE with `csh` or `tcsh`, type `sh` first.
 
-This downloads [v1.0.0-rc.3](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.3) on the host, checks its SHA-256 digest and only then extracts and runs it. If you downloaded one archive and `SHA256SUMS` from the same release by hand, omit the lines from `version=` through the first `esac`.
+This downloads [v1.0.0-rc.4](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.4) on the host, checks its SHA-256 digest and only then extracts and runs it. If you downloaded one archive and `SHA256SUMS` from the same release by hand, omit the lines from `version=` through the first `esac`.
 
 ```sh
 (
   set -eu
-  version=1.0.0-rc.3
+  version=1.0.0-rc.4
   url="https://github.com/gcs8/ncdu-zfs/releases/download/v$version"
   case $(uname -sm) in
     'Linux x86_64'|'Linux aarch64')
