@@ -879,7 +879,7 @@ func TestBlockCapture(t *testing.T) {
 	}
 	dir := t.TempDir()
 	t.Setenv("PATH", dir+":/bin")
-	script := "#!/bin/sh\ncat ../../testdata/zdb/2.2.2.txt\necho PRIVATE_tail\necho PRIVATE_diagnostic >&2\n"
+	script := "#!/bin/sh\ncat ../../testdata/zdb/2.2.2.txt\necho PRIVATE_tail\necho PRIVATE_diagnostic >&2\nprintf '\\r1.23T completed (1234MB/s) estimated time remaining: 0hr 00min 01sec        \\r' >&2\n"
 	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -888,7 +888,11 @@ func TestBlockCapture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := r.Run(t.Context(), argv)
+	var progress runner.BlockProgress
+	res, err := r.Run(runner.WithBlockProgress(t.Context(), &progress), argv)
+	if !strings.Contains(progress.Status(), "1.23T done") {
+		t.Error("missing live zdb progress")
+	}
 	if err = errors.Join(err, r.Close()); err != nil || res.Exit != 0 {
 		t.Fatal(err, res.Exit)
 	}
@@ -910,13 +914,16 @@ func TestBlockCapture(t *testing.T) {
 	if err != nil || !bytes.Equal(live.Stdout, res.Stdout) {
 		t.Fatal("unrecorded metadata did not return the filtered table", err)
 	}
+	if live.Start.IsZero() || live.Duration <= 0 || live.End.Sub(live.Start) != live.Duration {
+		t.Fatal("missing or inconsistent traversal times")
+	}
 	entries, err := os.ReadDir(store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range entries {
 		data, err := os.ReadFile(filepath.Join(store, e.Name()))
-		if err != nil || bytes.Contains(data, []byte("PRIVATE_")) {
+		if err != nil || bytes.Contains(data, []byte("PRIVATE_")) || bytes.Contains(data, []byte("1.23T")) {
 			t.Errorf("unsafe zdb recording %s: %v", e.Name(), err)
 		}
 	}

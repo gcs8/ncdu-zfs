@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/creack/pty"
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
@@ -265,10 +268,23 @@ func TestMetadataFrom(t *testing.T) {
 type previewRunner struct {
 	t           *testing.T
 	cache       string
+	listErr     error
 	defaultFile string // substitute for the system default in missing/empty tests
 }
 
 func (r previewRunner) Run(_ context.Context, a []string) (runner.Result, error) {
+	if strings.Join(a, " ") == "zpool list -vp lab pool" {
+		if r.listErr != nil {
+			return runner.Result{}, r.listErr
+		}
+		return runner.Result{Stdout: []byte(`NAME SIZE ALLOC HEALTH
+lab pool 5000000 2500000 ONLINE
+  disk 3000000 1451424 ONLINE
+special - - -
+  mirror-1 2000000 1048576 ONLINE
+    child - - ONLINE
+`)}, nil
+	}
 	if len(a) == 5 && a[0] == "sudo" && a[1] == "-n" {
 		a = a[2:]
 	}
@@ -312,7 +328,98 @@ func TestMetadataPreview(t *testing.T) {
 		if err := json.Unmarshal(b.Bytes(), &r); err != nil || r.Command != tc.want || r.Warning == "" {
 			t.Fatal(r, err)
 		}
+		if tc.want != "" && (!strings.Contains(r.Warning, "1.00 MiB") || !strings.Contains(r.Warning, "outside the special class")) {
+			t.Fatal(r.Warning)
+		}
 	}
+}
+
+func TestMetadataPreviewUnavailable(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, err := range []error{runner.ErrNotRecorded, runner.ErrRecord, runner.ErrTransport} {
+		var b bytes.Buffer
+		got := (options{}).metadata(t.Context(), &b, zfs.Collector{Runner: previewRunner{t: t, listErr: err}}, "lab pool", false, false)
+		if err == runner.ErrNotRecorded {
+			if got != nil || !strings.Contains(b.String(), "unknown") {
+				t.Fatal("missing allocation reported as known", got)
+			}
+		} else if !errors.Is(got, err) {
+			t.Fatal("lost fatal preview error", err, got)
+		}
+	}
+}
+
+func TestMetadataProgressTerminal(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	_, stop := metadataProgress(t.Context(), writer)
+	stop()
+	writer.Close()
+	if out, err := io.ReadAll(reader); err != nil || len(out) != 0 {
+		t.Fatal("progress in redirected stderr", err)
+	}
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	_, stop = metadataProgress(t.Context(), slave)
+	stop()
+	slave.Close()
+	out, _ := io.ReadAll(master) // Linux returns EIO at PTY EOF.
+	if !bytes.Contains(out, []byte("elapsed")) {
+		t.Fatal("no terminal progress")
+	}
+}
+
+func TestMetadataTiming(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", home)
+	raw, err := os.ReadFile("../../testdata/zdb/2.2.2.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := zfs.Capture{Argv: []string{"zdb", "-U", "/data/cache", "-P", "-Lbbbs", "lab pool"}, Start: start, End: start.Add(time.Minute), Duration: time.Minute, Stdout: raw}
+	if err := c.Save("100"); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(home, "ncdu-zfs", "100", "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	header, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(data []byte) {
+		t.Helper()
+		var timing struct {
+			Start    time.Time     `json:"started_at"`
+			End      time.Time     `json:"finished_at"`
+			Duration time.Duration `json:"duration_ns"`
+		}
+		if err := json.Unmarshal(data, &timing); err != nil || !timing.Start.Equal(c.Start) || !timing.End.Equal(c.End) || timing.Duration != c.Duration {
+			t.Fatal(timing, err)
+		}
+	}
+	check(header)
+	// A pre-timing-alias cache must still populate the public timing fields.
+	legacy, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(files[0], legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err = (options{}).metadata(t.Context(), &b, zfs.Collector{Runner: previewRunner{t: t}}, "lab pool", false, true); err != nil {
+		t.Fatal(err)
+	}
+	check(b.Bytes())
 }
 
 func TestMetadataCacheProbe(t *testing.T) {

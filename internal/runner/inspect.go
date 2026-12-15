@@ -239,6 +239,7 @@ const inspectionLine = 64 << 10
 // A line lives only in bounded scratch until the consumer has decoded it.
 // Never tee untrusted lines or include them in diagnostics, even on the PTY.
 type inspectionSink struct {
+	progress                     *BlockProgress
 	pty                          ptyDiagnostic
 	cancel                       context.CancelFunc
 	visit                        func([]byte) error

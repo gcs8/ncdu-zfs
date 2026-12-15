@@ -169,7 +169,7 @@ ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL
 | `--json` | Text | All four subcommands: output one JSON object. |
 | `--exact` | Off | `snapshots`: measure all unblocked prefixes instead of sampling long curves. |
 | `--target SIZE` | None | `snapshots`: search for the minimum range meeting this size. |
-| `--run` | Off | `metadata`: start the pool traversal without a prompt. |
+| `--run` | Off | `metadata`: start the pool traversal without a prompt. Elapsed time and any `zdb` estimate go to terminal stderr only. |
 | `--from FILE` | None | `metadata`: analyze a local capture offline. |
 
 Use positive durations such as `90s` or `2h`. Put `--json`, `--exact`, `--target`, `--run` and `--from` after the relevant subcommand.
@@ -206,7 +206,11 @@ An omitted key differs from a key with a `null` value. Durations ending in `_ns`
 | `report` | `version`, `pools`, `top_by_used`, `top_by_usedbysnapshots`, `top_snapshots_by_unique`, `arc` | `warnings` |
 | `files` | `incomplete`, `error_count`, `stderr_sample`, `dataset`, `guid`, `completed`, `duration_ns`, `total`, `files`, `inodes`, `recordsize`, `special_small_blocks`, `file_size_upper_bytes`, `top` | None |
 | `snapshots` | `dataset`, `total`, `sampled`, `points`, `usedbysnapshots`, `gap` | `blocker`, `target`, `minimum`, `command_not_executed` |
-| `metadata` | `pool`, `source` | `host`, `command`, `warning`, `cache_age_ns` and analysis fields below |
+| `metadata` | `pool`, `source` | `host`, `command`, `warning`, `cache_age_ns`, `started_at`, `finished_at`, `duration_ns` and analysis fields below |
+
+`started_at` and `finished_at` are RFC 3339 timestamps for the `zdb` command. `duration_ns` measures that command in nanoseconds, excluding preliminary queries. Missing timing data is omitted, including for `--from`. Older caches still load. Live progress is not part of JSON, recordings or cache files.
+
+When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncdu-zfs` under root's home, ignoring inherited `HOME` and `XDG_CACHE_HOME`. This includes metadata, census, blocks, evidence and rebuild data. The `metadata` command reports the location on stderr after saving. To keep your own cache, run `ncdu-zfs --sudo metadata --run POOL` from your account. `--sudo` uses `sudo -n`, not `doas`. See [pool metadata](INSPECTION.md#pool-metadata).
 
 `metadata` flattens its analysis into the same object. A preview without a capture has no analysis fields. `metadata` itself is a byte count, not a nested object.
 

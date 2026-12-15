@@ -30,6 +30,7 @@ type Result struct {
 	Stdout, Stderr []byte
 	Exit           int
 	StderrLines    int
+	StartedAt      time.Time
 	Duration       time.Duration
 }
 
@@ -378,9 +379,12 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 		cmd.Stdout = dst
 		cmd.Stderr = &diag
 		if sink, ok := dst.(*inspectionSink); ok {
-			// Classify only fixed SSH refusal signatures. Never retain stderr
-			// or copy a merged PTY tail into an error or recording.
+			// Decode only fixed refusal signatures and opt-in zdb redraws.
+			// Never copy stderr or a merged PTY tail into a result.
 			cmd.Stderr = &sink.pty
+			if sink.progress != nil {
+				cmd.Stderr = io.MultiWriter(&sink.pty, &blockRedraw{progress: sink.progress})
+			}
 			sink.cancel = cancel
 		} else if !watch {
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -420,7 +424,7 @@ func execute(ctx context.Context, timeout time.Duration, a []string, watch bool,
 	} else {
 		err = cmd.Run()
 	}
-	r := Result{Stdout: out.Bytes(), Stderr: stderr.Bytes(), Exit: cmd.ProcessState.ExitCode(), Duration: time.Since(start)}
+	r := Result{Stdout: out.Bytes(), Stderr: stderr.Bytes(), Exit: cmd.ProcessState.ExitCode(), StartedAt: start.UTC(), Duration: time.Since(start)}
 	if dst != nil {
 		r.Stderr = diag.sample.Bytes()
 		r.StderrLines = diag.lines
