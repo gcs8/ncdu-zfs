@@ -70,7 +70,7 @@ Check the special-class allocation in the preview. Run time depends on how much 
 
 `M` and the CLI show elapsed time. The CLI redraws only on terminal stderr, including with `--json`. When `zdb` reports progress on a separate stderr stream, you may also see bytes completed, rate and **estimated** time remaining. With `--ssh --sudo` the remote terminal merges streams, so ncdu-zfs discards remote diagnostics before the merge and shows elapsed time only. Progress is never saved.
 
-Use `ncdu-zfs --sudo metadata --run tank` from your own account to keep the result in your cache. `sudo ncdu-zfs metadata --run tank` runs the whole program as root and saves in root's cache instead. After a successful save it shows the cache directory. Your next non-root session won't see that result.
+Use `ncdu-zfs --sudo metadata --run tank` from your own account to keep the result in your cache. The flag uses `sudo -n`, not `doas`. Running the whole program as root with `sudo ncdu-zfs` or `doas ncdu-zfs` puts all ncdu-zfs caches under root's home. After a successful metadata save, ncdu-zfs shows the cache directory. Your next non-root session won't see that result.
 
 | Question | Read this |
 | --- | --- |

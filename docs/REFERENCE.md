@@ -210,7 +210,7 @@ An omitted key differs from a key with a `null` value. Durations ending in `_ns`
 
 `started_at` and `finished_at` are RFC 3339 timestamps for the `zdb` command. `duration_ns` measures that command in nanoseconds, excluding preliminary queries. Missing timing data is omitted, including for `--from`. Older caches still load. Live progress is not part of JSON, recordings or cache files.
 
-Run `ncdu-zfs --sudo metadata --run POOL` from your own account to keep the client cache. With `sudo ncdu-zfs`, the program ignores inherited `HOME` and `XDG_CACHE_HOME` for this cache, uses `.cache/ncdu-zfs` under root's home, and reports the location on stderr after saving. See [pool metadata](INSPECTION.md#pool-metadata).
+When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncdu-zfs` under root's home, ignoring inherited `HOME` and `XDG_CACHE_HOME`. This includes metadata, census, blocks, evidence and rebuild data. The `metadata` command reports the location on stderr after saving. To keep your own cache, run `ncdu-zfs --sudo metadata --run POOL` from your account. `--sudo` uses `sudo -n`, not `doas`. See [pool metadata](INSPECTION.md#pool-metadata).
 
 `metadata` flattens its analysis into the same object. A preview without a capture has no analysis fields. `metadata` itself is a byte count, not a nested object.
 

@@ -336,6 +336,9 @@ func (r *Record) Run(ctx context.Context, a []string) (Result, error) {
 		e.Canceled = errors.Is(err, context.Canceled)
 		e.Transport = errors.Is(err, ErrTransport) && !e.Canceled
 	}
+	if !res.StartedAt.IsZero() {
+		e.Timestamp = res.StartedAt
+	}
 	e.Exit, e.Duration = res.Exit, res.Duration
 	if saveErr := r.save(e, res); saveErr != nil {
 		return res, fmt.Errorf("%w: %w", ErrRecord, saveErr)

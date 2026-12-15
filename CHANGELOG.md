@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `metadata` and `M` show special-class allocation before a traversal, elapsed time and available `zdb` estimates during it, and timing in results, JSON and cache. `sudo ncdu-zfs` reports where it saved the result. Use `--sudo` to keep your own cache. [#64](https://github.com/gcs8/ncdu-zfs/issues/64)
+- `metadata` and `M` show special-class allocation before a traversal, elapsed time and available `zdb` estimates during it, and timing in results, JSON and cache. Running as root with `sudo` or `doas` puts all ncdu-zfs caches under root's home. Metadata saves show the location. Use `--sudo` from your account to keep your own cache. [#64](https://github.com/gcs8/ncdu-zfs/issues/64)
 
 - `install.sh` installs or updates ncdu-zfs from a GitHub release after checking its SHA-256. Run it again to update. See [Install](README.md#install).
 

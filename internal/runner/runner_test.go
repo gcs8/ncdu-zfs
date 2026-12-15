@@ -199,11 +199,22 @@ func TestRecording(t *testing.T) {
 	if _, err = rec.Run(ctx, second); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dir, "zdb"), []byte("#!/bin/sh\necho 'bp count: 1'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	blocks := strings.Fields("zdb -U /etc/zfs/zpool.cache -P -Lbbbs tank")
+	live, err := rec.Run(ctx, blocks)
+	if err != nil || live.StartedAt.IsZero() {
+		t.Fatalf("live traversal: %+v %v", live, err)
+	}
 	replay, err := NewReplay(dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer replay.Close()
+	if got, err := replay.Run(ctx, blocks); err != nil || !got.StartedAt.Equal(live.StartedAt) || got.Duration != live.Duration {
+		t.Fatalf("traversal timing changed: live %+v, replay %+v, err %v", live, got, err)
+	}
 	if got, err := replay.Run(ctx, argv); err != nil ||
 		got.Exit != 5 ||
 		string(got.Stdout) != "C" ||

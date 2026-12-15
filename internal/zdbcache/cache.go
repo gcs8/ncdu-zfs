@@ -12,14 +12,16 @@ import (
 	"syscall"
 )
 
-func underSudo() bool { return os.Geteuid() == 0 && os.Getenv("SUDO_USER") != "" }
+func underSudo() bool {
+	return os.Geteuid() == 0 && (os.Getenv("SUDO_USER") != "" || os.Getenv("DOAS_USER") != "")
+}
 
 func cacheHome() (string, error) {
 	if !underSudo() {
 		return os.UserCacheDir()
 	}
-	// sudo may preserve the caller's HOME or XDG_CACHE_HOME. Never use either
-	// as root, or use SUDO_USER to look up a destination.
+	// sudo and doas may preserve the caller's HOME or XDG_CACHE_HOME.
+	// Use root's account, never the caller's environment, for the destination.
 	root, err := user.LookupId("0")
 	if err != nil {
 		return "", err
@@ -44,7 +46,11 @@ func SudoNote() string {
 	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("Saved in root's cache (%s). Run ncdu-zfs --sudo from your own account to use your cache.", filepath.Join(dir, "ncdu-zfs"))
+	note := fmt.Sprintf("Saved in root's cache (%s).", filepath.Join(dir, "ncdu-zfs"))
+	if os.Getenv("DOAS_USER") == "" {
+		note += " Run ncdu-zfs --sudo from your own account to use your cache."
+	}
+	return note
 }
 
 // Ancestors of the private cache (e.g. FreeBSD /home) may be symlinks.

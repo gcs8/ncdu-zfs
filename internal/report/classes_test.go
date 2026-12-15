@@ -10,6 +10,12 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
+func TestSpecialHintNormalOnly(t *testing.T) {
+	if got := Units("iec").SpecialHint(map[string]model.ClassSpace{"normal": {}}); got != "Special allocation (zpool): no special class" {
+		t.Fatal(got)
+	}
+}
+
 func TestPoolUserProperties(t *testing.T) {
 	p := &model.Pool{Name: "tank", Props: model.Properties{
 		"app:tag":                            {Value: "blue", Source: "local"},
