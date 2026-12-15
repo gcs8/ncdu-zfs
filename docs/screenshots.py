@@ -174,7 +174,7 @@ def capture(tmp):
         render('metadata.png', result + '\n' + re.sub(r'\n{3,}', '\n\n', plan))
         screen(None, 'Usable at 75%', 'Escape')
         screen(None, 'live coverage', 'p')
-        full = screen(None, 'tank/projects', 'a')
+        full = screen(None, 'projects', 'a')
         render('placement.png', re.sub(r'\n{3,}', '\n\n', full))
 
     snaps = shutil.copytree(lab, tmp / 'snaps')
@@ -215,7 +215,7 @@ def capture(tmp):
         archive = screen(None, 'live coverage', 'p')
         detail = screen(None, 'file_indirect 300/512', 'Enter')
         screen(None, 'live coverage', 'Escape')
-        projects = screen(None, 'tank/projects', 'a')
+        projects = screen(None, 'projects', 'a')
         demo('special.gif', [
             ('M', 'Preview the pool traversal and check the special allocation', 2800, preview),
             ('Enter', 'Check the heavy I/O warning before confirming', 2100, confirm),

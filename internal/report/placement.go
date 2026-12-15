@@ -98,12 +98,28 @@ func datasetCount(n int) string {
 	return fmt.Sprintf("%d datasets", n)
 }
 
+// Keep sizes with their units and names intact, even when they contain spaces.
+func placementFields(width int, fields ...string) []string {
+	var lines []string
+	line := fields[0]
+	for _, field := range fields[1:] {
+		if width > 0 && ansi.StringWidth(line)+1+ansi.StringWidth(field) > width {
+			lines = append(lines, strings.TrimRight(line, " "))
+			line = field
+		} else {
+			line += " " + field
+		}
+	}
+	return append(lines, line)
+}
+
 func (r PlacementReport) Table(u Units, width int, opt PlacementOptions) PlacementTable {
 	var t PlacementTable
 	add := func(line string) { t.Lines = append(t.Lines, strings.Split(ansi.Wrap(line, width, ""), "\n")...) }
+	fields := func(parts ...string) { t.Lines = append(t.Lines, placementFields(width, parts...)...) }
 	title := "Metadata placement: " + Text(r.Pool)
 	if len(r.SpecialIDs) == 0 {
-		add(title)
+		fields(title)
 		add(NoSpecial)
 		return t
 	}
@@ -114,7 +130,7 @@ func (r PlacementReport) Table(u Units, width int, opt PlacementOptions) Placeme
 			label = "estimated, partial"
 		}
 	}
-	add(fmt.Sprintf("%s   (%s in %s, %s)", title, datasetCount(len(r.Datasets)), Duration(r.Duration), label))
+	fields(title, fmt.Sprintf("  (%s in %s, %s)", datasetCount(len(r.Datasets)), Duration(r.Duration), label))
 	add("")
 	b := r.Bytes
 	since := b != nil && b.Since > 0
@@ -125,13 +141,13 @@ func (r PlacementReport) Table(u Units, width int, opt PlacementOptions) Placeme
 		if r.Partial {
 			subtotal = "Live metadata (partial subtotal)"
 		}
-		add(fmt.Sprintf("%s: %s on normal vdevs, %s on special.", subtotal, u.Size(&b.Normal), u.Size(&b.Special)))
+		fields(subtotal+":", u.Size(&b.Normal)+" on normal vdevs,", u.Size(&b.Special)+" on special.")
 		if b.Other > 0 {
 			add(u.Size(&b.Other) + " is on other or unresolved vdevs.")
 		}
 		switch {
 		case since:
-			add(fmt.Sprintf("Possible spill: %s on normal since special creation (TXG %d), %s before.", u.Size(&b.Since), r.Created, u.Size(&b.Before)))
+			fields("Possible spill: "+u.Size(&b.Since)+" on normal", fmt.Sprintf("since special creation (TXG %d),", r.Created), u.Size(&b.Before)+" before.")
 		case b.Normal > 0 && (r.Created == 0 || b.Unknown > 0):
 			add("Special creation TXG unknown; cannot date the metadata on normal vdevs.")
 		case b.Normal > 0:
@@ -146,7 +162,7 @@ func (r PlacementReport) Table(u Units, width int, opt PlacementOptions) Placeme
 		if r.recorded {
 			source = "Recorded"
 		}
-		add(source + " metadata traversal (exact): " + u.Size(r.Traversal) + " at " + r.TraversalAt.Format(time.RFC3339))
+		fields(source+" metadata traversal (exact): "+u.Size(r.Traversal), "at "+r.TraversalAt.Format(time.RFC3339))
 		if r.Coverage != nil {
 			add(fmt.Sprintf("%s live coverage %.2f%% (different scopes and times)", accuracy(r.Estimated, r.Partial), *r.Coverage))
 		}
@@ -157,13 +173,13 @@ func (r PlacementReport) Table(u Units, width int, opt PlacementOptions) Placeme
 		add(fmt.Sprintf("Special vdevs %v, finished %s", r.SpecialIDs, r.FinishedAt.Format(time.RFC3339)))
 		add("ASIZE per reference, including copies. No snapshot-only blocks or pool internals.")
 		add("Exact counts: sampled/eligible. Largest by dsize plus a seeded sample of the rest.")
-		add("Pool live subtotal " + r.split(u, b, r.Estimated, r.Partial))
+		t.Lines = append(t.Lines, "Pool live subtotal "+r.split(u, b, r.Estimated, r.Partial))
 		for _, d := range r.Datasets {
 			t.Lines = append(t.Lines, "")
-			t.Lines = append(t.Lines, r.Breakdown(u, d)...)
+			t.Lines = append(t.Lines, r.Breakdown(u, d, 0)...)
 		}
 	} else {
-		t.summary(u, width, opt.All, r.Datasets, since)
+		r.summary(&t, u, width, opt.All, since)
 		add("")
 		hint := "Per-type detail: placement --detail."
 		if r.Estimated {
@@ -176,30 +192,35 @@ func (r PlacementReport) Table(u Units, width int, opt PlacementOptions) Placeme
 	}
 	if r.Partial {
 		add("")
-		for _, line := range r.incomplete(opt.Timeout) {
-			add(line)
-		}
+		t.Lines = append(t.Lines, r.incomplete(opt.Timeout, width)...)
 	}
 	return t
 }
 
-func (t *PlacementTable) summary(u Units, width int, all bool, datasets []zfs.DatasetPlacement, since bool) {
-	rows := slices.Clone(datasets)
+func (r PlacementReport) datasetName(name string) string {
+	if name == r.Pool {
+		return "/"
+	}
+	return Text(strings.TrimPrefix(name, r.Pool+"/"))
+}
+
+func (r PlacementReport) summary(t *PlacementTable, u Units, width int, all, since bool) {
+	rows := slices.Clone(r.Datasets)
 	zfs.SortPlacement(rows)
-	var small, special int
+	var small, special, neither int
 	var rest int64
 	for _, d := range rows {
 		b := d.Bytes
 		switch {
-		case all:
-		case b == nil:
-			continue // reason and name in the incomplete footer
-		case b.Normal == 0:
-			if !d.Partial && b.Special > 0 && b.Special == b.Total {
-				special++
-			}
+		case all || d.Partial || b == nil:
+			// A partial measurement cannot establish an upper bound.
+		case b.Normal == 0 && b.Special == 0:
+			neither++
 			continue
-		case len(t.Rows) >= 25 && b.Normal < 100<<20:
+		case b.Normal == 0 && b.Special == b.Total:
+			special++
+			continue
+		case b.Normal > 0 && len(t.Rows) >= 25 && b.Normal < 100<<20:
 			small++
 			rest += b.Normal
 			continue
@@ -216,6 +237,12 @@ func (t *PlacementTable) summary(u Units, width int, all bool, datasets []zfs.Da
 				normal, special, recent = u.Size(&b.Normal), u.Size(&b.Special), u.Size(&b.Since)
 				if b.Total > 0 {
 					pct = fmt.Sprintf("%.0f%%", 100*float64(b.Normal)/float64(b.Total))
+					switch {
+					case pct == "100%" && (b.Special > 0 || b.Other > 0):
+						pct = ">99%"
+					case pct == "0%" && b.Normal > 0:
+						pct = "<1%"
+					}
 				}
 				var largest int64
 				for _, g := range d.Types {
@@ -233,7 +260,7 @@ func (t *PlacementTable) summary(u Units, width int, all bool, datasets []zfs.Da
 			if d.Partial {
 				marks += "!"
 			}
-			name := shortDataset(Text(d.Name), width-ansi.StringWidth(prefix)-2)
+			name := shortDataset(r.datasetName(d.Name), width-ansi.StringWidth(prefix)-2)
 			t.Lines = append(t.Lines, prefix+fmt.Sprintf("%-2s", marks)+name)
 		}
 	}
@@ -242,6 +269,9 @@ func (t *PlacementTable) summary(u Units, width int, all bool, datasets []zfs.Da
 	}
 	if special > 0 {
 		t.Lines = append(t.Lines, datasetCount(special)+" entirely on special")
+	}
+	if neither > 0 {
+		t.Lines = append(t.Lines, datasetCount(neither)+" with no measured metadata on normal or special")
 	}
 }
 
@@ -273,7 +303,7 @@ func shortDataset(name string, width int) string {
 
 // Group identical failures without turning a failed type into a zero or
 // attributing the current invocation's deadline to a cached result.
-func (r PlacementReport) incomplete(limit time.Duration) []string {
+func (r PlacementReport) incomplete(limit time.Duration, width int) []string {
 	names := map[string][]string{}
 	var reasons []string
 	add := func(name, kind, reason string) {
@@ -288,7 +318,7 @@ func (r PlacementReport) incomplete(limit time.Duration) []string {
 		if names[key] == nil {
 			reasons = append(reasons, key)
 		}
-		names[key] = append(names[key], Text(name))
+		names[key] = append(names[key], r.datasetName(name))
 	}
 	for _, d := range r.Datasets {
 		if d.Unavailable != "" {
@@ -302,7 +332,11 @@ func (r PlacementReport) incomplete(limit time.Duration) []string {
 	}
 	var lines []string
 	for _, key := range reasons {
-		lines = append(lines, "Incomplete ("+datasetCount(len(names[key]))+", "+key+"):", "  "+strings.Join(names[key], ", "))
+		heading := "Incomplete (" + datasetCount(len(names[key])) + ","
+		lines = append(lines, placementFields(width, heading, key+"):")...)
+		for _, name := range names[key] {
+			lines = append(lines, "  "+name)
+		}
 	}
 	return lines
 }
@@ -325,14 +359,30 @@ func (r PlacementReport) split(u Units, s *block.Split, estimated, partial bool)
 	return text
 }
 
-func (r PlacementReport) Breakdown(u Units, d zfs.DatasetPlacement) []string {
-	lines := []string{strings.TrimRight(Text(d.Name)+"  "+r.split(u, d.Bytes, d.Estimated, d.Partial)+" "+Text(d.Unavailable), " ")}
+// Breakdown uses width zero for unwrapped CLI detail.
+func (r PlacementReport) Breakdown(u Units, d zfs.DatasetPlacement, width int) []string {
+	var lines []string
+	add := func(label, split, reason string) {
+		parts := []string{label + " "}
+		for field := range strings.SplitAfterSeq(split, ",") {
+			parts = append(parts, strings.TrimPrefix(field, " "))
+		}
+		if reason != "" {
+			parts = append(parts, Text(reason))
+		}
+		lines = append(lines, placementFields(width, parts...)...)
+	}
+	name := r.datasetName(d.Name)
+	if width > 0 {
+		name = shortDataset(name, width)
+	}
+	add(name, r.split(u, d.Bytes, d.Estimated, d.Partial), d.Unavailable)
 	for _, g := range d.Types {
 		if g.Bytes != nil && g.Bytes.Total == 0 && g.Unavailable == "" {
 			continue
 		}
-		line := fmt.Sprintf("  %s %d/%d  %s %s", Text(g.Type), g.Sampled, g.Population, r.split(u, g.Bytes, g.Estimated, false), Text(g.Unavailable))
-		lines = append(lines, strings.TrimRight(line, " "))
+		label := fmt.Sprintf("  %s %d/%d", Text(g.Type), g.Sampled, g.Population)
+		add(label, r.split(u, g.Bytes, g.Estimated, false), g.Unavailable)
 	}
 	return lines
 }

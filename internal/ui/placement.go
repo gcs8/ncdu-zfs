@@ -4,11 +4,9 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/gcs8/ncdu-zfs/internal/report"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
@@ -183,11 +181,7 @@ func (m *browser) placementLines(w int) []string {
 	p := &m.meta
 	pp := &p.placement
 	if pp.expanded != nil {
-		var lines []string
-		for _, line := range pp.data.Breakdown(p.units, *pp.expanded) {
-			lines = append(lines, strings.Split(ansi.Wrap(line, w, ""), "\n")...)
-		}
-		return lines
+		return pp.data.Breakdown(p.units, *pp.expanded, w)
 	}
 	if pp.data != nil {
 		t := pp.data.Table(p.units, w-2, pp.display)

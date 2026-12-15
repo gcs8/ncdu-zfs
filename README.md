@@ -146,7 +146,7 @@ For a live view instead of a one-time report, open **F2** from a list. Turn on *
 
 Press `M` to see [how much metadata the pool has](docs/INSPECTION.md#pool-metadata) and whether it would fit on a special mirror. Compare the **Meta** row with the small-block thresholds to see how much extra space file data could take.
 
-Press `p` from `M` for [placement by dataset](docs/INSPECTION.md#metadata-placement). The largest amounts of metadata on normal vdevs come first. `MOSTLY` identifies the type responsible. Press Enter on a row for the breakdown, Esc to return, or `a` to include every dataset.
+Press `p` from `M` for [placement by dataset](docs/INSPECTION.md#metadata-placement). Paths are relative to the pool, with `/` for its root dataset. The largest amounts of metadata on normal vdevs come first. `MOSTLY` identifies the type responsible. Press Enter on a row for the breakdown, Esc to return, or `a` to include every dataset.
 
 Adding a special vdev doesn't move existing blocks. Rewriting data gives ZFS a chance to place its metadata on special. If the report shows `SINCE`, some metadata on normal vdevs was written at or after special creation. Check for possible spill.
 

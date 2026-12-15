@@ -19,7 +19,7 @@ go build ./cmd/ncdu-zfs
 ./ncdu-zfs --replay testdata/special tank
 ```
 
-Press `M`, then Enter twice to read the recorded traversal. Try `r` to see the special allocation and previous duration, then Esc to return. Press `p` to open the bundled placement result. Press Enter on `tank/archive` for its type breakdown. Press Esc, then `a` to include `tank/projects`, whose metadata is entirely on special. No `zdb` command runs in replay. The animations pause at selected steps and skip the waits.
+Press `M`, then Enter twice to read the recorded traversal. Try `r` to see the special allocation and previous duration, then Esc to return. Press `p` to open the bundled placement result. Press Enter on `archive` for its type breakdown. Press Esc, then `a` to include `projects`, whose metadata is entirely on special. No `zdb` command runs in replay. The animations pause at selected steps and skip the waits.
 
 For just the block table, run `./ncdu-zfs metadata --from testdata/special/metadata.blocks tank`. This omits the timing and inventory that come with the [full example](../testdata/special/README.md).
 
@@ -243,15 +243,16 @@ When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncd
 
 ```text
      NORMAL      SPECIAL  NORMAL%  MOSTLY           DATASET
-   4.86 MiB          0 B     100%  file indirect  ~ tank/archive
-  40.00 KiB    56.00 KiB      42%  other            tank
+   4.86 MiB          0 B     100%  file indirect  ~ archive
+  40.00 KiB    56.00 KiB      42%  other            /
 1 dataset entirely on special
 ```
 
-- `NORMAL%` is the normal share of the dataset's measured total. `MOSTLY` is the type with the most bytes on normal: dnodes, directories, file indirect, zvol indirect or other. `~` marks an estimate. `!` marks a partial row. `?` means unavailable or undefined.
+- `NORMAL%` is the normal share of the dataset's measured total. `<1%` and `>99%` distinguish small nonzero shares from values that would round to 0% or 100%. `MOSTLY` is the type with the most bytes on normal: dnodes, directories, file indirect, zvol indirect or other. `~` marks an estimate. `!` marks a partial row. `?` means unavailable or undefined.
 - `SINCE` appears only when some normal bytes were written at or after special creation. It counts those **normal** bytes, not all new metadata. The warning flags possible spill, even if the affected dataset falls below the cutoff.
-- The table includes every dataset with at least 100 MiB on normal, then fills up to 25 rows with smaller positive amounts if needed. It totals the remaining normal bytes and counts complete datasets entirely on special. `--all` removes the cutoff and includes missing results last. Long names use `…` in the middle. Use `--detail` for full names, sampled/eligible object counts and per-type bytes.
-- `Incomplete` lists omitted measurements by reason. For a timeout, retry with a larger limit, for example `ncdu-zfs --zdb-timeout 15m placement tank`. This starts a new inspection. Neither text option changes the reads or JSON.
+- The table shows all datasets with at least 100 MiB on normal, filling up to 25 rows with smaller positive amounts. Partial datasets always get a `!` row, even when no bytes could be measured. Only complete datasets contribute to the rollup. Separate counts cover datasets entirely on special and those with no measured metadata on either class. A mix of special and other vdevs gets a row.
+- Paths are relative to the pool in the heading. `/` is the pool's root dataset. The table shortens long paths in the middle with `…`, keeping the leaf when it fits. `--all` shows every row, with missing results last. `--detail` shows unshortened relative paths, sampled/eligible object counts and per-type bytes. JSON keeps the full pool-qualified names.
+- `Incomplete` groups missing measurements by reason and lists one relative path per line. For a timeout, retry with a larger limit, for example `ncdu-zfs --zdb-timeout 15m placement tank`. This starts a new inspection. Neither text option changes the reads or JSON.
 
 ### Placement JSON
 

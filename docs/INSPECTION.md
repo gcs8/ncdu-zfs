@@ -93,7 +93,7 @@ After adding a special vdev, use `M` then `p` to see which live datasets still h
 ./ncdu-zfs --ssh user@storage --sudo placement --json tank
 ```
 
-By default, `placement` shows the largest contributors on normal vdevs and summarizes the rest. `--all` lists every dataset. `--detail` shows ASIZE per reference, including copies, with exact sampled/eligible counts. It skips types with zero bytes but preserves failures.
+By default, `placement` shows the largest contributors on normal vdevs and summarizes the rest. Partial datasets always appear as `!` rows, never in the rollup. Text views and the `Incomplete` list use paths relative to the pool, with `/` for the root dataset. JSON retains the pool name in each path. `--all` lists every dataset. `--detail` shows ASIZE per reference, including copies, with exact sampled/eligible counts. It skips types with zero bytes but preserves failures.
 
 The CLI and browser share one placement limit (`runner.PlacementTimeout`). Without `--zdb-timeout`, each dataset table and each type gets three minutes. An explicit duration replaces that default, even if longer. All batches of a type share one deadline. The initial `-C` configuration check still has a 30-second ceiling and can fail first with a very short timeout. Live results name the limit in the `Incomplete` footer. A cached result doesn't record the old limit.
 

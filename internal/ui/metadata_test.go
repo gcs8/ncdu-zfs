@@ -227,7 +227,7 @@ func TestReplayPlacement(t *testing.T) {
 		t.Fatal("did not expand selected dataset", m.View())
 	}
 	press("esc", "a", "down", "down", "enter")
-	if !strings.Contains(m.View(), "tank/projects  exact") {
+	if !strings.Contains(m.View(), "projects  exact") {
 		t.Fatal("cannot inspect special-only dataset", m.View())
 	}
 	press("esc", "esc")
