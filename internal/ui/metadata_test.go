@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -204,7 +205,18 @@ func TestReplayPlacement(t *testing.T) {
 	if v := m.meta.placement.data; v == nil || v.Coverage != nil {
 		t.Fatal("expected only the bundled placement result", m.View())
 	}
-	press("esc", "enter", "enter", "p")
+	press("esc", "enter", "enter")
+	if !strings.Contains(m.View(), "Traversal duration: 1.8s") {
+		t.Fatal(m.View())
+	}
+	press("r")
+	if !strings.Contains(m.View(), "Previous traversal: 1.8s") {
+		t.Fatal(m.View())
+	}
+	press("esc", "p")
+	if !strings.Contains(m.View(), "Recorded metadata traversal") || !strings.Contains(m.View(), " in 11s") {
+		t.Fatal(m.View())
+	}
 	if v := m.meta.placement.data; v == nil || v.Coverage == nil || v.Bytes.Before == 0 || !v.Estimated || v.Partial {
 		t.Fatal(m.View())
 	}
@@ -223,6 +235,20 @@ func TestReplayPlacement(t *testing.T) {
 	if files, err := os.ReadDir(cache); err != nil || len(files) != 0 {
 		t.Fatal("replay wrote to cache", files, err)
 	}
+}
+
+func TestMetadataProgressDuration(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := metadataPanel{started: time.Now()}
+		time.Sleep(1763 * time.Millisecond)
+		if got := p.status(); !strings.Contains(got, "elapsed 1.8s") {
+			t.Fatal(got)
+		}
+		p.placement = placementPanel{open: true, progress: new(zfs.PlacementProgress)}
+		if got := p.status(); !strings.Contains(got, "elapsed 1.8s") {
+			t.Fatal(got)
+		}
+	})
 }
 
 func TestMetadataCancelKeys(t *testing.T) {

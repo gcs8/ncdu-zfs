@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/creack/pty"
@@ -366,11 +367,13 @@ func TestMetadataProgressTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer master.Close()
-	_, stop = metadataProgress(t.Context(), slave)
-	stop()
+	synctest.Test(t, func(t *testing.T) {
+		_, stop := metadataProgress(t.Context(), slave)
+		stop()
+	})
 	slave.Close()
 	out, _ := io.ReadAll(master) // Linux returns EIO at PTY EOF.
-	if !bytes.Contains(out, []byte("elapsed")) {
+	if !bytes.Contains(out, []byte("elapsed 0.0s")) {
 		t.Fatal("no terminal progress")
 	}
 }
@@ -383,7 +386,7 @@ func TestMetadataTiming(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := zfs.Capture{Argv: []string{"zdb", "-U", "/data/cache", "-P", "-Lbbbs", "lab pool"}, Start: start, End: start.Add(time.Minute), Duration: time.Minute, Stdout: raw}
+	c := zfs.Capture{Argv: []string{"zdb", "-U", "/data/cache", "-P", "-Lbbbs", "lab pool"}, Start: start, End: start.Add(1763188229), Duration: 1763188229, Stdout: raw}
 	if err := c.Save("100"); err != nil {
 		t.Fatal(err)
 	}

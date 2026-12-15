@@ -5,6 +5,7 @@ import (
 	"flag"
 	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,16 +46,24 @@ func cliHelp(t *testing.T, args ...string) string {
 func TestReferenceHelp(t *testing.T) {
 	ref := doc(t, "docs/REFERENCE.md")
 	help := cliHelp(t)
-	commands := regexp.MustCompile(`(?m)^\s*ncdu-zfs \[flags\] ([\w-]+).*`).FindAllStringSubmatch(help, -1)
+	usageLine := regexp.MustCompile(`(?m)^[ \t]*ncdu-zfs \[flags\] ([\w-]+).*`)
+	commands := usageLine.FindAllStringSubmatch(help, -1)
 	if len(commands) == 0 {
 		t.Fatal("no subcommands found in --help")
 	}
+	known := map[string]bool{}
 	for _, command := range commands {
+		known[command[1]] = true
 		usage := strings.TrimSpace(command[0])
 		if !strings.Contains(ref, "\n"+usage+"\n") {
 			t.Errorf("REFERENCE.md missing usage: %s", usage)
 		}
 		help += cliHelp(t, command[1])
+	}
+	for _, command := range usageLine.FindAllStringSubmatch(ref, -1) {
+		if !known[command[1]] {
+			t.Errorf("REFERENCE.md unknown subcommand: %s", command[1])
+		}
 	}
 	// PrintDefaults spells flags with one dash. Match whole names in the flag table,
 	// not substrings like --timeout in --zdb-timeout or incidental prose.
@@ -70,6 +79,9 @@ func TestReferenceHelp(t *testing.T) {
 	for line := range strings.Lines(ref) {
 		if strings.HasPrefix(line, "| `--") {
 			for _, name := range flagName.FindAllStringSubmatch(strings.SplitN(line, "|", 3)[1], -1) {
+				if _, ok := table[name[1]]; !ok {
+					t.Errorf("REFERENCE.md unknown flag: --%s", name[1])
+				}
 				table[name[1]] = true
 			}
 		}
@@ -92,10 +104,15 @@ func TestDocLinks(t *testing.T) {
 	check := func(file string) {
 		for _, match := range links.FindAllStringSubmatch(doc(t, file), -1) {
 			href := match[1]
-			if strings.Contains(href, "://") {
+			u, err := url.Parse(href)
+			if err != nil {
+				t.Errorf("%s: invalid link %s", file, href)
 				continue
 			}
-			path, anchor, _ := strings.Cut(href, "#")
+			if u.IsAbs() || u.Host != "" {
+				continue
+			}
+			path, anchor := u.Path, u.Fragment
 			if path == "" {
 				path = file
 			} else {
@@ -105,9 +122,14 @@ func TestDocLinks(t *testing.T) {
 				t.Errorf("%s: nonlocal path %s", file, href)
 				continue
 			}
+			info, err := os.Stat(filepath.Join("../..", path))
+			if err != nil {
+				t.Errorf("%s: missing target %s", file, href)
+				continue
+			}
 			switch strings.ToLower(filepath.Ext(path)) {
 			case ".png", ".gif", ".svg", ".jpg", ".jpeg", ".webp":
-				if info, err := os.Stat(filepath.Join("../..", path)); err != nil || !info.Mode().IsRegular() {
+				if !info.Mode().IsRegular() {
 					t.Errorf("%s: missing image %s", file, href)
 				}
 				images[path] = true
@@ -128,9 +150,11 @@ func TestDocLinks(t *testing.T) {
 			}
 		}
 	}
-	check("README.md")
-	err := fs.WalkDir(os.DirFS("../.."), "docs", func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() && strings.HasSuffix(path, ".md") {
+	err := fs.WalkDir(os.DirFS("../.."), ".", func(path string, entry fs.DirEntry, err error) error {
+		if path == ".git" && err == nil && entry.IsDir() {
+			return fs.SkipDir
+		}
+		if err == nil && entry.Type().IsRegular() && strings.HasSuffix(path, ".md") {
 			check(path)
 		}
 		return err

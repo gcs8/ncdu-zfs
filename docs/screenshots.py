@@ -203,11 +203,11 @@ def capture(tmp):
 
     blocks = shutil.copytree(special, tmp / 'blocks')
     resume = pause_read(blocks / 'metadata.blocks')
-    with session('sizing', 20, 'tank', replay=blocks) as screen:
+    with session('sizing', 22, 'tank', replay=blocks) as screen:
         screen(None, '2 children')
         preview = screen(None, 'Press Enter twice', 'M')
         confirm = screen(None, 'Confirm heavy I/O', 'Enter')
-        running = screen(None, 'Running zdb · elapsed 1s', 'Enter')
+        running = screen(None, 'Running zdb · elapsed 1.0s', 'Enter')
         resume()
         result = screen(None, 'Usable at 75%')
         archive = screen(None, 'live coverage', 'p')
@@ -218,7 +218,7 @@ def capture(tmp):
             ('Enter', 'Follow the traversal. Esc cancels it.', 1800, running),
             ('Result', 'Compare metadata alone with different small-block limits', 3000, result),
             ('p', 'Cached placement: archive still has metadata on normal vdevs', 3000, archive),
-            ('End', 'Compare projects, written after the special mirror was added', 4000, projects),
+            ('End', 'Result: older archive metadata stays on normal vdevs. Newer projects metadata is on special.', 4000, projects),
         ])
 
 
