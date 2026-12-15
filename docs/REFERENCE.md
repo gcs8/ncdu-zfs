@@ -4,13 +4,24 @@
 
 ## Try the screenshots
 
-The screenshots use synthetic pools from the bundled replay. To explore it without ZFS or SSH, use a source checkout or the extracted **Source code** archive, not just the binary archive. Run from the source root. Copy in the release binary or build it with the Go toolchain in [go.mod](../go.mod) using `go build ./cmd/ncdu-zfs`.
+The screenshots use synthetic pools from the bundled replays. To explore them without ZFS or SSH, use a source checkout or the extracted **Source code** archive, not just the binary archive. Run from the source root. Copy in the release binary or build it with the Go toolchain in [go.mod](../go.mod) using `go build ./cmd/ncdu-zfs`.
 
 ```sh
 ./ncdu-zfs --replay testdata/lab-zfs-2.2.2/report tank
 ```
 
 Select `snaptest2`, press `t`, then `r`. Look at `s4`: **HELD** is 399.96 MiB, **RECLAIM** is 600.09 MiB. Try `T`, type `500MiB`, then Enter. It takes the oldest four snapshots to reach that target. This recording covers particular queries, not every possible action.
+
+For the special mirror example, **build from this checkout**. The placement replay needs a newer build than v1.0.0-rc.4.
+
+```sh
+go build ./cmd/ncdu-zfs
+./ncdu-zfs --replay testdata/special tank
+```
+
+Press `M`, then Enter twice to read the recorded traversal. Try `r` to see the special allocation and previous duration, then Esc to return. Press `p` to open the bundled placement result. Compare `tank/archive` with `tank/projects` (End scrolls to it). No `zdb` command runs in replay. The animations pause at selected steps and skip the waits.
+
+For just the block table, run `./ncdu-zfs metadata --from testdata/special/metadata.blocks tank`. This omits the timing and inventory that come with the [full example](../testdata/special/README.md).
 
 ## Browser
 
@@ -50,6 +61,8 @@ The `usedbysnapshots` row explains 600.09 MiB of the 650.17 MiB charged to `tank
 ## Snapshots
 
 Press `t` on a dataset or volume. Rows start in creation order. `r` asks ZFS about successively longer ranges starting with the oldest snapshot. The **reclaim curve** is the total for each measured range. A user hold, unknown hold count or dependent clone stops the oldest-first calculation before that snapshot.
+
+![Snapshot dry runs: through s4 the total reaches 600.09 MiB. A user hold blocks s5.](images/snapshots.png)
 
 | Column | Meaning |
 | --- | --- |
@@ -196,7 +209,7 @@ The rankings here cover `tank/snaptest2`, but the 4.57 GiB allocated figure cove
 | `report` | Top ten by `top_by_used`, `top_by_usedbysnapshots` and `top_snapshots_by_unique` within the selected subtree. `pools` still describes whole pools; `arc` is host-wide. No pools gives an empty `pools` array. Check `warnings` when present. |
 | `files` | Starts the walk immediately. `total`, ten largest top-level entries in `top` and regular-file histogram `file_size_upper_bytes`. **Check `incomplete` even on exit 0.** `error_count` counts diagnostic lines; `stderr_sample` can contain paths. |
 | `snapshots` | One dataset. `points[].n` counts oldest snapshots, `reclaim` is cumulative, `marginal` is HELD. Inspect `sampled` and any `blocker`. `--exact` requests all unblocked prefixes. `--target` accepts positive bytes or binary sizes such as `1.5GiB`, not percentages. Look for `minimum` to tell whether the target was reached. Never execute `command_not_executed` automatically. |
-| `placement` | [Live dataset metadata placement](INSPECTION.md#metadata-placement). Starts heavy reads immediately, except on pools without a special class. Check `partial` even on exit 0. Not available with `--record` or `--replay`. |
+| `placement` | [Live dataset metadata placement](INSPECTION.md#metadata-placement). Starts heavy reads immediately, except on pools without a special class. Check `partial` even on exit 0. The CLI command excludes `--record` and `--replay`. The browser can [display a bundled result](#try-the-screenshots). |
 | `metadata` | Preview or cache by default. Check `source` and `warning` before looking for `metadata` or `sizing`. `--run` starts heavy I/O immediately. `--from FILE` reads an existing capture offline. [Details](INSPECTION.md#pool-metadata) |
 
 ### Top-level JSON keys

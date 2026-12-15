@@ -85,6 +85,28 @@ spare                                           -      -      -        -        
 	}
 }
 
+func TestDuration(t *testing.T) {
+	for input, want := range map[string]string{
+		"0s": "0.0s", "1.75s": "1.8s",
+		"9.949s": "9.9s", "9.95s": "10.0s", "10s": "10s",
+		"41.5s": "42s", "59.49s": "59s", "59.5s": "1m0s", "1m": "1m0s",
+		"32m27.8s": "32m28s", "1h13m54.868458063s": "1h13m55s",
+	} {
+		d, err := time.ParseDuration(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Duration(d); got != want {
+			t.Errorf("Duration(%s) = %s, want %s", input, got, want)
+		}
+	}
+	var out strings.Builder
+	r := MetadataReport{Duration: 1763188229}
+	if err := r.Write(&out, false); err != nil || !strings.Contains(out.String(), "Traversal duration: 1.8s\n") {
+		t.Fatal(out.String(), err)
+	}
+}
+
 func TestPartialPlacementCoverage(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	raw, err := os.ReadFile("../../testdata/zdb/2.2.2.txt")

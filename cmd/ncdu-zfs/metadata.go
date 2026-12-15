@@ -61,7 +61,7 @@ func showProgress(stderr *os.File, title string, status func() string) func() {
 		var last string
 		defer ticker.Stop()
 		for {
-			line := fmt.Sprintf("%s elapsed %s  %s", title, time.Since(start).Truncate(time.Second), status())
+			line := fmt.Sprintf("%s elapsed %s  %s", title, report.Duration(time.Since(start)), status())
 			if line != last {
 				fmt.Fprint(stderr, "\r\033[K", line)
 				last = line

@@ -12,8 +12,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -404,6 +406,32 @@ func NewReplay(dir string, sudo bool) (*Replay, error) {
 }
 
 func (r *Replay) Close() { _ = r.root.Close() }
+
+// PlacementCache reads an optional, complete placement result bundled with
+// a replay. Never consult the user's cache or run an inspection for a replay.
+func (r *Replay) PlacementCache(guid string, limit int64) ([]byte, error) {
+	if _, err := strconv.ParseUint(guid, 10, 64); err != nil {
+		return nil, ErrEvidenceMode
+	}
+	name := "placement-" + guid + ".json"
+	info, err := r.root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
+		return nil, ErrEvidenceMode
+	}
+	f, err := r.root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if actual, err := f.Stat(); err != nil || !os.SameFile(info, actual) {
+		return nil, ErrEvidenceMode
+	}
+	data, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if int64(len(data)) > limit {
+		return nil, errOutputLimit
+	}
+	return data, err
+}
 
 // Has reports whether an exact argv exists in this recording.
 func (r *Replay) Has(a []string) bool {

@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gcs8/ncdu-zfs/internal/report"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -30,6 +31,16 @@ func (m *browser) planPlacement(useCache bool) tea.Cmd {
 	panel, opt, c := m.meta, m.metadata, m.collector
 	return m.background(func(ctx context.Context) result {
 		out := result{job: ctx, meta: &panel}
+		if replay, ok := c.Runner.(*runner.Replay); ok {
+			v, err := zfs.ReplayPlacement(replay, panel.pool.Name, panel.pool.GUID)
+			if err != nil {
+				out.err = err
+				return out
+			}
+			panel.placement.data = new(report.PlacementWithTraversal(v, panel.data))
+			panel.placement.source = "replay cache"
+			return out // No plan: Enter cannot start a read.
+		}
 		plan, err := c.PlanPlacement(ctx, panel.pool.Name, opt.Host, opt.Sudo)
 		if err != nil {
 			out.err = err
@@ -101,7 +112,7 @@ func (m *browser) placementKey(k string) tea.Cmd {
 		m.panelLines()
 	case m.active != nil:
 		return nil
-	case k == "r":
+	case k == "r" && !m.metadata.Replay:
 		return m.planPlacement(false)
 	case pp.data != nil:
 		m.detail.move(k, max(1, len(m.lines)-m.page()+1), m.page())
@@ -166,5 +177,9 @@ func (m *browser) placementView() string {
 		summary += " · " + report.Text(m.metadata.Host)
 	}
 	start := min(m.detail.at, len(m.lines))
-	return m.screen("Placement / "+report.Text(p.pool.Name), summary, header, m.lines[start:min(start+m.page(), len(m.lines))], note, "", "r new plan", "↑↓ scroll", "Esc metadata")
+	hints := []string{"↑↓ scroll", "Esc metadata"}
+	if !m.metadata.Replay {
+		hints = append([]string{"r new plan"}, hints...)
+	}
+	return m.screen("Placement / "+report.Text(p.pool.Name), summary, header, m.lines[start:min(start+m.page(), len(m.lines))], note, "", hints...)
 }

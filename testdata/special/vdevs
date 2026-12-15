@@ -1,0 +1,9 @@
+NAME                                  SIZE     ALLOC        FREE  CKPOINT  EXPANDSZ   FRAG    CAP  DEDUP    HEALTH  ALTROOT
+tank                         1258291200  51658752  1206632448        -         -      0      4   1.00    ONLINE  -
+  mirror-0                      1006632960  50003968  956628992        -         -      0      4      -    ONLINE
+    /vdevs/n1  1073741824      -      -        -         -      -      -      -    ONLINE
+    /vdevs/n2  1073741824      -      -        -         -      -      -      -    ONLINE
+special                             -      -      -        -         -      -      -      -         -
+  mirror-1                      251658240  1654784  250003456        -         -      3      0      -    ONLINE
+    /vdevs/s1  268435456      -      -        -         -      -      -      -    ONLINE
+    /vdevs/s2  268435456      -      -        -         -      -      -      -    ONLINE

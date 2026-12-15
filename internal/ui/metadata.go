@@ -223,9 +223,9 @@ func (p metadataPanel) status() string {
 		return "Checking metadata plan and cache…"
 	}
 	if p.placement.open {
-		return fmt.Sprintf("Placement · %s · elapsed %s · Esc cancels", p.placement.progress.Status(), time.Since(p.started).Truncate(time.Second))
+		return fmt.Sprintf("Placement · %s · elapsed %s · Esc cancels", p.placement.progress.Status(), report.Duration(time.Since(p.started)))
 	}
-	return fmt.Sprintf("Running zdb · elapsed %s · Esc cancels", time.Since(p.started).Truncate(time.Second))
+	return fmt.Sprintf("Running zdb · elapsed %s · Esc cancels", report.Duration(time.Since(p.started)))
 }
 
 func (p metadataPanel) lines(w int) []string {
@@ -242,7 +242,7 @@ func (p metadataPanel) lines(w int) []string {
 			p.units.SpecialHint(model.ClassSpaceByName(p.pool.Vdevs))}
 		lines = append(lines, strings.Split(ansi.Wrap(report.RuntimeHint, w, ""), "\n")...)
 		if p.data != nil && p.data.Duration > 0 {
-			lines = append(lines, "Previous traversal: "+p.data.Duration.String())
+			lines = append(lines, "Previous traversal: "+report.Duration(p.data.Duration))
 		}
 		if len(p.plan.Argv) > 0 && p.plan.Argv[0] != "sudo" {
 			lines = append(lines, "Usually requires root. Use --sudo for non-interactive sudo -n.")
@@ -257,7 +257,7 @@ func (p metadataPanel) lines(w int) []string {
 		lines = append(lines, strings.Split(ansi.Wrap(report.Text(p.cacheNote), w, ""), "\n")...)
 	}
 	if p.data.Duration > 0 {
-		lines = append(lines, "Traversal duration: "+p.data.Duration.String())
+		lines = append(lines, "Traversal duration: "+report.Duration(p.data.Duration))
 	}
 	if p.tab == "observed" && !p.how {
 		z := p.data.Blocks
@@ -322,7 +322,7 @@ func (m *browser) metadataView() string {
 			note = p.progress.Status()
 		}
 	} else if p.plan == nil && p.data != nil {
-		summary = fmt.Sprintf("%s · capture age %s · %s", p.data.Source, time.Since(p.end).Round(time.Second), localStamp(p.end))
+		summary = fmt.Sprintf("%s · capture age %s · %s", p.data.Source, report.Duration(time.Since(p.end)), localStamp(p.end))
 		if p.how {
 			header = "How these figures are calculated"
 		} else {

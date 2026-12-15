@@ -15,6 +15,7 @@ const NoSpecial = "No active special class; no datasets traversed."
 
 type PlacementReport struct {
 	*zfs.Placement
+	recorded    bool
 	Traversal   *int64     `json:"traversal_metadata"`
 	TraversalAt *time.Time `json:"traversal_finished_at"`
 	Coverage    *float64   `json:"coverage_pct"`
@@ -38,8 +39,18 @@ func Placement(v *zfs.Placement, guid, host string) PlacementReport {
 		r.Warning = "Cannot read cached metadata traversal"
 		return r
 	}
+	return PlacementWithTraversal(v, &m)
+}
+
+// PlacementWithTraversal never looks outside the supplied results.
+func PlacementWithTraversal(v *zfs.Placement, m *MetadataReport) PlacementReport {
+	r := PlacementReport{Placement: v}
+	if m == nil {
+		return r
+	}
+	r.recorded = m.Source == "replay"
 	r.Traversal = &m.Bytes
-	r.TraversalAt = &c.End
+	r.TraversalAt = &m.FinishedAt
 	if m.Bytes > 0 && v.Bytes != nil {
 		r.Coverage = new(100 * float64(v.Bytes.Total) / float64(m.Bytes))
 	}
@@ -64,7 +75,7 @@ func (r PlacementReport) Lines(u Units) []string {
 		txg = fmt.Sprint(r.Created)
 	}
 	lines = append(lines, fmt.Sprintf("Special vdevs %v, earliest create_txg %s", r.SpecialIDs, txg),
-		fmt.Sprintf("%d datasets, finished %s in %s", len(r.Datasets), r.FinishedAt.Format(time.RFC3339), r.Duration),
+		fmt.Sprintf("%d datasets, finished %s in %s", len(r.Datasets), r.FinishedAt.Format(time.RFC3339), Duration(r.Duration)),
 		"ASIZE per reference, including copies. No snapshot-only blocks or pool internals.",
 		"Exact counts: sampled/eligible. Largest by dsize plus a seeded sample of the rest.")
 	accuracy := func(estimated, partial bool) string {
@@ -100,7 +111,11 @@ func (r PlacementReport) Lines(u Units) []string {
 		lines = append(lines, "Normal metadata at or after special creation: check for spill.")
 	}
 	if r.Traversal != nil {
-		text := "Cached metadata traversal (exact): " + u.Size(r.Traversal) + " at " + r.TraversalAt.Format(time.RFC3339)
+		source := "Cached"
+		if r.recorded {
+			source = "Recorded"
+		}
+		text := source + " metadata traversal (exact): " + u.Size(r.Traversal) + " at " + r.TraversalAt.Format(time.RFC3339)
 		if r.Coverage != nil {
 			text += fmt.Sprintf("; %s live coverage %.2f%% (different scopes and times)", accuracy(r.Estimated, r.Partial), *r.Coverage)
 		}

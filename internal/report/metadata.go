@@ -16,6 +16,14 @@ import (
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
+// Duration rounds elapsed times for display only.
+func Duration(d time.Duration) string {
+	if d < 10*time.Second {
+		return fmt.Sprintf("%.1fs", d.Round(100*time.Millisecond).Seconds())
+	}
+	return d.Round(time.Second).String()
+}
+
 // Command renders an argv for the shell on the inspected host.
 func Command(argv ...string) string {
 	words := slices.Clone(argv)
@@ -95,7 +103,7 @@ func (r MetadataReport) Write(w io.Writer, asJSON bool) error {
 		fmt.Fprintln(&b, "Warning:", Text(r.Warning))
 	}
 	if r.CacheAge != nil {
-		fmt.Fprintln(&b, "Cache age:", r.CacheAge.Round(time.Second))
+		fmt.Fprintln(&b, "Cache age:", Duration(*r.CacheAge))
 	}
 	if !r.StartedAt.IsZero() {
 		fmt.Fprintln(&b, "Started:", r.StartedAt.Format(time.RFC3339Nano))
@@ -104,7 +112,7 @@ func (r MetadataReport) Write(w io.Writer, asJSON bool) error {
 		fmt.Fprintln(&b, "Finished:", r.FinishedAt.Format(time.RFC3339Nano))
 	}
 	if r.Duration > 0 {
-		fmt.Fprintln(&b, "Traversal duration:", r.Duration)
+		fmt.Fprintln(&b, "Traversal duration:", Duration(r.Duration))
 	}
 	if r.Metadata != nil {
 		Units("iec").writeSummary(&b, r.Metadata, true)
