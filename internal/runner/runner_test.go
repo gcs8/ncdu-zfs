@@ -322,10 +322,33 @@ func (recordStub) Run(context.Context, []string) (Result, error) {
 	return Result{Stdout: []byte("ok\n")}, nil
 }
 
+func TestBlockRedraw(t *testing.T) {
+	const line = "  12G completed ( 123MB/s) estimated time remaining: 1hr 02min 03sec        "
+	var p BlockProgress
+	r := blockRedraw{progress: &p}
+	for _, bad := range []string{
+		line + "\r", "\n" + line + "\r", "\r" + line + "PRIVATE\n", "\r" + line[1:] + "\r",
+		"\r" + strings.Replace(line, " 123", "123", 1) + "\n",
+		"\r" + strings.Replace(line, "02min", "62min", 1) + "\r",
+		"\r" + strings.Repeat("x", 4128) + line + "\n",
+	} {
+		_, _ = r.Write([]byte(bad))
+		if p.Status() != "" {
+			t.Fatal("accepted malformed progress", p.Status())
+		}
+	}
+	for _, b := range []byte("\r" + line + "\r") {
+		_, _ = r.Write([]byte{b})
+	}
+	if p.Status() != "zdb: 12G done, 123 MB/s, est. 1h02m03s left" {
+		t.Fatal(p.Status())
+	}
+}
+
 func TestLegacyBlockReplay(t *testing.T) {
 	dir := t.TempDir()
 	a := []string{"sudo", "-n", "zdb", "-U", "/data/cache", "-P", "-Lbbbs", "tank"}
-	e := entry{Argv: a, Stdout: "out", Stderr: "err"}
+	e := entry{Argv: a, Stdout: "out", Stderr: "err", Timestamp: time.Unix(42, 0).UTC(), Duration: time.Minute}
 	bad := e
 	bad.Argv = append(slices.Clone(a[:len(a)-1]), "other")
 	bad.Error = "PRIVATE_failure"
@@ -351,6 +374,9 @@ func TestLegacyBlockReplay(t *testing.T) {
 	res, err := r.Run(t.Context(), a)
 	if err != nil || string(res.Stdout) != "bp count: 1\nbp physical: 512\n" || len(res.Stderr) != 0 {
 		t.Error("lost counters or retained private PTY data", err)
+	}
+	if !res.StartedAt.Equal(e.Timestamp) || res.Duration != e.Duration {
+		t.Error("lost recorded traversal timing")
 	}
 	if res, err := r.Run(t.Context(), bad.Argv); err == nil || strings.Contains(err.Error(), "PRIVATE") || len(res.Stdout)+len(res.Stderr) != 0 {
 		t.Error("did not redact failed recording")
@@ -411,10 +437,15 @@ func TestRemoteZDB(t *testing.T) {
 	}
 	defer master.Close()
 	defer slave.Close()
-	script("ssh", `for arg do :; done; exec /bin/sh -c "$arg" <`+Quote(slave.Name())+` 2>&1`)
+	script("ssh", `printf '\r1.23T completed (1234MB/s) estimated time remaining: 0hr 00min 01sec        \r' >&2
+ for arg do :; done; exec /bin/sh -c "$arg" <`+Quote(slave.Name())+` 2>&1`)
 	script("sudo", `echo 'bp count: 1'; echo 'bp count: 2' >&2`)
-	if res, err := RunBlocks(t.Context(), s, sudo); err != nil || res.Exit != 0 || string(res.Stdout) != "bp count: 1\n" {
+	var progress BlockProgress
+	if res, err := RunBlocks(WithBlockProgress(t.Context(), &progress), s, sudo); err != nil || res.Exit != 0 || string(res.Stdout) != "bp count: 1\n" {
 		t.Error("sudo block output lost or merged stderr", err)
+	}
+	if progress.Status() != "" {
+		t.Error("mistook SSH client output for remote sudo progress")
 	}
 	for _, refusal := range []string{"a password is required", "a terminal is required"} {
 		script("sudo", `echo 'sudo: `+refusal+` PRIVATE' >&2; exit 1`)

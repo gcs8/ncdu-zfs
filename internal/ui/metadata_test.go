@@ -93,7 +93,7 @@ func TestMetadataFromCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	capture := zfs.Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "test", Stdout: raw, End: time.Now().Add(-time.Hour)}
+	capture := zfs.Capture{Argv: []string{"zdb", "-P", "-Lbbbs", "tank"}, Host: "test", Stdout: raw, Duration: 83 * time.Minute, End: time.Now().Add(-time.Hour)}
 	panel := metadataPanel{pool: &model.Pool{Name: "tank"}}
 	if err := panel.analyze(&capture, "file"); err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestMetadataFromCache(t *testing.T) {
 	for _, job := range m.key("M")().(tea.BatchMsg) {
 		m.Update(job())
 	}
-	if !strings.Contains(m.View(), "cache · capture age 1h") || !strings.Contains(m.View(), "35.41 MiB") {
+	if !strings.Contains(m.View(), "cache · capture age 1h") || !strings.Contains(m.View(), "35.41 MiB") || !strings.Contains(m.View(), "1h23m0s") {
 		t.Fatal(m.View())
 	}
 	m.key("?")

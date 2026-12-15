@@ -59,7 +59,12 @@ func (c *Capture) Save(guid string) error {
 		return err
 	}
 	defer dir.Close()
-	data, err := json.Marshal(c)
+	// Keep start/end for older readers alongside the report field names.
+	data, err := json.Marshal(struct {
+		*Capture
+		StartedAt  time.Time `json:"started_at,omitzero"`
+		FinishedAt time.Time `json:"finished_at"`
+	}{c, c.Start, c.End})
 	if err != nil {
 		return err
 	}

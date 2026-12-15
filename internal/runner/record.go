@@ -246,6 +246,7 @@ func RunBlocks(ctx context.Context, r Runner, a []string) (Result, error) {
 	}
 	var table blockTable
 	sink := &inspectionSink{visit: table.line, lineLimit: inspectionLine, remaining: new(4 << 20)}
+	sink.progress, _ = ctx.Value(blockProgressKey{}).(*BlockProgress)
 	var res Result
 	var err error
 	switch b := r.(type) {
@@ -261,6 +262,7 @@ func RunBlocks(ctx context.Context, r Runner, a []string) (Result, error) {
 			return Result{}, err
 		}
 		if a[0] == "sudo" {
+			sink.progress = nil // Remote stderr is discarded before the PTY merge.
 			res, err = b.sudoBlocks(ctx, a, sink)
 		} else {
 			res, err = b.run(ctx, a, sink)
@@ -511,6 +513,7 @@ func (r *Replay) Run(ctx context.Context, a []string) (Result, error) {
 	var err error
 	res := Result{Exit: e.Exit, Duration: e.Duration}
 	if isZDB(a) {
+		res.StartedAt = e.Timestamp
 		if e.Canceled {
 			return res, context.Canceled
 		}

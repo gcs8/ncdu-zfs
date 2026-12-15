@@ -8,8 +8,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
 	"github.com/gcs8/ncdu-zfs/internal/report"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -39,20 +42,66 @@ func metadataFile(out io.Writer, pool, from string, json bool) error {
 	return (report.MetadataReport{Pool: pool, Source: from, Metadata: m}).Write(out, json)
 }
 
+// Keep terminal redraws out of stdout and join the display goroutine before
+// printing diagnostics or results, including on cancellation.
+func metadataProgress(ctx context.Context, stderr *os.File) (context.Context, func()) {
+	if !term.IsTerminal(stderr.Fd()) {
+		return ctx, func() {}
+	}
+	p := new(runner.BlockProgress)
+	start := time.Now()
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(100 * time.Millisecond)
+		var last string
+		defer ticker.Stop()
+		for {
+			line := fmt.Sprintf("Metadata elapsed %s  %s", time.Since(start).Truncate(time.Second), p.Status())
+			if line != last {
+				fmt.Fprint(stderr, "\r\033[K", line)
+				last = line
+			}
+			select {
+			case <-stop:
+				fmt.Fprintln(stderr)
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return runner.WithBlockProgress(ctx, p), func() { close(stop); <-done }
+}
+
 func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, pool string, execute, json bool) error {
 	plan, err := c.PlanMetadata(ctx, pool, o.sudo)
 	if err != nil {
 		return err
 	}
 	r := report.MetadataReport{Pool: pool, Host: o.host, Command: report.Command(plan.Argv...), Source: "preview; no cache",
-		Warning: "zdb reads every block of the pool and can take hours on large pools. Usually requires root (use --sudo for sudo -n)."}
+		Warning: "zdb reads every block pointer and can take hours. " + report.RuntimeHint + " Usually requires root (use --sudo for sudo -n)."}
 	if plan.Unavailable != "" {
 		r.Warning = plan.Unavailable
+	} else if !execute {
+		classes, err := c.MetadataClasses(ctx, pool)
+		// A failed optional hint must not hide a usable cached traversal.
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, runner.ErrRecord) || errors.Is(err, runner.ErrTransport) {
+			return err
+		}
+		r.Warning = report.Units("iec").SpecialHint(classes) + ". " + r.Warning
 	}
 	var capture *zfs.Capture
 	switch {
 	case execute:
-		capture, err = c.RunMetadata(ctx, plan, o.host)
+		runCtx, stop := ctx, func() {}
+		if o.replay == "" {
+			runCtx, stop = metadataProgress(ctx, os.Stderr)
+		}
+		capture, err = c.RunMetadata(runCtx, plan, o.host)
+		stop()
 		if err != nil {
 			return err
 		}
@@ -81,6 +130,9 @@ func (o options) metadata(ctx context.Context, out io.Writer, c zfs.Collector, p
 	if execute && o.replay == "" {
 		if err := capture.Save(plan.GUID); err != nil {
 			return errors.Join(r.Write(out, json), fmt.Errorf("save metadata cache: %w", err))
+		}
+		if note := zdbcache.SudoNote(); note != "" {
+			fmt.Fprintln(os.Stderr, report.Text(note))
 		}
 	}
 	return r.Write(out, json)

@@ -140,7 +140,29 @@ func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string)
 	if err != nil {
 		return nil, err
 	}
-	// Snapshot the kernel's class counters before the expensive walk.
+	classes, err := c.MetadataClasses(ctx, pool)
+	if err != nil {
+		return nil, err
+	}
+	result, err := runner.RunBlocks(ctx, c.Runner, p.Argv)
+	if err != nil {
+		return nil, err
+	}
+	if result.Exit != 0 {
+		return nil, &exitError{argv: p.Argv, exit: result.Exit}
+	}
+	var end time.Time
+	if !result.StartedAt.IsZero() {
+		end = result.StartedAt.Add(result.Duration)
+	}
+	return &Capture{Argv: p.Argv, Host: host, Start: result.StartedAt, End: end,
+		Duration: result.Duration, Exit: result.Exit, Ashift: ashift, MaxCopies: copies,
+		Classes: classes, Stdout: result.Stdout}, nil
+}
+
+// MetadataClasses reads the kernel counters without starting a traversal.
+// A missing map is unknown, not evidence that the pool lacks a special class.
+func (c Collector) MetadataClasses(ctx context.Context, pool string) (map[string]model.ClassSpace, error) {
 	listing, err := c.run(ctx, []string{"zpool", "list", "-vp", pool})
 	if err != nil {
 		return nil, err
@@ -152,16 +174,5 @@ func (c Collector) RunMetadata(ctx context.Context, p MetadataPlan, host string)
 	if len(trees[pool]) == 0 {
 		return nil, fmt.Errorf("no vdevs reported for %q", pool)
 	}
-	classes := model.ClassSpaceByName(trees[pool])
-	start := time.Now().UTC()
-	result, err := runner.RunBlocks(ctx, c.Runner, p.Argv)
-	if err != nil {
-		return nil, err
-	}
-	if result.Exit != 0 {
-		return nil, &exitError{argv: p.Argv, exit: result.Exit}
-	}
-	return &Capture{Argv: p.Argv, Host: host, Start: start, End: time.Now().UTC(),
-		Duration: result.Duration, Exit: result.Exit, Ashift: ashift, MaxCopies: copies,
-		Classes: classes, Stdout: result.Stdout}, nil
+	return model.ClassSpaceByName(trees[pool]), nil
 }

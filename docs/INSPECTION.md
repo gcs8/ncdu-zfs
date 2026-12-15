@@ -64,7 +64,13 @@ Use `M` from a pool or dataset to inspect the **whole pool**. Press `r` for a ne
 
 The second example runs offline from a source checkout. `--from` needs unscaled traversal output, assumes `ashift=12` and `copies=1`, and excludes `--run`, `--ssh`, `--record` and `--replay`.
 
+Check the special-class allocation in the preview. Run time depends on how much metadata sits outside the special class, not pool size. The allocation includes more than metadata, so it can't predict a finish time. A cached result shows the previous traversal duration when available.
+
 **Only when ready for the full read:** `./ncdu-zfs metadata --run tank` starts immediately. It collects `ashift`, filesystem `copies` settings and `zpool list -vp` class allocations, then runs `zdb -U CACHE -P -Lbbbs POOL`. The class totals are from before the walk, not its completion time.
+
+`M` and the CLI show elapsed time. The CLI redraws only on terminal stderr, including with `--json`. When `zdb` reports progress on a separate stderr stream, you may also see bytes completed, rate and **estimated** time remaining. With `--ssh --sudo` the remote terminal merges streams, so ncdu-zfs discards remote diagnostics before the merge and shows elapsed time only. Progress is never saved.
+
+Use `ncdu-zfs --sudo metadata --run tank` from your own account to keep the result in your cache. `sudo ncdu-zfs metadata --run tank` runs the whole program as root and saves in root's cache instead. After a successful save it shows the cache directory. Your next non-root session won't see that result.
 
 | Question | Read this |
 | --- | --- |

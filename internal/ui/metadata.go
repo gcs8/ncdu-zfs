@@ -11,6 +11,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/report"
+	"github.com/gcs8/ncdu-zfs/internal/runner"
+	"github.com/gcs8/ncdu-zfs/internal/zdbcache"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -22,6 +24,8 @@ type MetadataOptions struct {
 type metadataPanel struct {
 	pool         *model.Pool
 	plan         *zfs.MetadataPlan
+	progress     *runner.BlockProgress
+	cacheNote    string
 	data         *report.MetadataReport
 	end, started time.Time
 	armed, how   bool
@@ -105,6 +109,7 @@ func (p *metadataPanel) analyze(capture *zfs.Capture, source string) error {
 		r.Warnings = append(r.Warnings, note)
 	}
 	p.data, p.end, p.plan = &r, capture.End, nil
+	p.cacheNote = ""
 	return nil
 }
 
@@ -113,6 +118,7 @@ func (p *metadataPanel) analyze(capture *zfs.Capture, source string) error {
 func (m *browser) runMetadata() tea.Cmd {
 	m.meta.armed = false
 	m.meta.started = time.Now()
+	m.meta.progress = new(runner.BlockProgress)
 	panel, opt, c := m.meta, m.metadata, m.collector
 	return m.background(func(ctx context.Context) result {
 		panel.started = time.Time{}
@@ -127,7 +133,7 @@ func (m *browser) runMetadata() tea.Cmd {
 			out.err = fmt.Errorf("pool or command changed; press R to refresh")
 			return out
 		}
-		capture, err := c.RunMetadata(ctx, plan, opt.Host)
+		capture, err := c.RunMetadata(runner.WithBlockProgress(ctx, panel.progress), plan, opt.Host)
 		if err != nil {
 			out.err = err
 			return out
@@ -143,6 +149,8 @@ func (m *browser) runMetadata() tea.Cmd {
 		if !opt.Replay && ctx.Err() == nil {
 			if err = capture.Save(plan.GUID); err != nil {
 				out.err = fmt.Errorf("result not cached: %w", err)
+			} else {
+				panel.cacheNote = zdbcache.SudoNote()
 			}
 		}
 		return out
@@ -218,7 +226,12 @@ func (p metadataPanel) lines(w int) []string {
 		}
 		lines := []string{bold.Render(report.Command(p.plan.Argv...)), "",
 			warning.Render("Read-only: reads every block pointer in the pool."),
-			"Can take minutes to hours and cause heavy I/O on large pools."}
+			"Can take hours and cause heavy I/O.",
+			p.units.SpecialHint(model.ClassSpaceByName(p.pool.Vdevs))}
+		lines = append(lines, strings.Split(ansi.Wrap(report.RuntimeHint, w, ""), "\n")...)
+		if p.data != nil && p.data.Duration > 0 {
+			lines = append(lines, "Previous traversal: "+p.data.Duration.String())
+		}
 		if len(p.plan.Argv) > 0 && p.plan.Argv[0] != "sudo" {
 			lines = append(lines, "Usually requires root. Use --sudo for non-interactive sudo -n.")
 		}
@@ -228,6 +241,12 @@ func (p metadataPanel) lines(w int) []string {
 		return nil
 	}
 	var lines []string
+	if p.cacheNote != "" {
+		lines = append(lines, strings.Split(ansi.Wrap(report.Text(p.cacheNote), w, ""), "\n")...)
+	}
+	if p.data.Duration > 0 {
+		lines = append(lines, "Traversal duration: "+p.data.Duration.String())
+	}
 	if p.tab == "observed" && !p.how {
 		z := p.data.Blocks
 		lines = append(lines, fmt.Sprintf("Walk: %d BPs · ASIZE %s", z.Total.Count, p.units.Size(&z.Total.ASize)))
@@ -285,7 +304,7 @@ func (m *browser) metadataView() string {
 			note = warning.Render("Confirm heavy I/O: press Enter again to run · Esc to cancel")
 		}
 		if !p.started.IsZero() {
-			note = "Traversal in progress. Esc to cancel."
+			note = p.progress.Status()
 		}
 	} else if p.plan == nil && p.data != nil {
 		summary = fmt.Sprintf("%s · capture age %s · %s", p.data.Source, time.Since(p.end).Round(time.Second), localStamp(p.end))

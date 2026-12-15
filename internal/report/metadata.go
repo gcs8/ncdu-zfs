@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gcs8/ncdu-zfs/internal/analyze"
+	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/runner"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -26,13 +27,28 @@ func Command(argv ...string) string {
 	return strings.Join(words, " ")
 }
 
+const RuntimeHint = "Run time depends on metadata outside the special class, not pool size."
+
+func (u Units) SpecialHint(classes map[string]model.ClassSpace) string {
+	value := "unknown"
+	if s, ok := classes["special"]; ok && s.Allocated != nil {
+		value = u.Size(s.Allocated)
+	} else if len(classes) > 0 && !ok {
+		value = "no special class"
+	}
+	return "Special allocation (zpool): " + value
+}
+
 type MetadataReport struct {
-	Pool     string         `json:"pool"`
-	Host     string         `json:"host,omitempty"`
-	Command  string         `json:"command,omitempty"`
-	Warning  string         `json:"warning,omitempty"`
-	Source   string         `json:"source"`
-	CacheAge *time.Duration `json:"cache_age_ns,omitempty"`
+	Pool       string         `json:"pool"`
+	Host       string         `json:"host,omitempty"`
+	Command    string         `json:"command,omitempty"`
+	Warning    string         `json:"warning,omitempty"`
+	Source     string         `json:"source"`
+	CacheAge   *time.Duration `json:"cache_age_ns,omitempty"`
+	StartedAt  time.Time      `json:"started_at,omitzero"`
+	FinishedAt time.Time      `json:"finished_at,omitzero"`
+	Duration   time.Duration  `json:"duration_ns,omitempty"`
 	*analyze.Metadata
 	Blocks *zfs.ZDB `json:"-"`
 }
@@ -44,6 +60,7 @@ func (r *MetadataReport) Analyze(capture *zfs.Capture) error {
 		return err
 	}
 	r.Blocks = z
+	r.StartedAt, r.FinishedAt, r.Duration = capture.Start, capture.End, capture.Duration
 	r.Metadata, err = analyze.AnalyzeMetadata(z, *capture, Command(capture.Argv...))
 	if err != nil {
 		return err
@@ -79,6 +96,15 @@ func (r MetadataReport) Write(w io.Writer, asJSON bool) error {
 	}
 	if r.CacheAge != nil {
 		fmt.Fprintln(&b, "Cache age:", r.CacheAge.Round(time.Second))
+	}
+	if !r.StartedAt.IsZero() {
+		fmt.Fprintln(&b, "Started:", r.StartedAt.Format(time.RFC3339Nano))
+	}
+	if !r.FinishedAt.IsZero() {
+		fmt.Fprintln(&b, "Finished:", r.FinishedAt.Format(time.RFC3339Nano))
+	}
+	if r.Duration > 0 {
+		fmt.Fprintln(&b, "Traversal duration:", r.Duration)
 	}
 	if r.Metadata != nil {
 		Units("iec").writeSummary(&b, r.Metadata, true)
