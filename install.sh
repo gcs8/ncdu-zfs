@@ -33,19 +33,30 @@ Run it again to update. It never replaces a newer installed version unless
 EOF
 }
 
-# newer A B: succeed if version A has higher precedence than B (SemVer).
+# newer A B: succeed if version A has higher SemVer precedence than B. Numbers
+# compare as digit strings (length, then bytes) so awk never reads them as
+# floats or exponents.
 newer() {
-  awk -v a="$1" -v b="$2" '
+  LC_ALL=C awk -v a="$1" -v b="$2" '
+    function num(x, y) {
+      if (length(x) != length(y)) return length(x) > length(y) ? 1 : -1
+      return (x "" > y "") - (x "" < y "")
+    }
     function id(x, y) {
-      if (x ~ /^[0-9]+$/ && y ~ /^[0-9]+$/) return (x + 0 > y + 0) - (x + 0 < y + 0)
+      if (x ~ /^[0-9]+$/ && y ~ /^[0-9]+$/) return num(x, y)
       if (x ~ /^[0-9]+$/) return -1
       if (y ~ /^[0-9]+$/) return 1
-      return (x > y) - (x < y)
+      return (x "" > y "") - (x "" < y "")
+    }
+    function cut(v, part,   k) {
+      k = index(v, "-")
+      if (k == 0) { part[1] = v; part[2] = ""; return 1 }
+      part[1] = substr(v, 1, k - 1); part[2] = substr(v, k + 1); return 2
     }
     BEGIN {
-      na = split(a, A, "-"); nb = split(b, B, "-")
+      na = cut(a, A); nb = cut(b, B)
       split(A[1], x, "."); split(B[1], y, ".")
-      for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0)
+      for (i = 1; i <= 3; i++) if ((c = num(x[i], y[i])) != 0) exit !(c > 0)
       if (na == 1 || nb == 1) exit !(na == 1 && nb > 1)
       n = split(A[2], p, "."); m = split(B[2], q, ".")
       for (i = 1; i <= n && i <= m; i++) if ((c = id(p[i], q[i])) != 0) exit !(c > 0)
@@ -127,10 +138,16 @@ if [ "$current" = "v$version" ]; then
   echo "ncdu-zfs v$version is already installed in $dir"
   exit 0
 fi
-if [ "$explicit" = 0 ] && printf '%s\n' "${current#v}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' &&
-  newer "${current#v}" "$version"; then
-  echo "ncdu-zfs $current in $dir is newer than v$version; nothing changed. Use --version to choose a release."
-  exit 0
+if [ "$explicit" = 0 ] && [ -n "$current" ]; then
+  # Keep a newer installed version, or one this script cannot compare.
+  if ! printf '%s\n' "$current" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+    echo "ncdu-zfs in $dir reports '$current'; nothing changed. Use --version to replace it."
+    exit 0
+  fi
+  if newer "${current#v}" "$version"; then
+    echo "ncdu-zfs $current in $dir is newer than v$version; nothing changed. Use --version to choose a release."
+    exit 0
+  fi
 fi
 [ ! -d "$dir/ncdu-zfs" ] || die "$dir/ncdu-zfs is a directory; nothing installed"
 
