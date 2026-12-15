@@ -66,6 +66,8 @@ The second example runs offline from a source checkout. `--from` needs unscaled 
 
 Check the special-class allocation in the preview. Run time depends on how much metadata sits outside the special class, not pool size. The allocation includes more than metadata, so it can't predict a finish time. A cached result shows the previous traversal duration when available.
 
+![Recorded M result with metadata totals, mirror sizing and top types, followed by the r preview with special allocation and previous traversal time.](images/metadata.png)
+
 **Only when ready for the full read:** `./ncdu-zfs metadata --run tank` starts immediately. It collects `ashift`, filesystem `copies` settings and `zpool list -vp` class allocations, then runs `zdb -U CACHE -P -Lbbbs POOL`. The class totals are from before the walk, not its completion time.
 
 `M` and the CLI show elapsed time. The CLI redraws only on terminal stderr, including with `--json`. When `zdb` reports progress on a separate stderr stream, you may also see bytes completed, rate and **estimated** time remaining. With `--ssh --sudo` the remote terminal merges streams, so ncdu-zfs discards remote diagnostics before the merge and shows elapsed time only. Progress is never saved.
@@ -89,7 +91,11 @@ After adding a special vdev, use `M` then `p` to see which live datasets still h
 ./ncdu-zfs --ssh user@storage --sudo placement --json tank
 ```
 
-Without a special class there is no dataset traversal. Otherwise ncdu-zfs joins `zpool status -g` to `zdb -U CACHE -P -C POOL` by top-level GUID. It reads each live filesystem and volume with `-P -dd DATASET`, then `-P -dddddbbbbbb DATASET OBJECT...` with IDs from that table. Both use the same `-U CACHE`. The root operand is `POOL/`, never the bare pool name. For numeric-looking direct children such as `tank/123`, placement uses `-P -N -dd POOL/OBJSET` and `-P -N -dddddbbbbbb POOL/OBJSET OBJECT...`. `OBJSET` is the nonzero decimal ID from `zfs list`, not the child name. Both reads check the printed name and ID. The traversal-only sudo entries above do **not** grant these commands. Placement is unavailable in record or replay mode.
+Without a special class there is no dataset traversal. Otherwise ncdu-zfs joins `zpool status -g` to `zdb -U CACHE -P -C POOL` by top-level GUID. It reads each live filesystem and volume with `-P -dd DATASET`, then `-P -dddddbbbbbb DATASET OBJECT...` with IDs from that table. Both use the same `-U CACHE`. The root operand is `POOL/`, never the bare pool name. For numeric-looking direct children such as `tank/123`, placement uses `-P -N -dd POOL/OBJSET` and `-P -N -dddddbbbbbb POOL/OBJSET OBJECT...`. `OBJSET` is the nonzero decimal ID from `zfs list`, not the child name. Both reads check the printed name and ID. The traversal-only sudo entries above do **not** grant these commands.
+
+Live placement is unavailable in record or replay mode. In the browser, `p` can display a complete placement cache bundled with a [replay](REFERENCE.md#try-the-screenshots). Replay computes coverage only after you open the recorded traversal. It never reads your live cache.
+
+![Placement replay: archive has 4.86 MiB of estimated metadata on normal vdevs from before the mirror was added. Projects has 1.27 MiB on special.](images/placement.png)
 
 Each `zdb` invocation reopens the pool. Placement batches up to 3,000 IDs, allowing at most 32 KiB for the quoted ID arguments. On a file-backed OpenZFS 2.2.2 test pool, one 64-directory read took 1.54 seconds and one 3,000-directory read took 3.07 seconds. The latter replaced 47 calls within the same three-minute group limit. Times depend on pool layout, load and object sizes.
 

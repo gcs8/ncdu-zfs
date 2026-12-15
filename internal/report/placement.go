@@ -38,8 +38,17 @@ func Placement(v *zfs.Placement, guid, host string) PlacementReport {
 		r.Warning = "Cannot read cached metadata traversal"
 		return r
 	}
+	return PlacementWithTraversal(v, &m)
+}
+
+// PlacementWithTraversal never looks outside the supplied results.
+func PlacementWithTraversal(v *zfs.Placement, m *MetadataReport) PlacementReport {
+	r := PlacementReport{Placement: v}
+	if m == nil {
+		return r
+	}
 	r.Traversal = &m.Bytes
-	r.TraversalAt = &c.End
+	r.TraversalAt = &m.FinishedAt
 	if m.Bytes > 0 && v.Bytes != nil {
 		r.Coverage = new(100 * float64(v.Bytes.Total) / float64(m.Bytes))
 	}

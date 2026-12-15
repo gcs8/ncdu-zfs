@@ -1,0 +1,102 @@
+bp count:                  4096
+ganged count:                 0
+bp logical:           134632448
+bp physical:           47785984
+bp allocated:          51658752
+bp deduped:                   0
+bp cloned:                    0
+Normal class:          24969216     used:  2.48%
+Special class                 0     used:  0.00%
+Embedded log class              0     used:  -nan%
+additional, non-pointer bps of type 0:         53
+Blocks LSIZE PSIZE ASIZE avg comp %Total Type
+-	    -	    -	    -	    -	    -	     -	unallocated
+2	32768	 8192	24576	12288	 4.00	  0.05	object directory
+-	    -	    -	    -	    -	    -	     -	object array
+1	16384	 4096	12288	12288	 4.00	  0.02	packed nvlist
+-	    -	    -	    -	    -	    -	     -	packed nvlist size
+-	    -	    -	    -	    -	    -	     -	bpobj
+-	    -	    -	    -	    -	    -	     -	bpobj header
+-	    -	    -	    -	    -	    -	     -	SPA space map header
+18	2359296	73728	221184	12288	32.00	  0.43	SPA space map
+-	    -	    -	    -	    -	    -	     -	ZIL intent log
+3	393216	12288	24576	 8192	32.00	  0.05	    L5 DMU dnode
+3	393216	12288	24576	 8192	32.00	  0.05	    L4 DMU dnode
+3	393216	12288	24576	 8192	32.00	  0.05	    L3 DMU dnode
+3	393216	12288	24576	 8192	32.00	  0.05	    L2 DMU dnode
+4	524288	16384	36864	 9216	32.00	  0.07	    L1 DMU dnode
+55	901120	225280	479232	 8713	 4.00	  0.93	    L0 DMU dnode
+71	2998272	290816	614400	 8653	10.31	  1.19	DMU dnode
+4	16384	16384	36864	 9216	 1.00	  0.07	DMU objset
+-	    -	    -	    -	    -	    -	     -	DSL directory
+-	    -	    -	    -	    -	    -	     -	DSL directory child map
+-	    -	    -	    -	    -	    -	     -	DSL dataset snap map
+7	35328	 8192	24576	 3510	 4.31	  0.05	DSL props
+-	    -	    -	    -	    -	    -	     -	DSL dataset
+-	    -	    -	    -	    -	    -	     -	ZFS znode
+-	    -	    -	    -	    -	    -	     -	ZFS V0 ACL
+640	83886080	2621440	5242880	 8192	32.00	 10.15	    L1 ZFS plain file
+3200	44564480	44564480	44564480	13926	 1.00	 86.27	    L0 ZFS plain file
+3840	128450560	47185920	49807360	12970	 2.72	 96.42	ZFS plain file
+85	130560	128512	671744	 7902	 1.02	  1.30	ZFS directory
+3	 1536	 1536	24576	 8192	 1.00	  0.05	ZFS master node
+-	    -	    -	    -	    -	    -	     -	ZFS delete queue
+-	    -	    -	    -	    -	    -	     -	zvol object
+-	    -	    -	    -	    -	    -	     -	zvol prop
+-	    -	    -	    -	    -	    -	     -	other uint8[]
+-	    -	    -	    -	    -	    -	     -	other uint64[]
+-	    -	    -	    -	    -	    -	     -	other ZAP
+-	    -	    -	    -	    -	    -	     -	persistent error log
+1	131072	 4096	12288	12288	32.00	  0.02	SPA history
+-	    -	    -	    -	    -	    -	     -	SPA history offsets
+-	    -	    -	    -	    -	    -	     -	Pool properties
+-	    -	    -	    -	    -	    -	     -	DSL permissions
+-	    -	    -	    -	    -	    -	     -	ZFS ACL
+-	    -	    -	    -	    -	    -	     -	ZFS SYSACL
+-	    -	    -	    -	    -	    -	     -	FUID table
+-	    -	    -	    -	    -	    -	     -	FUID table size
+-	    -	    -	    -	    -	    -	     -	DSL dataset next clones
+-	    -	    -	    -	    -	    -	     -	scan work queue
+-	    -	    -	    -	    -	    -	     -	ZFS user/group/project used
+-	    -	    -	    -	    -	    -	     -	ZFS user/group/project quota
+-	    -	    -	    -	    -	    -	     -	snapshot refcount tags
+-	    -	    -	    -	    -	    -	     -	DDT ZAP algorithm
+-	    -	    -	    -	    -	    -	     -	DDT statistics
+-	    -	    -	    -	    -	    -	     -	System attributes
+-	    -	    -	    -	    -	    -	     -	SA master node
+3	 4608	 4608	24576	 8192	 1.00	  0.05	SA attr registration
+6	98304	24576	49152	 8192	 4.00	  0.10	SA attr layouts
+-	    -	    -	    -	    -	    -	     -	scan translations
+-	    -	    -	    -	    -	    -	     -	deduplicated block
+-	    -	    -	    -	    -	    -	     -	DSL deadlist map
+-	    -	    -	    -	    -	    -	     -	DSL deadlist map hdr
+-	    -	    -	    -	    -	    -	     -	DSL dir clones
+-	    -	    -	    -	    -	    -	     -	bpobj subobj
+-	    -	    -	    -	    -	    -	     -	deferred free
+-	    -	    -	    -	    -	    -	     -	dedup ditto
+20	339456	35328	135168	 6758	 9.61	  0.26	other
+3	393216	12288	24576	 8192	32.00	  0.05	    L5 Total
+3	393216	12288	24576	 8192	32.00	  0.05	    L4 Total
+3	393216	12288	24576	 8192	32.00	  0.05	    L3 Total
+3	393216	12288	24576	 8192	32.00	  0.05	    L2 Total
+644	84410368	2637824	5279744	 8198	32.00	 10.22	    L1 Total
+3440	48649216	45099008	46280704	13453	 1.08	 89.59	    L0 Total
+4096	134632448	47785984	51658752	12612	 2.82	100.00	Total
+841	89710592	3186176	6959104	 8274	28.16	 13.47	Metadata Total
+Block Size Histogram
+512	3	1536	1536	3	1536	1536	0	0	0
+1024	87	133120	134656	87	133120	134656	0	0	0
+2048	1	2560	137216	1	2560	137216	0	0	0
+4096	1391	5697536	5834752	645	2642432	2779648	640	2621440	2621440
+8192	1	8192	5842944	0	0	2779648	842	7069696	9691136
+16384	2560	41943040	47785984	2630	43089920	45869568	2561	41967616	51658752
+32768	0	0	47785984	0	0	45869568	0	0	51658752
+65536	0	0	47785984	0	0	45869568	0	0	51658752
+131072	0	0	47785984	677	88735744	134605312	0	0	51658752
+262144	0	0	47785984	0	0	134605312	0	0	51658752
+524288	0	0	47785984	0	0	134605312	0	0	51658752
+1048576	0	0	47785984	0	0	134605312	0	0	51658752
+2097152	0	0	47785984	0	0	134605312	0	0	51658752
+4194304	0	0	47785984	0	0	134605312	0	0	51658752
+8388608	0	0	47785984	0	0	134605312	0	0	51658752
+16777216	0	0	47785984	0	0	134605312	0	0	51658752

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added snapshot and special vdev demos, sizing and placement screenshots, and an offline example where `M` then `p` opens a bundled placement result.
+
 ## [1.0.0-rc.4](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.4) (2026-12-15)
 
 - The block inspector now accepts freed holes beyond the end of a truncated file or trimmed volume and includes them in the hole and pointer counts.

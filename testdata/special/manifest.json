@@ -1,0 +1,15 @@
+[
+  {"argv": ["zpool", "get", "-Hp", "-o", "value", "guid", "tank"], "stdout": "guid", "stderr": "empty"},
+  {"argv": ["zpool", "get", "-H", "-o", "value", "cachefile", "tank"], "stdout": "cachefile", "stderr": "empty"},
+  {"argv": ["test", "-f", "/etc/zfs/zpool.cache"], "stdout": "empty", "stderr": "empty"},
+  {"argv": ["test", "-s", "/etc/zfs/zpool.cache"], "stdout": "empty", "stderr": "empty"},
+  {"argv": ["zpool", "get", "-Hp", "-o", "value", "ashift", "tank"], "stdout": "ashift", "stderr": "empty"},
+  {"argv": ["zfs", "get", "-Hp", "-o", "value", "-t", "filesystem", "-r", "copies", "tank"], "stdout": "copies", "stderr": "empty"},
+  {"argv": ["zpool", "list", "-vp", "tank"], "stdout": "vdevs", "stderr": "empty"},
+  {"argv": ["zdb", "-U", "/etc/zfs/zpool.cache", "-P", "-Lbbbs", "tank"], "stdout": "metadata.blocks", "stderr": "empty", "timestamp": "2026-12-15T16:29:31.380347957Z", "duration_ns": 1763188229},
+  {"argv": ["zpool", "list", "-Hp", "-o", "name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"], "stdout": "pools", "stderr": "empty"},
+  {"argv": ["zfs", "version"], "stdout": "version", "stderr": "empty"},
+  {"argv": ["zfs", "list", "-H", "-o", "name", "-t", "filesystem,volume", "-d", "2"], "stdout": "names", "stderr": "empty"},
+  {"argv": ["zfs", "get", "-Hp", "-o", "name,property,source,value", "-t", "filesystem,volume", "type,used,usedbydataset,usedbysnapshots,usedbychildren,usedbyrefreservation,logicalused,logicalreferenced,compressratio,refcompressratio,reservation,quantastor:volname,quantastor:sharename,quantastor:name,available,referenced,origin,quota,refquota,refreservation,guid,objsetid,special_small_blocks,recordsize,volblocksize,volsize,org.truenas:description,org.freenas:description,mountpoint,mounted"], "stdout": "props", "stderr": "empty"},
+  {"argv": ["zpool", "list", "-vp"], "stdout": "vdevs", "stderr": "empty"}
+]

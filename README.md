@@ -130,7 +130,7 @@ The bottom panel describes the selected pool. Open `tank` to see the datasets pi
 | `R` · F2 · `?` | Refresh inventory from a list, open setup, show help. |
 | Esc · `q` | Cancel a read or close a panel. `q` quits from a list. |
 
-![Snapshot dry runs: through s4 the total reaches 600.09 MiB. A user hold blocks s5.](docs/images/snapshots.png)
+![Synthetic replay: select snaptest2, open snapshots with t, measure reclaim with r, set a 200 MiB target with T and preview the commands with c.](docs/images/reclaim.gif)
 
 Here `s1` and `s2` each show just **56 KiB** of unique data. Together they would free **200.06 MiB** because they share blocks. Read **RECLAIM** for the running total, not the sum of **UNIQUE**. The `keep` hold on `s5` stops the calculation. `?` means unknown, not zero.
 
@@ -142,11 +142,26 @@ From the pool list, press `i` to see the selected pool's user properties above t
 
 For a live view instead of a one-time report, open **F2** from a list. Turn on **Advanced views** and **Live meters** with Space, apply with Enter, then press **`L`**. Use Tab to switch feeds and `q` to stop. [Meter keys and polling limits](docs/REFERENCE.md#meters)
 
+### Special vdevs
+
+Press `M` to see [how much metadata the pool has](docs/INSPECTION.md#pool-metadata) and whether it would fit on a special mirror. Compare the **Meta** row with the small-block thresholds to see how much extra space file data could take.
+
+Press `p` from `M` for [placement by dataset](docs/INSPECTION.md#metadata-placement). Adding a special vdev doesn't move existing blocks. The **before** figure shows how much metadata on normal vdevs predates the special class. Rewriting the data gives ZFS a chance to place new metadata on the special vdev.
+
+Both reads are opt-in and can cause hours of heavy `zdb` I/O. The browser opens a cached result or a preview. Press Enter twice to confirm a preview. These CLI commands start the reads immediately:
+
+```sh
+ncdu-zfs metadata --run tank
+ncdu-zfs placement tank
+```
+
+![Synthetic replay: M previews the traversal, Enter twice confirms it, then p shows cached placement for datasets written before and after the special mirror was added.](docs/images/special.gif)
+
 ## Is it safe?
 
 **ncdu-zfs never deletes data or changes ZFS properties.** A command allowlist enforces this locally and over SSH. The only `destroy` it runs is `zfs destroy -nvp`, where `-n` means dry run. A command you copy and run yourself can delete snapshots.
 
-Read-only work can still cost I/O. Each process runs at most three commands at once per SSH destination. File scans are on demand. `zdb` is opt-in, and a full pool traversal can take hours. You don't need it for the steps above.
+Read-only work can still cost I/O. Each process runs at most three commands at once per SSH destination. File scans are on demand. `zdb` is opt-in, and a full pool traversal can take hours. You don't need it to browse datasets, check snapshots or use live meters.
 
 By default, on the machine running ncdu-zfs, saved preferences go in `~/.config/ncdu-zfs/`, inspection caches in `~/.cache/ncdu-zfs/` and optional recordings in the directory you give `--record`. Recordings can include private paths and property values. See [local data and permissions](SECURITY.md#local-data) and [which commands run](docs/REFERENCE.md#privileges-and-commands).
 

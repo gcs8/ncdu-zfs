@@ -173,6 +173,58 @@ func TestMetadataFromCache(t *testing.T) {
 
 }
 
+func TestReplayPlacement(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache)
+	r, err := runner.NewReplay("../../testdata/special", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	c := zfs.Collector{Runner: r}
+	m := newBrowser(t.Context(), c, "tank")
+	m.metadata.Replay = true
+	m.inv, err = c.CollectUI(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.open("tank", "")
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
+	press := func(keys ...string) {
+		for _, k := range keys {
+			if cmd := m.key(k); cmd != nil {
+				for _, job := range cmd().(tea.BatchMsg) {
+					m.Update(job())
+				}
+			}
+		}
+	}
+	press("M", "p")
+	if v := m.meta.placement.data; v == nil || v.Coverage != nil {
+		t.Fatal("expected only the bundled placement result", m.View())
+	}
+	press("esc", "enter", "enter", "p")
+	if v := m.meta.placement.data; v == nil || v.Coverage == nil || v.Bytes.Before == 0 || !v.Estimated || v.Partial {
+		t.Fatal(m.View())
+	}
+	if m.meta.placement.plan != nil || m.key("r") != nil || m.key("enter") != nil || m.meta.armed {
+		t.Fatal("replay must not offer a live plan")
+	}
+	press("esc")
+	if m.meta.data == nil || m.meta.data.Duration <= 0 {
+		t.Fatal("lost traversal", m.View())
+	}
+	for _, p := range []model.Pool{{Name: "other", GUID: m.meta.pool.GUID}, {Name: "tank", GUID: "999"}} {
+		if _, err := zfs.ReplayPlacement(r, p.Name, p.GUID); err == nil {
+			t.Fatal("accepted result for another pool")
+		}
+	}
+	if files, err := os.ReadDir(cache); err != nil || len(files) != 0 {
+		t.Fatal("replay wrote to cache", files, err)
+	}
+}
+
 func TestMetadataCancelKeys(t *testing.T) {
 	m := newBrowser(t.Context(), zfs.Collector{}, "")
 	m.inv = &model.Inventory{Pools: []*model.Pool{{Name: "tank"}}}

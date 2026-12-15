@@ -353,10 +353,27 @@ func (p PlacementPlan) read(dir *os.Root, partial bool) (*Placement, error) {
 	if err != nil {
 		return nil, err
 	}
+	v, err := parsePlacement(data, p.config.Query.Pool, partial)
+	// A live cache must not be future-dated. A replay has its own clock.
+	if err == nil && v.FinishedAt.After(time.Now()) {
+		return nil, errEvidence
+	}
+	return v, err
+}
+
+func ReplayPlacement(r *runner.Replay, pool, guid string) (*Placement, error) {
+	data, err := r.PlacementCache(guid, placementCacheLimit)
+	if err != nil {
+		return nil, err
+	}
+	return parsePlacement(data, pool, false)
+}
+
+func parsePlacement(data []byte, pool string, partial bool) (*Placement, error) {
 	var v Placement
-	if json.Unmarshal(data, &v) != nil || v.Pool != p.config.Query.Pool || v.Partial != partial ||
+	if json.Unmarshal(data, &v) != nil || v.Pool != pool || v.Partial != partial ||
 		len(v.SpecialIDs) == 0 || !partial && v.Bytes == nil || len(v.Datasets) == 0 || v.StartedAt.IsZero() ||
-		v.Duration <= 0 || v.FinishedAt.After(time.Now()) || v.FinishedAt.Sub(v.StartedAt) != v.Duration ||
+		v.Duration <= 0 || v.FinishedAt.Sub(v.StartedAt) != v.Duration ||
 		slices.ContainsFunc(v.Datasets, func(d DatasetPlacement) bool { return d.Partial }) != partial {
 		return nil, errEvidence
 	}
