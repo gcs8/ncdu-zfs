@@ -1,0 +1,34 @@
+Dataset tank/tiny [ZPL], ID 398, cr_txg 36, 376832, 8 objects
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         0    6  131072  16384  65536     512  81920    5.00  DMU dnode
+	dnode flags: USED_BYTES
+	dnode maxblkid: 4
+Indirect blocks:
+               0 L5      DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L5 DMU dnode] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=37L/37P fill=8
+               0  L4     DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L4 DMU dnode] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=37L/37P fill=8
+               0   L3    DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L3 DMU dnode] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=37L/37P fill=8
+               0    L2   DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L2 DMU dnode] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=37L/37P fill=8
+               0     L1  DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L1 DMU dnode] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=37L/37P fill=8
+               0      L0 DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L0 DMU dnode] fletcher4 lz4 unencrypted LE contiguous unique double size=4000L/1000P birth=37L/37P fill=2
+            4000      L0 DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L0 DMU dnode] fletcher4 lz4 unencrypted LE contiguous unique double size=4000L/1000P birth=37L/37P fill=5
+           10000      L0 DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L0 DMU dnode] fletcher4 lz4 unencrypted LE contiguous unique double size=4000L/1000P birth=37L/37P fill=1
+
+		segment [0000000000000200, 0000000000000600) size  1024
+		segment [0000000000004000, 0000000000004a00) size  2560
+		segment [0000000000010000, 0000000000010200) size   512
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+       128    2  131072  131072  270336     512  262144  100.00  ZFS plain file
+                                               176   bonus  System attributes
+	dnode flags: USED_BYTES USERUSED_ACCOUNTED USEROBJUSED_ACCOUNTED
+	dnode maxblkid: 1
+	gen	37
+	mode	100644
+	size	262144
+Indirect blocks:
+               0 L1  DVA[0]=<1:0:1000> DVA[1]=<1:0:1000> [L1 ZFS plain file] fletcher4 lz4 unencrypted LE contiguous unique double size=20000L/1000P birth=37L/37P fill=2
+               0  L0 DVA[0]=<0:0:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=37L/37P fill=1
+           20000  L0 DVA[0]=<0:0:20000> [L0 ZFS plain file] fletcher4 uncompressed unencrypted LE contiguous unique single size=20000L/20000P birth=37L/37P fill=1
+
+		segment [0000000000000000, 0000000000040000) size 262144

@@ -1,0 +1,20 @@
+Dataset tank/tiny [ZPL], ID 398, cr_txg 36, 376832, 8 objects
+
+    Object  lvl   iblk   dblk  dsize  dnsize  lsize   %full  type
+         0    6  131072  16384  65536     512  81920    5.00  DMU dnode
+        -1    1  131072    512      0     512    512  100.00  ZFS user/group/project used
+        -2    1  131072    512      0     512    512  100.00  ZFS user/group/project used
+        -3    1  131072    512      0     512    512  100.00  ZFS user/group/project used
+         1    1  131072    512   8192     512    512  100.00  ZFS master node
+         2    1  131072    512      0     512    512  100.00  ZFS directory
+        32    1  131072    512      0     512    512  100.00  SA master node
+        33    1  131072    512      0     512    512  100.00  ZFS delete queue
+        34    1  131072    512      0     512    512  100.00  ZFS directory
+        35    1  131072   1536   8192     512   1536  100.00  SA attr registration
+        36    1  131072  16384  16384     512  32768  100.00  SA attr layouts
+       128    2  131072  131072  270336     512  262144  100.00  ZFS plain file
+
+    Dnode slots:
+	Total used:             8
+	Max used:             128
+	Percent empty:  93.750000

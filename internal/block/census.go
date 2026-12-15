@@ -55,15 +55,18 @@ var (
 
 // Known ZPL and ZVOL type labels, including the generic new-type names.
 // Accept only these constants, never arbitrary printer suffixes.
-var objsetKinds = []string{
+var objsetKinds = append([]string{
 	File, Directory, Volume, "zvol prop", "ZFS master node", "ZFS delete queue", "ZFS znode",
 	"ZFS ACL", "ZFS V0 ACL", "ZFS SYSACL", "ZFS user/group/project quota", "ZFS user/group/project used",
 	"FUID table", "FUID table size", "SA master node", "SA attr registration", "SA attr layouts", "System attributes",
 	"other uint8[]", "other uint64[]", "other ZAP", "object directory", "object array", "packed nvlist", "packed nvlist size",
-	"uint8", "uint16", "uint32", "uint64", "zap", "dnode", "objset", "znode", "oldacl", "acl",
-}
+}, byteswapKinds...)
+
+var byteswapKinds = []string{"uint8", "uint16", "uint32", "uint64", "zap", "dnode", "objset", "znode", "oldacl", "acl"}
 
 type CensusDecoder struct {
+	// Placement samples a single bounded -dd stream instead of pre-counting.
+	Samples              *Samples
 	Target               Target
 	Expected             Header
 	Lists                bool
@@ -85,7 +88,14 @@ func (d *CensusDecoder) Line(row []byte) error {
 	switch d.stage {
 	case "":
 		h, err := d.Target.Count(row)
-		if err != nil || h.Objects > MaxCensus || h.Objects != d.Expected.Objects || h.Creation != d.Expected.Creation {
+		if err != nil {
+			return err
+		}
+		if d.Samples != nil {
+			if h.Objects > maxPlacementObjects {
+				return ErrLimit
+			}
+		} else if h.Objects > MaxCensus || h.Objects != d.Expected.Objects || h.Creation != d.Expected.Creation {
 			return ErrFrame
 		}
 		d.result.Header = h
@@ -217,10 +227,17 @@ func (d *CensusDecoder) object(row []byte) error {
 		num(m[2], 10) > 32 || num(m[3], 10) > 1<<24 || num(m[4], 10) > 1<<24 || num(m[7], 10) > math.MaxInt64 {
 		return ErrFrame
 	}
+	if d.Samples != nil && !negative {
+		o, err := objectFields(m, true)
+		if err != nil {
+			return err
+		}
+		d.Samples.observe(o)
+	}
 	c := &d.result
 	switch {
 	case d.stage == "dnode":
-		if negative || id != 0 || string(m[8]) != "DMU dnode" {
+		if negative || id != 0 || string(m[8]) != Dnode {
 			return ErrFrame
 		}
 		c.Dnode = TypeUsage{1, disk}
@@ -260,14 +277,22 @@ func (d *CensusDecoder) object(row []byte) error {
 }
 
 func (d *CensusDecoder) Finish() (*Census, error) {
-	if d.stage != "done" || !d.result.Valid(d.Target, d.Lists) {
+	limit := uint64(MaxCensus)
+	if d.Samples != nil {
+		limit = maxPlacementObjects
+	}
+	if d.stage != "done" || !d.result.valid(d.Target, d.Lists, limit) {
 		return nil, ErrFrame
 	}
 	return &d.result, nil
 }
 
 func (c *Census) Valid(t Target, lists bool) bool {
-	if c == nil || c.Creation == 0 || c.Objects > MaxCensus || c.Dnode.Count != 1 || c.Accounting.Count > 3 ||
+	return c.valid(t, lists, MaxCensus)
+}
+
+func (c *Census) valid(t Target, lists bool, limit uint64) bool {
+	if c == nil || c.Creation == 0 || c.Objects > limit || c.Dnode.Count != 1 || c.Accounting.Count > 3 ||
 		c.Slots < c.Objects || c.Slots > 32*c.Objects || c.MaxSlot < c.Slots || c.MaxSlot == 0 || c.MaxSlot>>48 != 0 ||
 		math.Abs(c.EmptyPercent-100*float64(c.MaxSlot-c.Slots)/float64(c.MaxSlot)) > 0.000001 || lists != (c.Dead != nil) {
 		return false
@@ -292,7 +317,7 @@ func (c *Census) Valid(t Target, lists bool) bool {
 	}
 	var n uint64
 	for kind, v := range c.Types {
-		if !slices.Contains(objsetKinds, kind) || v.Count == 0 || v.Count > MaxCensus || v.Disk > math.MaxInt64 {
+		if !slices.Contains(objsetKinds, kind) || v.Count == 0 || v.Count > limit || v.Disk > math.MaxInt64 {
 			return false
 		}
 		n += v.Count

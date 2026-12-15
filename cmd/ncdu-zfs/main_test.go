@@ -454,3 +454,26 @@ func TestMetadataCacheProbe(t *testing.T) {
 		}
 	}
 }
+
+func TestPlacementNoSpecial(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	script := `#!/bin/sh
+case "$1" in
+get) echo 123;;
+status) printf 'config:\n\tNAME STATE\n\ttank ONLINE\n\t  43 ONLINE\n';;
+*) exit 1;; esac`
+	if err := os.WriteFile(filepath.Join(bin, "zpool"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"placement", "tank"}, &out); err != nil || !strings.Contains(out.String(), "No active special") {
+		t.Fatal(out.String(), err)
+	}
+	for _, args := range [][]string{{"placement", "tank/fs"}, {"placement", "--replay", bin, "tank"}, {"placement", "--record", filepath.Join(bin, "rec"), "tank"}} {
+		err := run(t.Context(), args, &out)
+		if err == nil || len(args) > 2 && !errors.Is(err, runner.ErrEvidenceMode) {
+			t.Fatal(args, err)
+		}
+	}
+}

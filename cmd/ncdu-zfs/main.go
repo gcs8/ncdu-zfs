@@ -83,6 +83,7 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
        ncdu-zfs [flags] report [--json] [pool|dataset]
        ncdu-zfs [flags] files [--json] DATASET
        ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET
+       ncdu-zfs [flags] placement [--json] POOL
        ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL`)
 		f.PrintDefaults()
 	}
@@ -93,9 +94,9 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	var opt analyze.Options
 	var target, from string
 	var execute bool
-	asJSON := f.Bool("json", false, "emit JSON with exact byte counts")
+	asJSON := f.Bool("json", false, "emit JSON with byte counts")
 	switch command {
-	case "report", "files":
+	case "report", "files", "placement":
 	case "metadata":
 		f.BoolVar(&execute, "run", false, "run zdb (reads every block; may take hours)")
 		f.StringVar(&from, "from", "", "analyze an unscaled zdb output file offline")
@@ -126,7 +127,7 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	if command == "" && f.NArg() > 1 {
 		return errors.New("expected at most one pool or dataset (quote names containing spaces)")
 	}
-	if f.NArg() > 1 || (command == "snapshots" || command == "metadata" || command == "files") && f.NArg() != 1 {
+	if f.NArg() > 1 || command != "" && command != "report" && f.NArg() != 1 {
 		return fmt.Errorf("invalid arguments to %s (see --help)", command)
 	}
 	if target != "" {
@@ -140,7 +141,10 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 		opt.Target = n
 	}
 	scope := f.Arg(0)
-	if command == "metadata" {
+	if command == "placement" && (o.record != "" || o.replay != "") {
+		return runner.ErrEvidenceMode
+	}
+	if command == "metadata" || command == "placement" {
 		if !runner.ValidDataset(scope) || strings.Contains(scope, "/") {
 			return fmt.Errorf("invalid pool %q", scope)
 		}
@@ -183,6 +187,9 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	}
 	if command == "metadata" {
 		return o.metadata(ctx, out, c, scope, execute, *asJSON)
+	}
+	if command == "placement" {
+		return o.placement(ctx, out, c, scope, *asJSON)
 	}
 	if command == "files" {
 		plan, err := scan.Prepare(ctx, r, scope)

@@ -3,9 +3,12 @@ package report
 import (
 	"encoding/json"
 	"maps"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/model"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
@@ -77,6 +80,40 @@ spare                                           -      -      -        -        
 		for _, want := range []string{"cache: 1 (ONLINE)", "spare: 1 (AVAIL)", "special: ? allocated"} {
 			if !strings.Contains(out.String(), want) {
 				t.Errorf("missing %q in %s", want, out.String())
+			}
+		}
+	}
+}
+
+func TestPartialPlacementCoverage(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	raw, err := os.ReadFile("../../testdata/zdb/2.2.2.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := &zfs.Placement{Pool: "tank", SpecialIDs: []uint64{1}, Datasets: []zfs.DatasetPlacement{{Name: "bad\nname"}}}
+	v.Partial = true
+	v.Bytes = &block.Split{Special: 18565120, Total: 18565120}
+	end := time.Now().Add(-time.Minute)
+	for i, size := range []string{"37130240", "0"} {
+		c := zfs.Capture{End: end.Add(time.Duration(i) * time.Second), Argv: []string{"zdb", "-P", "-Lbbbs", "tank"},
+			Stdout: []byte(strings.Replace(string(raw), "\t37130240\t10008", "\t"+size+"\t10008", 1)),
+		}
+		if err := c.Save("123"); err != nil {
+			t.Fatal(err)
+		}
+		r := Placement(v, "123", "")
+		if r.Traversal == nil || (*r.Traversal == 0) != (size == "0") || (r.Coverage == nil) != (size == "0") {
+			t.Fatal("coverage denominator", size, r)
+		}
+		if size == "0" {
+			continue
+		}
+		for _, label := range []string{"exact", "estimated"} {
+			r.Estimated = label == "estimated"
+			text := strings.Join(r.Lines("iec"), "\n")
+			if !strings.Contains(text, label+" (partial) live coverage 50.00%") || strings.Contains(text, "not cached") || strings.Contains(text, "bad\nname") {
+				t.Error(text)
 			}
 		}
 	}

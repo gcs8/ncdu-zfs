@@ -28,7 +28,7 @@ Read-only does not mean zero load. A file scan reads directory entries and file 
 
 ## Privileged reads
 
-`zdb` is opt-in. Review the plan before confirming twice in the browser. On the CLI, `metadata --run` **starts the traversal without a prompt**. `zdb` requires a verified, nonempty regular pool cache file supplied with `-U`. There is no fallback to device discovery. ncdu-zfs does not create or repair the host's pool cache.
+`zdb` is opt-in. Review the plan before confirming twice in the browser. On the CLI, `metadata --run` and `placement` **start heavy reads without a prompt**. `zdb` requires a verified, nonempty regular pool cache file supplied with `-U`. There is no fallback to device discovery. ncdu-zfs does not create or repair the host's pool cache.
 
 `--sudo` selects noninteractive `sudo -n` for specific reads, not a privileged shell. It covers `zdb`, its `test -f` and `test -s` checks, and explicitly requested `zpool history`. The allowlist also permits `zfs diff`, which the current views don't request. Even a metadata preview can run both privileged cache checks. File walks, reclaim and live meters never use sudo. See [privileges and commands](docs/REFERENCE.md#privileges-and-commands) before granting access.
 

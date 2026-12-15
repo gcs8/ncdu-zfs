@@ -28,7 +28,7 @@ Start with `./ncdu-zfs`, `./ncdu-zfs tank` or `./ncdu-zfs 'tank/Media Files'`. U
 | `o` | Ancestry: clone origins and dependent datasets by snapshot. |
 | `A` | Host ARC (ZFS memory cache) from inventory, not continuous polling. |
 | `t` / `f` | [Snapshots](#snapshots) / [Files](#files) for the selection. |
-| `M` | [Pool metadata and special mirror sizing](INSPECTION.md#pool-metadata). Preview or cached result only. |
+| `M` | [Pool metadata and special mirror sizing](INSPECTION.md#pool-metadata). Preview or cached result only. Press `p` for [metadata placement](INSPECTION.md#metadata-placement). |
 | `F2` | [Setup](#setup), including optional views. |
 | `R` | Refresh inventory and clear session reclaim measurements. Esc cancels a refresh, load or dry run. |
 | `?` | Show help. Scroll with movement keys. `?`, Esc or `q` closes help. |
@@ -154,6 +154,7 @@ ncdu-zfs [flags] [pool|dataset]
 ncdu-zfs [flags] report [--json] [pool|dataset]
 ncdu-zfs [flags] files [--json] DATASET
 ncdu-zfs [flags] snapshots [--json] [--exact] [--target SIZE] DATASET
+ncdu-zfs [flags] placement [--json] POOL
 ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL
 ```
 
@@ -166,7 +167,7 @@ ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL
 | `--zdb-timeout DUR` | `12h` | Per `zdb` command, subject to [shorter limits](#inspection-limits). |
 | `--record DIR` / `--replay DIR` | Off | [Capture or reuse command results](#record-and-replay). |
 | `--help` / `--version` | Off | Show usage or build version. Try `snapshots --help` or `metadata --help`. |
-| `--json` | Text | All four subcommands: output one JSON object. |
+| `--json` | Text | All report commands: output one JSON object. |
 | `--exact` | Off | `snapshots`: measure all unblocked prefixes instead of sampling long curves. |
 | `--target SIZE` | None | `snapshots`: search for the minimum range meeting this size. |
 | `--run` | Off | `metadata`: start the pool traversal without a prompt. Elapsed time and any `zdb` estimate go to terminal stderr only. |
@@ -195,6 +196,7 @@ The rankings here cover `tank/snaptest2`, but the 4.57 GiB allocated figure cove
 | `report` | Top ten by `top_by_used`, `top_by_usedbysnapshots` and `top_snapshots_by_unique` within the selected subtree. `pools` still describes whole pools; `arc` is host-wide. No pools gives an empty `pools` array. Check `warnings` when present. |
 | `files` | Starts the walk immediately. `total`, ten largest top-level entries in `top` and regular-file histogram `file_size_upper_bytes`. **Check `incomplete` even on exit 0.** `error_count` counts diagnostic lines; `stderr_sample` can contain paths. |
 | `snapshots` | One dataset. `points[].n` counts oldest snapshots, `reclaim` is cumulative, `marginal` is HELD. Inspect `sampled` and any `blocker`. `--exact` requests all unblocked prefixes. `--target` accepts positive bytes or binary sizes such as `1.5GiB`, not percentages. Look for `minimum` to tell whether the target was reached. Never execute `command_not_executed` automatically. |
+| `placement` | [Live dataset metadata placement](INSPECTION.md#metadata-placement). Starts heavy reads immediately, except on pools without a special class. Check `partial` even on exit 0. Not available with `--record` or `--replay`. |
 | `metadata` | Preview or cache by default. Check `source` and `warning` before looking for `metadata` or `sizing`. `--run` starts heavy I/O immediately. `--from FILE` reads an existing capture offline. [Details](INSPECTION.md#pool-metadata) |
 
 ### Top-level JSON keys
@@ -206,9 +208,10 @@ An omitted key differs from a key with a `null` value. Durations ending in `_ns`
 | `report` | `version`, `pools`, `top_by_used`, `top_by_usedbysnapshots`, `top_snapshots_by_unique`, `arc` | `warnings` |
 | `files` | `incomplete`, `error_count`, `stderr_sample`, `dataset`, `guid`, `completed`, `duration_ns`, `total`, `files`, `inodes`, `recordsize`, `special_small_blocks`, `file_size_upper_bytes`, `top` | None |
 | `snapshots` | `dataset`, `total`, `sampled`, `points`, `usedbysnapshots`, `gap` | `blocker`, `target`, `minimum`, `command_not_executed` |
+| `placement` | `pool`, `special_vdev_ids`, `special_create_txg`, `started_at`, `finished_at`, `duration_ns`, `bytes`, `estimated`, `partial`, `datasets`, `traversal_metadata`, `traversal_finished_at`, `coverage_pct` | `warning` |
 | `metadata` | `pool`, `source` | `host`, `command`, `warning`, `cache_age_ns`, `started_at`, `finished_at`, `duration_ns` and analysis fields below |
 
-`started_at` and `finished_at` are RFC 3339 timestamps for the `zdb` command. `duration_ns` measures that command in nanoseconds, excluding preliminary queries. Missing timing data is omitted, including for `--from`. Older caches still load. Live progress is not part of JSON, recordings or cache files.
+For `metadata`, `started_at` and `finished_at` are RFC 3339 timestamps for the `zdb` command. `duration_ns` measures that command in nanoseconds, excluding preliminary queries. Missing timing data is omitted, including for `--from`. Older caches still load. Live progress is not part of JSON, recordings or cache files.
 
 When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncdu-zfs` under root's home, ignoring inherited `HOME` and `XDG_CACHE_HOME`. This includes metadata, census, blocks, evidence and rebuild data. The `metadata` command reports the location on stderr after saving. To keep your own cache, run `ncdu-zfs --sudo metadata --run POOL` from your account. `--sudo` uses `sudo -n`, not `doas`. See [pool metadata](INSPECTION.md#pool-metadata).
 
@@ -218,6 +221,16 @@ When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncd
 - Breakdown: `types_by_asize`, `types_by_blocks`, `levels_by_asize`, `levels_by_blocks`.
 - Sizing: `special`, `special_metadata_asize`, `special_metadata_mirror`, `max_copies`, `copies_assumed`, `ashift`, `ashift_assumed`, `sizing`, `how`.
 - Optional context: `special_source`, `notes`, `warnings`.
+
+### Placement JSON
+
+`placement --json POOL` returns one object. `started_at` and `finished_at` are RFC 3339 timestamps for the placement run after planning. `duration_ns` spans the run, not the sum of concurrent command times.
+
+- `special_vdev_ids` lists active top-level IDs. Empty means no traversal: `datasets` is empty, `bytes` is `null` and `warning` explains why. `special_create_txg` is the earliest active creation TXG, or `0` if unknown.
+- `datasets[]` has `name`, `bytes`, `estimated`, `partial`, `types` and optional `unavailable`. It sorts by descending `bytes.normal`, then name, with missing results last. An unavailable dataset has `types: null`, including datasets that appeared, disappeared or changed identity between listings.
+- `types[]` has `type` (`dnodes`, `directories`, `file_indirect`, `zvol_indirect`, `other`), `population`, `sampled`, `bytes`, `estimated` and optional `unavailable`. Counts are exact object counts. `sampled` includes the largest objects [read without extrapolation](INSPECTION.md#metadata-placement). Empty populations are omitted. A failed group has no usable sample (`sampled: 0`). For invalid pointer output, `unavailable` identifies the check and, when known, the expected object ID from the table. It never includes raw printer text.
+- At every level, `bytes` is `null` when unavailable. Otherwise `total = special + normal + other_vdev` and `normal = normal_before + normal_since + normal_unknown`. `normal_since` includes the boundary. `normal_unknown` holds the normal bytes when the boundary is unknown. `other_vdev` includes unresolved and non-normal, non-special classes. `estimated` applies to the entire split; `false` means exact for the included groups. `partial` means the subtotal omits unavailable groups.
+- `traversal_metadata` and `traversal_finished_at` identify the latest cached pool-wide metadata byte count and timestamp, or `null`. `coverage_pct` is `100 * bytes.total / traversal_metadata`, or `null` without both values and a positive denominator. It inherits the live subtotal's estimate and completeness. `warning` can also indicate an unreadable traversal cache.
 
 ### Record and replay
 
@@ -268,6 +281,7 @@ These ceilings apply to [live reads](INSPECTION.md), not the memory or disk I/O 
 
 | Action | Time ceiling | Stream | Line | Additional limits | Cache |
 | --- | --- | --- | --- | --- | --- |
+| `M` → `p` / `placement` | 3 min per dataset table and per type, `-C` 30 s | 2 GiB per table or type, 8 GiB for zvol trees, `-C` 4 MiB | Table 4 KiB, others 64 KiB | The 2 GiB cap usually stops a table first (roughly 25 to 28 million objects at 76 to 85 bytes per row). Hard ceiling: 32 million objects. [Per-type sample limits](INSPECTION.md#metadata-placement), up to 3 commands at once | 16 MiB each for partial and complete |
 | `M` / `metadata --run` (`-Lbbbs`) | `--zdb-timeout` | 4 MiB raw stdout | 64 KiB | Save filtered tables and a separate header | 4 MiB per file on read |
 | `E` → `c`, `u`, `l`, `b`, `f` | 30 s | 4 MiB | 64 KiB | Labels on verified members only; feature IDs from the MOS directory | 4 MiB |
 | `E` → `z`, `Z` | 30 s | 4 MiB | 4 KiB | 16,384 intent-log records | 4 MiB |

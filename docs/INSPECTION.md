@@ -78,6 +78,29 @@ Use `ncdu-zfs --sudo metadata --run tank` from your own account to keep the resu
 | How large a special mirror might I need? | Compare low and high estimates at a threshold of zero for metadata alone, then 4, 8, 16, 32, 64 or 128 KiB for small blocks. The model divides projected use by 0.75 and rounds up for usable capacity. Raw two- and three-way sizes include the mirror copies. These are estimates, not current placement. |
 | How many blocks are small? | `B` reads an existing local capture only. Tab cycles bytes, counts and cumulative bytes. LSIZE is logical, PSIZE physical and ASIZE allocated. The marker is the selected dataset's `special_small_blocks` policy on a **pool-wide** distribution. |
 
+## Metadata placement
+
+After adding a special vdev, use `M` then `p` to see which live datasets still have metadata on normal vdevs. Open a cached result or review the commands and press Enter twice. `r` prepares a fresh plan. Esc cancels a read or returns to `M`.
+
+**The CLI starts the read immediately.** It can take hours and transfer many GiB over SSH. Elapsed time and datasets done/total appear on terminal stderr, never in the JSON stream. Use Ctrl-C to cancel.
+
+```sh
+./ncdu-zfs placement tank
+./ncdu-zfs --ssh user@storage --sudo placement --json tank
+```
+
+Without a special class there is no dataset traversal. Otherwise ncdu-zfs joins `zpool status -g` to `zdb -U CACHE -P -C POOL` by top-level GUID. It reads each live filesystem and volume with `-P -dd DATASET`, then `-P -dddddbbbbbb DATASET OBJECT...` with IDs from that table. Both use the same `-U CACHE`. The root operand is `POOL/`, never the bare pool name. For numeric-looking direct children such as `tank/123`, placement uses `-P -N -dd POOL/OBJSET` and `-P -N -dddddbbbbbb POOL/OBJSET OBJECT...`. `OBJSET` is the nonzero decimal ID from `zfs list`, not the child name. Both reads check the printed name and ID. The traversal-only sudo entries above do **not** grant these commands. Placement is unavailable in record or replay mode.
+
+Each `zdb` invocation reopens the pool. Placement batches up to 3,000 IDs, allowing at most 32 KiB for the quoted ID arguments. On a file-backed OpenZFS 2.2.2 test pool, one 64-directory read took 1.54 seconds and one 3,000-directory read took 3.07 seconds. The latter replaced 47 calls within the same three-minute group limit. Times depend on pool layout, load and object sizes.
+
+Read the pool subtotal first, then datasets in descending order of normal metadata ASIZE. **Before** means logical birth TXG below the earliest active special `create_txg`. **Since** includes that TXG. A nonzero value can indicate spill, not proof of a cause. If an active special has no known creation TXG, the split is unknown. Removed, removing, log, dedup-class and unrecognized vdevs are not counted as normal. This describes the current topology, not the history of removed devices.
+
+- Object 0 (dnode blocks) and zvol trees are read in full within [limits](REFERENCE.md#inspection-limits). Directories up to 3,000, multi-level plain files up to 300 and other objects up to 300 are read in full. For larger groups, the largest 300 directories or 30 files or other objects by `-dd` disk charge (`dsize`, lower ID first for ties) are always read. A fixed-seed reservoir samples the remaining 2,700 or 270 slots uniformly without replacement, separately per dataset and type.
+- `sampled/eligible` counts objects, not blocks. In an **estimated** group with `k` guaranteed objects, each bucket equals their measured bytes plus the sampled remainder's bytes times `(eligible - k) / (sampled - k)`, rounded to the nearest byte. Any subtotal containing an estimate is estimated. Disk charge is not metadata size, so the remainder can still be skewed. **Exact** means all eligible objects in the stated group, not an atomic pool measurement.
+- Every printed DVA contributes its ASIZE, including extra copies, gang and repeated dedup references. Mirror members aren't additional DVAs. Holes, embedded and redacted pointers contribute no allocated bytes. Plain-file, zvol and generic data L0 blocks are excluded as in `metadata`. On encrypted trees with three or more levels, `zdb` can print all pointers but no segments. Placement then requires matching encrypted leaf and indirect MAC fill at every level. Visible spill pointers count with their sampled object. Single-level plain files and their spills are outside the sample; older printers omit spills.
+- **Coverage** compares the live subtotal with the latest cached `metadata` traversal for this pool GUID and host. It never launches that traversal. Snapshot-only blocks, pool internals, objset roots and accounting objects with negative IDs are outside the walk. Class allocations also include data and can lag on pools with log spacemaps. Shared references, sampling and different read times can push coverage above 100%.
+- A failed table or pointer group is **unavailable**, not zero. A dataset that appears, disappears or changes identity during inspection is also unavailable. Partial subtotals exclude those datasets and groups. A pool identity or topology change invalidates the whole read. The cache stores partial and complete runs separately, with names and summaries only. `M` then `p` opens the more recent result, marked **partial** when incomplete. A later complete run takes precedence.
+
 ## Block inspector
 
 Select a filesystem, zvol, snapshot or scanned file or folder and press `i`. Use Tab / Shift+Tab, → / ← or a numbered tab. Scroll with [movement keys](REFERENCE.md#browser). Esc, `q` or `i` cancels an active read or closes the inspector. Use at least 18 terminal rows to confirm a plan.
@@ -90,6 +113,8 @@ Select a filesystem, zvol, snapshot or scanned file or folder and press `i`. Use
 | `4` | Placement | Top-level vdev classes for data versus metadata. Extra copies are not mirror members. |
 | `5` | Age | Birth transaction groups (TXGs), not wall-clock age. Old blocks aren't necessarily shared. |
 | `6` | Objects | [Object count and retained lists](#objects). Not available on Files rows. |
+
+After truncation or discard, the block inspector counts holes beyond the current end of the object in both `Holes` and `Pointers`, without adding allocated bytes.
 
 For a new block inspection, open `2`. If cached, `r` requests a new sizing plan. Page Down through **all** commands, then press Enter twice. This checks the topology (`-C`) and sizes objects (`-dd`). Review the selected object IDs and pointer estimate. Press Enter twice again to read the listed pointer batches (`-dddddbbbbbb`).
 

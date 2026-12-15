@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gcs8/ncdu-zfs/internal/block"
 	"github.com/gcs8/ncdu-zfs/internal/zfs"
 )
 
@@ -67,14 +68,6 @@ func top(rows []Offender, key func(Offender) int64) []Offender {
 	return sorted[:min(len(sorted), 5)]
 }
 
-func nonMetadata(t string) bool {
-	switch t {
-	case "ZFS plain file", "zvol object", "other uint8[]", "other uint64[]", "other ZAP":
-		return true
-	}
-	return false
-}
-
 // Partition each type once. A type with no breakdown is all L0; a
 // breakdown may omit L0 if all the leaf blocks are embedded.
 func (m *Metadata) classify(z *zfs.ZDB, plan *mirrorPlan) error {
@@ -108,14 +101,14 @@ func (m *Metadata) classify(z *zfs.ZDB, plan *mirrorPlan) error {
 			leaf.Level = "L0"
 			r.Levels = []zfs.TypeRow{leaf}
 		}
-		if nonMetadata(r.Type) {
+		if block.HasDataLeaves(r.Type) {
 			total.Type += " (indirect)"
 		}
 		eligible := r.Type != "ZIL intent log" && !(dedup && (strings.HasPrefix(r.Type, "DDT") || strings.HasPrefix(r.Type, "FDT")))
 		for _, row := range r.Levels {
 			kind := specialMetadata
 			switch {
-			case row.Level == "L0" && nonMetadata(row.Type):
+			case row.Level == "L0" && block.HasDataLeaves(row.Type):
 				if row.ASize > total.ASize || row.Count > total.Blocks {
 					return fmt.Errorf("inconsistent L0 for %q", r.Type)
 				}
