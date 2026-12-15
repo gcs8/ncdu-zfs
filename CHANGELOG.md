@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [1.0.0-rc.4](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.4) (2026-12-15)
 
 - The block inspector now accepts freed holes beyond the end of a truncated file or trimmed volume and includes them in the hole and pointer counts.
 - `placement [--json] POOL` and `M` → `p` show metadata on special and normal vdevs by live dataset and type, including how much predates the special class. The report labels estimates, sample sizes and coverage against a cached metadata traversal. [#68](https://github.com/gcs8/ncdu-zfs/issues/68)
