@@ -4,7 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh
 #   fetch -qo - https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh
 #
-# Run it again to update. Options (after `sh -s --` when piped):
+# Run it again to update; it never replaces a newer installed version unless
+# --version is given. Options (after `sh -s --` when piped):
 #   --pre            include release candidates
 #   --version V      install exactly V (for example 1.0.0-rc.2)
 #   --dir DIR        install into DIR
@@ -16,16 +17,52 @@ set -eu
 repo=gcs8/ncdu-zfs
 pre=0
 version=
+explicit=0
 dir=
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 
+usage() {
+  cat <<'EOF'
+Usage: install.sh [--pre] [--version V] [--dir DIR]
+  --pre        include release candidates
+  --version V  install exactly V (for example 1.0.0-rc.2)
+  --dir DIR    install into DIR
+Run it again to update. It never replaces a newer installed version unless
+--version is given.
+EOF
+}
+
+# newer A B: succeed if version A has higher precedence than B (SemVer).
+newer() {
+  awk -v a="$1" -v b="$2" '
+    function id(x, y) {
+      if (x ~ /^[0-9]+$/ && y ~ /^[0-9]+$/) return (x + 0 > y + 0) - (x + 0 < y + 0)
+      if (x ~ /^[0-9]+$/) return -1
+      if (y ~ /^[0-9]+$/) return 1
+      return (x > y) - (x < y)
+    }
+    BEGIN {
+      na = split(a, A, "-"); nb = split(b, B, "-")
+      split(A[1], x, "."); split(B[1], y, ".")
+      for (i = 1; i <= 3; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0)
+      if (na == 1 || nb == 1) exit !(na == 1 && nb > 1)
+      n = split(A[2], p, "."); m = split(B[2], q, ".")
+      for (i = 1; i <= n && i <= m; i++) if ((c = id(p[i], q[i])) != 0) exit !(c > 0)
+      exit !(n > m)
+    }'
+}
+
 while [ "$#" -gt 0 ]; do
   case $1 in
     --pre) pre=1 ;;
-    --version) [ "$#" -ge 2 ] || die "--version needs a value"; version=${2#v}; shift ;;
-    --dir) [ "$#" -ge 2 ] || die "--dir needs a value"; dir=$2; shift ;;
-    -h|--help) sed -n '2,13p' "$0" 2>/dev/null || true; exit 0 ;;
+    --version)
+      if [ "$#" -lt 2 ] || [ -z "${2#v}" ]; then die "--version needs a value"; fi
+      version=${2#v}; explicit=1; shift ;;
+    --dir)
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then die "--dir needs a value"; fi
+      dir=$2; shift ;;
+    -h|--help) usage; exit 0 ;;
     *) die "unknown option: $1" ;;
   esac
   shift
@@ -90,6 +127,12 @@ if [ "$current" = "v$version" ]; then
   echo "ncdu-zfs v$version is already installed in $dir"
   exit 0
 fi
+if [ "$explicit" = 0 ] && printf '%s\n' "${current#v}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' &&
+  newer "${current#v}" "$version"; then
+  echo "ncdu-zfs $current in $dir is newer than v$version; nothing changed. Use --version to choose a release."
+  exit 0
+fi
+[ ! -d "$dir/ncdu-zfs" ] || die "$dir/ncdu-zfs is a directory; nothing installed"
 
 archive=ncdu-zfs_${version}_${platform}.tar.gz
 url=https://github.com/$repo/releases/download/v$version
