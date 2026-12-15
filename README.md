@@ -14,22 +14,41 @@ Builds are available for **Linux amd64/arm64 and FreeBSD amd64 only**. There are
 
 | Storage host | If running on the host |
 | --- | --- |
-| TrueNAS SCALE | Use the Linux build in your home directory. The appliance manages the root filesystem. **Don't install into `/usr`.** A read-only admin account with shell access works for normal views. Leave sudo off unless you need privileged reads such as opt-in `zdb` inspection. See [privileged reads](docs/INSPECTION.md#passwordless-sudo). |
-| TrueNAS CORE | Use FreeBSD amd64 in a persistent home directory or connect over SSH. |
-| QuantaStor | Use the Linux build on this Ubuntu-based appliance. `qadmin` works for normal views. With `cachefile=none`, live `zdb` views are unavailable. You can still browse and run reports. |
+| TrueNAS SCALE | Install as root to `/root/bin` ([Install](#install)). The appliance manages the rest of the root filesystem: **don't install into `/usr`**, and `/home` doesn't allow running programs. A read-only admin account with shell access works for normal views. Leave sudo off unless you need privileged reads such as opt-in `zdb` inspection. See [privileged reads](docs/INSPECTION.md#passwordless-sudo). |
+| TrueNAS CORE | Install as root to `/root/bin` ([Install](#install)), or connect over SSH. |
+| QuantaStor | Install to `/usr/local/bin` with `sudo` ([Install](#install)). `qadmin` works for normal views. With `cachefile=none`, live `zdb` views are unavailable. You can still browse and run reports. |
 | Proxmox VE | Use Linux amd64 on the node that owns the pool, not inside a guest. A node with no visible pools reports `No ZFS pools found.` |
 | Linux | Use the matching Linux build where `zfs list` and `zpool list` work. |
 | FreeBSD | Use FreeBSD amd64 with the host's ZFS tools. |
 
 ## Install
 
-Run this on the machine that will run ncdu-zfs. Run it again later to update.
+Paste the line for your system on the machine that will run ncdu-zfs. **Run the same line again to update.** These lines include release candidates (`--pre`); for stable releases only, end the line with `| sh` instead of `| sh -s -- --pre`.
+
+**TrueNAS CORE or FreeBSD, as root.** Works from `csh`. Installs to `/root/bin`, which root's PATH already includes:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh
+fetch -qo - https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh -s -- --pre
 ```
 
-On FreeBSD or TrueNAS CORE without `curl`, use `fetch -qo - https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh`. For release candidates, end the command with `sh -s -- --pre` instead of `sh`. Once a release candidate is installed, updates follow newer release candidates.
+**TrueNAS SCALE, as root.** Installs to `/root/bin`. The second line adds it to root's `zsh` PATH once; open a new shell afterwards:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh -s -- --pre
+grep -qF 'path+=(/root/bin)' /root/.zshrc || echo 'path+=(/root/bin)' >> /root/.zshrc
+```
+
+**QuantaStor, as `qadmin`.** Installs to `/usr/local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sudo sh -s -- --pre
+```
+
+**Proxmox VE or other Linux.** As root, it installs to `/usr/local/bin`. As a normal user, it installs to `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh -s -- --pre
+```
 
 The script picks the build for `uname -sm` and checks the archive against the release's `SHA256SUMS` before running anything from it. It replaces the binary in one step and installs to:
 
