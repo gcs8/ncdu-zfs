@@ -175,10 +175,9 @@ func TestMetadataRouting(t *testing.T) {
 	}
 }
 
-func TestOtherZAPMetadata(t *testing.T) {
-	// OpenZFS 2.2.2 block table and histogram with the directory ZAP
-	// relabeled as other ZAP. The accounting and printed total are unchanged.
-	data, err := os.ReadFile("../../testdata/zdb/other-zap.txt")
+func parseZAPFixture(t *testing.T, name string) *zfs.ZDB {
+	t.Helper()
+	data, err := os.ReadFile("../../testdata/zdb/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,6 +185,25 @@ func TestOtherZAPMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return z
+}
+
+func TestPausedScrubMetadata(t *testing.T) {
+	z := parseZAPFixture(t, "paused-scrub.txt")
+	if z.Metadata == nil || z.Metadata.ASize != 1_310_720 {
+		t.Fatalf("unexpected Metadata Total: %+v", z.Metadata)
+	}
+	m, err := AnalyzeMetadata(z, zfs.Capture{Ashift: 9}, "zdb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Computed != z.Metadata.ASize {
+		t.Errorf("computed %d bytes, zdb reported %d", m.Computed, z.Metadata.ASize)
+	}
+}
+
+func TestOtherZAPMetadata(t *testing.T) {
+	z := parseZAPFixture(t, "other-zap.txt")
 	m, err := AnalyzeMetadata(z, zfs.Capture{Ashift: 12}, "zdb")
 	if err != nil {
 		t.Fatal(err)

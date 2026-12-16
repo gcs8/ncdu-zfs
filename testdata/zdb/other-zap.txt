@@ -1,3 +1,4 @@
+# SYNTHETIC: OpenZFS 2.2.2 directory ZAP relabeled as other ZAP; all counts and sizes are unchanged.
 	bp count:                   262
 	ganged count:                 0
 	bp logical:             5797888      avg:  22129
