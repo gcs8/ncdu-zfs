@@ -1,0 +1,120 @@
+# OpenZFS 2.2.2: zdb -P -Lbbbs on a version=10 pool after pausing a scrub and syncing.
+# The scan queue is an other ZAP. Pool and file vdev names replaced; numbers unchanged.
+
+Traversing all blocks ...
+
+
+	bp count:                 12092
+	ganged count:                 0
+	bp logical:          1577089024      avg: 130424
+	bp physical:         1573526016      avg: 130129     compression:   1.00
+	bp allocated:        1574268416      avg: 130190     compression:   1.00
+	bp deduped:                   0    ref>1:      0   deduplication:   1.00
+	bp cloned:                    0    count:      0
+	Normal class:        1574268416     used: 39.10%
+	Embedded log class              0     used:  -nan%
+	Dittoed blocks on same vdev: 92
+
+Blocks	LSIZE	PSIZE	ASIZE	  avg	 comp	%Total	Type
+     -	    -	    -	    -	    -	    -	     -	unallocated
+     2	32768	 4096	12288	 6144	 8.00	  0.00	object directory
+     1	  512	  512	 1536	 1536	 1.00	  0.00	object array
+     1	16384	 1536	 4608	 4608	10.67	  0.00	packed nvlist
+     -	    -	    -	    -	    -	    -	     -	packed nvlist size
+     1	16384	 1024	 3072	 3072	16.00	  0.00	bpobj
+     -	    -	    -	    -	    -	    -	     -	bpobj header
+     -	    -	    -	    -	    -	    -	     -	SPA space map header
+    15	245760	19968	59904	 3993	12.31	  0.00	SPA space map
+     -	    -	    -	    -	    -	    -	     -	ZIL intent log
+     2	262144	 9216	18432	 9216	28.44	  0.00	    L5 DMU dnode
+     2	262144	 9216	18432	 9216	28.44	  0.00	    L4 DMU dnode
+     2	262144	 9216	18432	 9216	28.44	  0.00	    L3 DMU dnode
+     2	262144	 9216	18432	 9216	28.44	  0.00	    L2 DMU dnode
+     3	393216	13824	32256	10752	28.44	  0.00	    L1 DMU dnode
+     9	147456	10752	28160	 3128	13.71	  0.00	    L0 DMU dnode
+    20	1589248	61440	134144	 6707	25.87	  0.01	DMU dnode
+     3	 3072	 1536	 3584	 1194	 2.00	  0.00	DMU objset
+     -	    -	    -	    -	    -	    -	     -	DSL directory
+     3	 1536	 1536	 4608	 1536	 1.00	  0.00	DSL directory child map
+     2	 1024	 1024	 3072	 1536	 1.00	  0.00	DSL dataset snap map
+     3	 1536	 1536	 4608	 1536	 1.00	  0.00	DSL props
+     -	    -	    -	    -	    -	    -	     -	DSL dataset
+     -	    -	    -	    -	    -	    -	     -	ZFS znode
+     -	    -	    -	    -	    -	    -	     -	ZFS V0 ACL
+     1	131072	 5120	10240	10240	25.60	  0.00	    L2 ZFS plain file
+    12	1572864	521728	1043456	86954	 3.01	  0.07	    L1 ZFS plain file
+ 12000	1572864000	1572864000	1572864000	131072	 1.00	 99.91	    L0 ZFS plain file
+ 12013	1574567936	1573390848	1573917696	131017	 1.00	 99.98	ZFS plain file
+     3	 1536	 1536	 3072	 1024	 1.00	  0.00	ZFS directory
+     2	 1024	 1024	 2048	 1024	 1.00	  0.00	ZFS master node
+     2	 1024	 1024	 2048	 1024	 1.00	  0.00	ZFS delete queue
+     -	    -	    -	    -	    -	    -	     -	zvol object
+     -	    -	    -	    -	    -	    -	     -	zvol prop
+     -	    -	    -	    -	    -	    -	     -	other uint8[]
+     -	    -	    -	    -	    -	    -	     -	other uint64[]
+     1	  512	  512	 1536	 1536	 1.00	  0.00	other ZAP
+     -	    -	    -	    -	    -	    -	     -	persistent error log
+     1	131072	 5632	16896	16896	23.27	  0.00	SPA history
+     -	    -	    -	    -	    -	    -	     -	SPA history offsets
+     -	    -	    -	    -	    -	    -	     -	Pool properties
+     -	    -	    -	    -	    -	    -	     -	DSL permissions
+     -	    -	    -	    -	    -	    -	     -	ZFS ACL
+     -	    -	    -	    -	    -	    -	     -	ZFS SYSACL
+     -	    -	    -	    -	    -	    -	     -	FUID table
+     -	    -	    -	    -	    -	    -	     -	FUID table size
+     -	    -	    -	    -	    -	    -	     -	DSL dataset next clones
+     -	    -	    -	    -	    -	    -	     -	scan work queue
+     -	    -	    -	    -	    -	    -	     -	ZFS user/group/project used
+     -	    -	    -	    -	    -	    -	     -	ZFS user/group/project quota
+     -	    -	    -	    -	    -	    -	     -	snapshot refcount tags
+     -	    -	    -	    -	    -	    -	     -	DDT ZAP algorithm
+     -	    -	    -	    -	    -	    -	     -	DDT statistics
+     -	    -	    -	    -	    -	    -	     -	System attributes
+     -	    -	    -	    -	    -	    -	     -	SA master node
+     -	    -	    -	    -	    -	    -	     -	SA attr registration
+     -	    -	    -	    -	    -	    -	     -	SA attr layouts
+     -	    -	    -	    -	    -	    -	     -	scan translations
+     -	    -	    -	    -	    -	    -	     -	deduplicated block
+     -	    -	    -	    -	    -	    -	     -	DSL deadlist map
+     -	    -	    -	    -	    -	    -	     -	DSL deadlist map hdr
+     -	    -	    -	    -	    -	    -	     -	DSL dir clones
+     -	    -	    -	    -	    -	    -	     -	bpobj subobj
+     1	131072	 4608	13824	13824	28.44	  0.00	    L1 deferred free
+    15	345088	25088	75264	 5017	13.76	  0.00	    L0 deferred free
+    16	476160	29696	89088	 5568	16.03	  0.01	deferred free
+     -	    -	    -	    -	    -	    -	     -	dedup ditto
+     3	 1536	 1536	 4608	 1536	 1.00	  0.00	other
+     2	262144	 9216	18432	 9216	28.44	  0.00	    L5 Total
+     2	262144	 9216	18432	 9216	28.44	  0.00	    L4 Total
+     2	262144	 9216	18432	 9216	28.44	  0.00	    L3 Total
+     3	393216	14336	28672	 9557	27.43	  0.00	    L2 Total
+    16	2097152	540160	1089536	68096	 3.88	  0.07	    L1 Total
+ 12067	1573812224	1572943872	1573094912	130363	 1.00	 99.93	    L0 Total
+ 12092	1577089024	1573526016	1574268416	130190	 1.00	100.00	Total
+    73	3747328	630784	1310720	17955	 5.94	  0.08	Metadata Total
+
+Block Size Histogram
+
+block	psize			lsize			  asize
+size	Count	Size	Cum.	Count	Size	Cum.	Count	Size	Cum.
+512	24	12288	12288	20	10240	10240	0	0	0
+1024	38	49152	61440	4	4096	14336	24	32256	32256
+2048	3	7168	68608	0	0	14336	18	51200	83456
+4096	15	71680	140288	0	0	14336	22	104448	187904
+8192	0	0	140288	0	0	14336	14	139264	327168
+16384	0	0	140288	41	671744	686080	2	33792	360960
+32768	12	521728	662016	0	0	686080	0	0	360960
+65536	0	0	662016	0	0	686080	12	1043456	1404416
+131072	12000	1572864000	1573526016	12027	1576402944	1577089024	12000	1572864000	1574268416
+262144	0	0	1573526016	0	0	1577089024	0	0	1574268416
+524288	0	0	1573526016	0	0	1577089024	0	0	1574268416
+1048576	0	0	1573526016	0	0	1577089024	0	0	1574268416
+2097152	0	0	1573526016	0	0	1577089024	0	0	1574268416
+4194304	0	0	1573526016	0	0	1577089024	0	0	1574268416
+8388608	0	0	1573526016	0	0	1577089024	0	0	1574268416
+16777216	0	0	1573526016	0	0	1577089024	0	0	1574268416
+
+                            capacity   operations   bandwidth  ---- errors ----
+description                used avail  read write  read write  read write cksum
+tank                     1.47G 2.28G    66     0 1.18M     0     0     0     0
+  file-vdev  1.47G 2.28G    66     0 1.18M     0     0     0     0

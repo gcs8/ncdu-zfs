@@ -167,11 +167,60 @@ func TestMetadataRouting(t *testing.T) {
 		z.Total.ASize += r.ASize
 	}
 	m, err := AnalyzeMetadata(z, zfs.Capture{Ashift: 12}, "zdb")
-	// Only dnode, ZIL and DDT count in Metadata Total. On special:
-	// dnode, plus possibly "other" and deferred frees, not ZIL or DDT.
-	if err != nil || m.Computed != 3*16384 || m.Eligible != (Range{16384, 3 * 16384}) ||
-		m.Footprint != (Range{4096, 9 * 4096}) || len(m.Warnings) != 4 || len(m.Notes) != 1 {
+	// Only dnode, other ZAP, ZIL and DDT count in Metadata Total. On special:
+	// dnode and other ZAP, plus possibly "other" and deferred frees, not ZIL or DDT.
+	if err != nil || m.Computed != 4*16384 || m.Eligible != (Range{2 * 16384, 4 * 16384}) ||
+		m.Footprint != (Range{2 * 4096, 12 * 4096}) || len(m.Warnings) != 4 || len(m.Notes) != 1 {
 		t.Fatal(m, err)
+	}
+}
+
+func parseZAPFixture(t *testing.T, name string) *zfs.ZDB {
+	t.Helper()
+	data, err := os.ReadFile("../../testdata/zdb/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := zfs.ParseZDB(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return z
+}
+
+func TestPausedScrubMetadata(t *testing.T) {
+	z := parseZAPFixture(t, "paused-scrub.txt")
+	if z.Metadata == nil || z.Metadata.ASize != 1_310_720 {
+		t.Fatalf("unexpected Metadata Total: %+v", z.Metadata)
+	}
+	m, err := AnalyzeMetadata(z, zfs.Capture{Ashift: 9}, "zdb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Computed != z.Metadata.ASize {
+		t.Errorf("computed %d bytes, zdb reported %d", m.Computed, z.Metadata.ASize)
+	}
+}
+
+func TestOtherZAPMetadata(t *testing.T) {
+	z := parseZAPFixture(t, "other-zap.txt")
+	m, err := AnalyzeMetadata(z, zfs.Capture{Ashift: 12}, "zdb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Computed != 2203648 || m.Computed != m.Bytes || m.Eligible != (Range{2203648, 2314240}) || m.Sizing[0].Used != (Range{1179648, 5713920}) {
+		t.Errorf("computed %d reported %d eligible %+v used %+v", m.Computed, m.Bytes, m.Eligible, m.Sizing[0].Used)
+	}
+	// 532480 leaf bytes plus 8192 indirect bytes, second only to dnodes.
+	for _, ranking := range [][]Offender{m.BySize, m.ByCount} {
+		if len(ranking) < 2 || ranking[1] != (Offender{"other ZAP", "", 540672, 35}) {
+			t.Errorf("type ranking: %+v", ranking)
+		}
+	}
+	for _, ranking := range [][]Offender{m.LevelsBySize, m.LevelsByCount} {
+		if len(ranking) < 2 || ranking[1] != (Offender{"other ZAP", "L0", 532480, 34}) {
+			t.Errorf("level ranking: %+v", ranking)
+		}
 	}
 }
 

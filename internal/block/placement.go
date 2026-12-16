@@ -15,7 +15,7 @@ const maxPlacementObjects = 32_000_000
 // HasDataLeaves is shared with the pool-wide metadata traversal.
 func HasDataLeaves(kind string) bool {
 	switch kind {
-	case File, Volume, "other uint8[]", "other uint64[]", "other ZAP":
+	case File, Volume, "other uint8[]", "other uint64[]":
 		return true
 	}
 	return false
