@@ -419,10 +419,9 @@ func (d *Decoder) Line(row []byte) error {
 			return nil
 		}
 		if d.Measurement != nil {
-			d.Measurement.add(p, d.obj, false)
-		} else {
-			return d.Summary.add(p, d.obj.Kind == Directory, false)
+			return d.Measurement.add(p, d.obj, false)
 		}
+		return d.Summary.add(p, d.obj.Kind == Directory, false)
 	default:
 		return d.reject("unexpected object framing")
 	}
@@ -454,8 +453,7 @@ func (d *Decoder) bonus(row []byte) error {
 			return nil
 		}
 		if d.Measurement != nil {
-			d.Measurement.add(p, d.obj, true)
-			return nil
+			return d.Measurement.add(p, d.obj, true)
 		}
 		return d.Summary.add(p, false, true)
 	}

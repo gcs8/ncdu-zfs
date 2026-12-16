@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Use `--zdb-output-limit SIZE` to change the placement output cap per table or type. The defaults remain 2 GiB, or 8 GiB for zvol trees. `Incomplete` shows the byte cap and how to raise it. For these overruns the JSON and cache `unavailable` message now includes the cap, for example `output limit (67108864 bytes)`.
+
 ## [1.0.0-rc.5](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.5) (2026-12-15)
 
 - `placement` now ranks datasets by metadata on normal vdevs, summarizes smaller amounts and flags possible spill. Use `--all` for every row or `--detail` for per-type counts. In `M` → `p`, Enter opens a row, Esc returns and `a` toggles all rows. JSON is unchanged.

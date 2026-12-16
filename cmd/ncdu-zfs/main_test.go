@@ -470,10 +470,15 @@ status) printf 'config:\n\tNAME STATE\n\ttank ONLINE\n\t  43 ONLINE\n';;
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	for _, args := range [][]string{{"placement", "tank"}, {"placement", "--all", "tank"}, {"placement", "--detail", "tank"}} {
+	for _, args := range [][]string{{"--zdb-output-limit", "16GiB", "placement", "tank"}, {"--zdb-output-limit", "1024", "placement", "tank"}, {"placement", "tank"}, {"placement", "--all", "tank"}, {"placement", "--detail", "tank"}} {
 		out.Reset()
 		if err := run(t.Context(), args, &out); err != nil || !strings.Contains(out.String(), "No active special") {
 			t.Fatal(args, out.String(), err)
+		}
+	}
+	for _, size := range []string{"0", "-1", "bad", "8EiB"} {
+		if err := run(t.Context(), []string{"--zdb-output-limit", size, "placement", "tank"}, &out); err == nil {
+			t.Errorf("accepted invalid limit %q", size)
 		}
 	}
 	for _, args := range [][]string{{"placement", "--all", "--detail", "tank"}, {"--zdb-timeout", "0s", "placement", "tank"}} {

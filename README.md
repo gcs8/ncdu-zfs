@@ -157,7 +157,7 @@ ncdu-zfs metadata --run tank
 ncdu-zfs placement tank
 ```
 
-Use `placement --all tank` for every row or `placement --detail tank` for per-type counts. If a group times out, try `ncdu-zfs --zdb-timeout 15m placement tank`. The default is three minutes per dataset table and per type. [Reading the table](docs/REFERENCE.md#placement-text)
+Use `placement --all tank` for every row or `placement --detail tank` for per-type counts. If a group times out, try `ncdu-zfs --zdb-timeout 15m placement tank`. The default is three minutes per dataset table and per type. For an output limit on a large volume, try `ncdu-zfs --zdb-output-limit 16GiB placement tank`. [Reading the table](docs/REFERENCE.md#placement-text)
 
 ![Synthetic replay: confirm the traversal, open cached placement with p, inspect archive with Enter and show all datasets with a.](docs/images/special.gif)
 

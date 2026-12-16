@@ -75,6 +75,7 @@ func acquireSlot(ctx context.Context, slots chan struct{}) (func(), error) {
 }
 
 type Local struct {
+	ZDBOutputLimit                   int
 	Timeout, ZDBTimeout, ScanTimeout time.Duration
 	Sudo                             bool
 }
@@ -100,6 +101,7 @@ var ErrTransport = errors.New("SSH transport error")
 var destination = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9_:][a-zA-Z0-9_.:%-]*$`)
 
 type SSH struct {
+	ZDBOutputLimit                   int
 	host, dir                        string
 	timeout, zdbTimeout, scanTimeout time.Duration
 	sudo                             bool

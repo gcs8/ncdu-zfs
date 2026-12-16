@@ -307,6 +307,9 @@ func (r PlacementReport) incomplete(limit time.Duration, width int) []string {
 	names := map[string][]string{}
 	var reasons []string
 	add := func(name, kind, reason string) {
+		if strings.HasPrefix(reason, "output limit (") {
+			reason += "; raise --zdb-output-limit"
+		}
 		if reason == "timeout" {
 			reason = "timed out"
 			if limit > 0 {

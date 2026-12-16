@@ -122,33 +122,39 @@ type Measurement struct {
 	Failure      string
 }
 
-func (m *Measurement) add(p pointer, o Object, spill bool) {
+func (m *Measurement) add(p pointer, o Object, spill bool) error {
 	if p.hole || p.redacted || p.embedded || !spill && p.level == 0 && (p.data || HasDataLeaves(o.Kind)) {
-		return
+		return nil
 	}
 	dst := &m.Bytes
 	if m.Fixed[o.ID] {
 		dst = &m.Exact
 	}
-	// The streamed byte budget and parseBP's size bound keep raw sums in range.
+	// A raised stream budget no longer bounds the sum of printed DVAs.
 	for _, a := range p.addresses[:p.copies] {
 		n := int64(a.asize)
+		var bucket *int64
 		switch m.Classes[a.top] {
 		case "special":
-			dst.Special += n
+			bucket = &dst.Special
 		case "normal":
 			switch {
 			case m.Created == 0:
-				dst.Unknown += n
+				bucket = &dst.Unknown
 			case p.birth < m.Created:
-				dst.Before += n
+				bucket = &dst.Before
 			default:
-				dst.Since += n
+				bucket = &dst.Since
 			}
 		default:
-			dst.Other += n
+			bucket = &dst.Other
 		}
+		if n > math.MaxInt64-*bucket {
+			return ErrLimit
+		}
+		*bucket += n
 	}
+	return nil
 }
 
 // AddSample scales once per stratum, rounding each bucket to the nearest byte.

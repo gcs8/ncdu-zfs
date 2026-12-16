@@ -177,6 +177,7 @@ ncdu-zfs [flags] metadata [--json] [--run | --from FILE] [--sudo] POOL
 | `--sudo` | Off | Use `sudo -n` for eligible checks and inspections, not ordinary queries. |
 | `--timeout DUR` | `30s` | Per ordinary command, including mount checks. |
 | `--scan-timeout DUR` | `30m` | Per file walk. |
+| `--zdb-output-limit SIZE` | 2 GiB per table or type, 8 GiB per zvol tree | Override both placement stream limits in the CLI and `M` → `p`. Use a positive byte count or IEC size such as `16GiB`. |
 | `--zdb-timeout DUR` | `3m` for placement tables and groups, `12h` otherwise | Per dataset table and per type in `placement` and `M` → `p`. Otherwise per `zdb` command, subject to [shorter limits](#inspection-limits). |
 | `--record DIR` / `--replay DIR` | Off | [Capture or reuse command results](#record-and-replay). |
 | `--help` / `--version` | Off | Show usage or build version. Try `snapshots --help` or `metadata --help`. |
@@ -313,7 +314,7 @@ These ceilings apply to [live reads](INSPECTION.md), not the memory or disk I/O 
 
 | Action | Time ceiling | Stream | Line | Additional limits | Cache |
 | --- | --- | --- | --- | --- | --- |
-| `M` → `p` / `placement` | `--zdb-timeout` per dataset table and per type (default 3 min), `-C` at most 30 s | 2 GiB per table or type, 8 GiB for zvol trees, `-C` 4 MiB | Table 4 KiB, others 64 KiB | The 2 GiB cap usually stops a table first (roughly 25 to 28 million objects at 76 to 85 bytes per row). Hard ceiling: 32 million objects. [Per-type sample limits](INSPECTION.md#metadata-placement), up to 3 commands at once | 16 MiB each for partial and complete |
+| `M` → `p` / `placement` | `--zdb-timeout` per dataset table and per type (default 3 min), `-C` at most 30 s | `--zdb-output-limit` per table or type (default 2 GiB, 8 GiB for zvol trees), `-C` fixed at 4 MiB | Table 4 KiB, others 64 KiB | The default 2 GiB cap usually stops a table first (roughly 25 to 28 million objects at 76 to 85 bytes per row). Hard ceiling: 32 million objects. [Per-type sample limits](INSPECTION.md#metadata-placement), up to 3 commands at once | 16 MiB each for partial and complete |
 | `M` / `metadata --run` (`-Lbbbs`) | `--zdb-timeout` | 4 MiB raw stdout | 64 KiB | Save filtered tables and a separate header | 4 MiB per file on read |
 | `E` → `c`, `u`, `l`, `b`, `f` | 30 s | 4 MiB | 64 KiB | Labels on verified members only; feature IDs from the MOS directory | 4 MiB |
 | `E` → `z`, `Z` | 30 s | 4 MiB | 4 KiB | 16,384 intent-log records | 4 MiB |

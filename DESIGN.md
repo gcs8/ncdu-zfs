@@ -902,7 +902,7 @@ ncdu-zfs report [--json] [pool|dataset]  non-interactive summary
 ncdu-zfs files [--json] DATASET          largest top-level entries
 ncdu-zfs snapshots [--json] [--exact] [--target SIZE] DATASET      reclaim curve report
 ncdu-zfs metadata [--json] [--run | --from FILE] [--sudo] POOL
-flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR  --scan-timeout DUR  --zdb-timeout DUR
+flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR  --scan-timeout DUR  --zdb-timeout DUR  --zdb-output-limit SIZE
 ```
 
 ## Layout
