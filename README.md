@@ -23,31 +23,31 @@ Builds are available for **Linux amd64/arm64 and FreeBSD amd64 only**. There are
 
 ## Install
 
-Paste the line for your system on the machine that will run ncdu-zfs. **Run the same line again to update.** These lines include release candidates (`--pre`); for stable releases only, end the line with `| sh` instead of `| sh -s -- --pre`.
+Paste the line for your system on the machine that will run ncdu-zfs. **Run the same line again to update.** These lines install the latest stable release. To include release candidates, end the line with `| sh -s -- --pre` instead of `| sh`.
 
 **TrueNAS CORE or FreeBSD, as root.** Works from `csh`. Installs to `/root/bin`, which root's PATH already includes:
 
 ```sh
-fetch -qo - https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh -s -- --pre
+fetch -qo - https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh
 ```
 
 **TrueNAS SCALE, as root.** Installs to `/root/bin`. The second line adds it to root's `zsh` PATH once; open a new shell afterwards:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh -s -- --pre
+curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh
 grep -qF 'path+=(/root/bin)' /root/.zshrc || echo 'path+=(/root/bin)' >> /root/.zshrc
 ```
 
 **QuantaStor, as `qadmin`.** Installs to `/usr/local/bin`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sudo sh -s -- --pre
+curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sudo sh
 ```
 
 **Proxmox VE or other Linux.** As root, it installs to `/usr/local/bin`. As a normal user, it installs to `~/.local/bin`:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh -s -- --pre
+curl -fsSL https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh
 ```
 
 The script picks the build for `uname -sm` and checks the archive against the release's `SHA256SUMS` before running anything from it. It replaces the binary in one step and installs to:
@@ -58,7 +58,7 @@ The script picks the build for `uname -sm` and checks the archive against the re
 | root on TrueNAS | `/root/bin`. TrueNAS keeps it across upgrades, and it doesn't depend on a data pool being unlocked. CORE already has it in root's PATH. On SCALE, add `path+=(/root/bin)` to `/root/.zshrc`. |
 | root elsewhere | `/usr/local/bin` |
 
-Add `--dir DIR` to use another directory, or `--version 1.0.0-rc.6` to install an exact release.
+Add `--dir DIR` to use another directory, or `--version 1.0.0` to install an exact release.
 
 ### Install by hand
 
@@ -66,12 +66,12 @@ Choose the build for the machine **running ncdu-zfs**, not necessarily the stora
 
 Start in an **empty directory**. The archive has **no top-level folder**: it extracts `ncdu-zfs`, `README.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md` here. Use `sh` or `bash`. On CORE with `csh` or `tcsh`, type `sh` first.
 
-This downloads [v1.0.0-rc.6](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.6) on the host, checks its SHA-256 digest and only then extracts and runs it. If you downloaded one archive and `SHA256SUMS` from the same release by hand, omit the lines from `version=` through the first `esac`.
+This downloads [v1.0.0](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0) on the host, checks its SHA-256 digest and only then extracts and runs it. If you downloaded one archive and `SHA256SUMS` from the same release by hand, omit the lines from `version=` through the first `esac`.
 
 ```sh
 (
   set -eu
-  version=1.0.0-rc.6
+  version=1.0.0
   url="https://github.com/gcs8/ncdu-zfs/releases/download/v$version"
   case $(uname -sm) in
     'Linux x86_64'|'Linux aarch64')
