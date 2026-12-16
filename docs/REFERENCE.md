@@ -233,6 +233,7 @@ When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncd
 
 `metadata` flattens its analysis into the same object. A preview without a capture has no analysis fields. `metadata` itself is a byte count, not a nested object.
 
+- `computed_metadata` starts with total ASIZE. Subtract all of `other` and `deferred free`, then L0 of `ZFS plain file`, `zvol object`, `other uint8[]` and `other uint64[]`. An unsplit type counts as L0. `other ZAP` is metadata at every level, distinct from `other`. `metadata` uses the printed `Metadata Total` when available.
 - Space: `allocated`, `metadata`, `metadata_pct`, `zdb_metadata`, `computed_metadata`, `other_asize`.
 - Breakdown: `types_by_asize`, `types_by_blocks`, `levels_by_asize`, `levels_by_blocks`.
 - Sizing: `special`, `special_metadata_asize`, `special_metadata_mirror`, `max_copies`, `copies_assumed`, `ashift`, `ashift_assumed`, `sizing`, `how`.

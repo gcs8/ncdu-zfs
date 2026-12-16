@@ -210,7 +210,7 @@ func AnalyzeMetadata(z *zfs.ZDB, capture zfs.Capture, command string) (*Metadata
 		m.Warnings = append(m.Warnings, "Cloned blocks may be counted more than once.")
 	}
 	m.How = map[string]string{
-		"metadata":  command + ": Metadata Total or computed = Total ASIZE minus other, deferred free and L0 of plain file, zvol, other uint8[], other uint64[], other ZAP; % of Total ASIZE",
+		"metadata":  command + ": Metadata Total or computed = Total ASIZE minus other, deferred free and L0 of plain file, zvol, other uint8[], other uint64[]; % of Total ASIZE",
 		"offenders": command + ": top metadata types and levels by ASIZE and Blocks; unsplit types are L0",
 		"eligible":  command + ": computed minus ZIL and dedicated Dedup-class DDT; upper also includes deferred free and other (BRT, livelists)",
 		"mirror":    command + ": 3 MOS copies, 1-3 dataset copies, no RAIDZ parity; one copy per type/level: [ceil(PSIZE/S), floor((PSIZE + phys*(S-512))/S)] sectors, S=2^ashift, phys=min(Count,PSIZE/512)",

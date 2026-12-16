@@ -753,7 +753,8 @@ start with a clean environment containing the remote PATH and `LC_ALL=C`.
 
 - Pool metadata: prefer `Metadata Total` ASIZE (2.2+). Also compute the 2.1
   fallback from Total ASIZE: subtract L0 of `ZFS plain file`, `zvol object`,
-  `other uint8[]`, `other uint64[]` and `other ZAP`. Subtract the entire
+  `other uint8[]` and `other uint64[]`. Count `other ZAP` at every level,
+  including L0, as OpenZFS does in `dmu_ot`. Subtract the entire
   `other` and `deferred free` rows, which 2.2.2 omits from that total.
   Show `other` separately: it may include BRT and livelist metadata. Rank
   types and levels separately; retain file and volume indirect blocks.

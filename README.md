@@ -144,7 +144,7 @@ For a live view instead of a one-time report, open **F2** from a list. Turn on *
 
 ### Special vdevs
 
-Press `M` to see [how much metadata the pool has](docs/INSPECTION.md#pool-metadata) and whether it would fit on a special mirror. Compare the **Meta** row with the small-block thresholds to see how much extra space file data could take.
+Press `M` to see [how much metadata the pool has](docs/INSPECTION.md#pool-metadata) and whether it would fit on a special mirror. Both `metadata` and `placement` count `other ZAP` blocks at every level. Compare the **Meta** row with the small-block thresholds to see how much extra space file data could take.
 
 Press `p` from `M` for [placement by dataset](docs/INSPECTION.md#metadata-placement). Paths are relative to the pool, with `/` for its root dataset. The largest amounts of metadata on normal vdevs come first. `MOSTLY` identifies the type responsible. Press Enter on a row for the breakdown, Esc to return, or `a` to include every dataset.
 

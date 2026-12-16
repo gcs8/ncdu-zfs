@@ -313,6 +313,7 @@ func TestPlacementObjectKinds(t *testing.T) {
 		want     int64
 	}{
 		{quota, "EMBEDDED [L0 ZFS user/group/project quota] et=0 lz4 size=200L/29P birth=28L", 0},
+		{"other ZAP", fmt.Sprintf(leaf, "other ZAP"), 4096},
 		{"zap", fmt.Sprintf(leaf, "bswap metadata zap"), 4096}, {"uint8", fmt.Sprintf(leaf, "bswap data uint8"), 0},
 		{"zap", fmt.Sprintf(leaf, "bswap metadata uint8"), -1}, {File, fmt.Sprintf(leaf, "bswap data "+File), -1},
 	} {
