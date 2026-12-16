@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [1.0.0-rc.6](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0-rc.6) (2026-12-15)
 
 - Use `--zdb-output-limit SIZE` to change the placement output cap per table or type. The defaults remain 2 GiB, or 8 GiB for zvol trees. `Incomplete` shows the byte cap and how to raise it. For these overruns the JSON and cache `unavailable` message now includes the cap, for example `output limit (67108864 bytes)`.
 - `metadata` and `placement` now count `other ZAP` leaves as metadata alongside their indirect blocks. This can increase computed totals, special-class estimates and placement bytes, and change offender rankings. In JSON rankings, `other ZAP (indirect)` becomes `other ZAP`. The JSON `how.metadata` text no longer lists `other ZAP` as excluded. A supplied `Metadata Total` still takes precedence. `report` is unchanged.
