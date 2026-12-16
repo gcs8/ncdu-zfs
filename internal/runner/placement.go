@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"strconv"
 	"time"
@@ -42,9 +43,10 @@ func (q Inspection) Placement(ctx context.Context, r Runner, t block.Target, top
 	p.ids = nil // full table, including on volumes; Commands appends / to a pool root
 	samples := block.NewSamples()
 	census := block.CensusDecoder{Target: t, Samples: samples}
-	budget := groupBudget("")
+	capBytes := placementBudget(r, "")
+	budget := capBytes
 	if _, err = q.inspectBounded(ctx, r, p.Commands()[0], census.Line, &budget, block.MaxCensusLine, PlacementTimeout(r)); err != nil {
-		return nil, err
+		return nil, placementReadError(err, &budget, capBytes)
 	}
 	table, err := census.Finish()
 	if err != nil {
@@ -89,8 +91,25 @@ func PlacementFatal(ctx context.Context, err error) bool {
 	return ctx.Err() != nil || errors.As(err, &orphan) || errors.Is(err, ErrTransport) && !errors.Is(err, context.DeadlineExceeded)
 }
 
+type placementLimit int
+
+func (n placementLimit) Error() string { return fmt.Sprintf("output limit (%d bytes)", n) }
+func (n placementLimit) Unwrap() error { return errOutputLimit }
+
+// A line limit and a stream limit share the sink error. Only a stream
+// overrun can be fixed by raising the byte budget. Never touch an orphan's sink.
+func placementReadError(err error, remaining *int, limit int) error {
+	if err == errOutputLimit && *remaining < 0 {
+		return placementLimit(limit)
+	}
+	return err
+}
+
 func PlacementFailure(err error) string {
+	var limit placementLimit
 	switch {
+	case errors.As(err, &limit):
+		return limit.Error()
 	case errors.Is(err, errOutputLimit), errors.Is(err, block.ErrLimit):
 		return "output limit"
 	case errors.Is(err, context.DeadlineExceeded):
@@ -104,7 +123,19 @@ func PlacementFailure(err error) string {
 	}
 }
 
-func groupBudget(kind string) int {
+func placementBudget(r Runner, kind string) int {
+	var n int
+	switch b := r.(type) {
+	case Local:
+		n = b.ZDBOutputLimit
+	case *Local:
+		n = b.ZDBOutputLimit
+	case *SSH:
+		n = b.ZDBOutputLimit
+	}
+	if n > 0 {
+		return n
+	}
 	// Charge actual output, not volsize: sparse volumes can be cheap.
 	if kind == block.Volume {
 		return min(8<<30, math.MaxInt)
@@ -121,7 +152,8 @@ func placementBatch(last uint64) int {
 func (p ObjectRead) measure(ctx context.Context, creation uint64, g block.Reservoir, m *block.Measurement) (block.Split, error) {
 	var none block.Split
 	rows := g.Rows
-	budget := groupBudget(rows[0].Kind)
+	capBytes := placementBudget(p.backend, rows[0].Kind)
+	budget := capBytes
 	limit := PlacementTimeout(p.backend)
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -136,7 +168,7 @@ func (p ObjectRead) measure(ctx context.Context, creation uint64, g block.Reserv
 		want := rows[start:min(start+batch, len(rows))]
 		d := block.Decoder{Target: p.target, Creation: creation, Want: want, Measurement: m}
 		if _, err := p.q.inspectBounded(ctx, p.backend, argv, d.Line, &budget, inspectionLine, limit); err != nil {
-			return none, err
+			return none, placementReadError(err, &budget, capBytes)
 		}
 		if err := d.Finish(); err != nil {
 			return none, err

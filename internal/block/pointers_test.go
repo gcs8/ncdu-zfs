@@ -2,6 +2,7 @@ package block
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -207,6 +208,11 @@ func TestPlacementCopies(t *testing.T) {
 	m.add(pointer{level: 1, copies: 1, birth: 12, addresses: [3]address{{0, 4096}}}, Object{Kind: Volume}, false)
 	if m.Bytes.Unknown != 4096 {
 		t.Fatal(m.Bytes)
+	}
+	m.Bytes.Special = math.MaxInt64 - 4096
+	p := pointer{copies: 2, addresses: [3]address{{1, 4096}, {2, 4096}}}
+	if err := m.add(p, Object{Kind: Directory}, false); err != ErrLimit {
+		t.Error("accepted overflowing placement copies", err)
 	}
 }
 

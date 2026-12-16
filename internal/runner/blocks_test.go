@@ -298,8 +298,15 @@ func placementPrinter(t *testing.T, script string) (Inspection, block.Target) {
 }
 
 func TestPlacementBudgets(t *testing.T) {
-	if int64(groupBudget(block.Volume)) != min(int64(math.MaxInt), 8<<30) || int64(groupBudget(block.File)) != min(int64(math.MaxInt), 2<<30) {
+	if int64(placementBudget(Local{}, block.Volume)) != min(int64(math.MaxInt), 8<<30) || int64(placementBudget(Local{}, block.File)) != min(int64(math.MaxInt), 2<<30) {
 		t.Fatal("volume output limit")
+	}
+	for _, r := range []Runner{Local{ZDBOutputLimit: 123}, &Local{ZDBOutputLimit: 123}, &SSH{ZDBOutputLimit: 123}} {
+		for _, kind := range []string{"", block.File, block.Volume} {
+			if placementBudget(r, kind) != 123 {
+				t.Errorf("%T %q ignored limit", r, kind)
+			}
+		}
 	}
 	if n := placementBatch(1<<48 - 1); n < 1500 || n*18 > 32<<10 {
 		t.Fatal("wide object ID batch", n)
@@ -340,6 +347,14 @@ func TestPlacementLimits(t *testing.T) {
 	if !errors.Is(err, block.ErrLimit) || err.Error() != "inspection limit exceeded; no result saved" || PlacementFailure(err) != "output limit" {
 		t.Error(err, PlacementFailure(err))
 	}
+	p, err := q.objectRead(t.Context(), Local{ZDBOutputLimit: 10}, target, Selection{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.measure(t.Context(), 4, block.Reservoir{Rows: []block.Object{{ID: 1, Kind: block.Volume}}}, new(block.Measurement))
+	if PlacementFailure(err) != "output limit (10 bytes)" {
+		t.Error("volume", err)
+	}
 	if !PlacementFatal(t.Context(), ErrTransport) || PlacementFatal(t.Context(), errors.Join(context.DeadlineExceeded, ErrTransport)) || !PlacementFatal(t.Context(), &OrphanError{}) {
 		t.Error("transport or timeout misclassified")
 	}
@@ -361,6 +376,9 @@ func TestPlacementNumericOperand(t *testing.T) {
 		if err != nil || len(g) != 1 || g[0].Bytes == nil {
 			t.Errorf("%s: %v %+v", child, err, g)
 		}
+	}
+	if _, err := q.Placement(t.Context(), Local{ZDBOutputLimit: 10}, target, block.Topology{}); PlacementFailure(err) != "output limit (10 bytes)" {
+		t.Error(err)
 	}
 	t.Setenv("DS", "lab pool/other")
 	if _, err := q.Placement(t.Context(), Local{}, target, block.Topology{}); !errors.Is(err, block.ErrFrame) {

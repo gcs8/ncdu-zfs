@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -50,6 +51,7 @@ func main() {
 type options struct {
 	host, record, replay             string
 	sudo                             bool
+	zdbOutputLimit                   int
 	timeout, zdbTimeout, scanTimeout time.Duration
 }
 
@@ -61,9 +63,14 @@ func (o options) backend() (runner.Runner, error) {
 		return runner.NewReplay(o.replay, o.sudo)
 	}
 	if o.host != "" {
-		return runner.NewSSH(o.host, o.timeout, o.zdbTimeout, o.scanTimeout, o.sudo)
+		r, err := runner.NewSSH(o.host, o.timeout, o.zdbTimeout, o.scanTimeout, o.sudo)
+		if err != nil {
+			return nil, err
+		}
+		r.ZDBOutputLimit = o.zdbOutputLimit
+		return r, nil
 	}
-	return runner.Local{Timeout: o.timeout, ZDBTimeout: o.zdbTimeout, ScanTimeout: o.scanTimeout, Sudo: o.sudo}, nil
+	return runner.Local{Timeout: o.timeout, ZDBTimeout: o.zdbTimeout, ZDBOutputLimit: o.zdbOutputLimit, ScanTimeout: o.scanTimeout, Sudo: o.sudo}, nil
 }
 
 func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
@@ -77,6 +84,7 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	f.DurationVar(&o.timeout, "timeout", 30*time.Second, "time limit per ordinary query")
 	f.DurationVar(&o.scanTimeout, "scan-timeout", runner.DefaultScanTimeout, "time limit for the file walk")
 	f.DurationVar(&o.zdbTimeout, "zdb-timeout", 0, fmt.Sprintf("time limit for zdb (default 12h; placement tables and groups %s)", runner.DefaultPlacementTimeout))
+	outputLimit := f.String("zdb-output-limit", "", "placement output `SIZE` per table or type (bytes or IEC, e.g. 16GiB; default 2GiB, 8GiB for zvol trees)")
 	f.Usage = func() {
 		fmt.Fprintln(f.Output(), `Usage: ncdu-zfs --version
        ncdu-zfs [flags] [pool|dataset]
@@ -136,6 +144,13 @@ func run(ctx context.Context, args []string, out io.Writer) (retErr error) {
 	}
 	if f.NArg() > 1 || command != "" && command != "report" && f.NArg() != 1 {
 		return fmt.Errorf("invalid arguments to %s (see --help)", command)
+	}
+	if *outputLimit != "" {
+		n, err := zfs.ParseSize(*outputLimit)
+		if err != nil || n <= 0 || n > math.MaxInt {
+			return errors.New("--zdb-output-limit requires a positive byte count or IEC size in range")
+		}
+		o.zdbOutputLimit = int(n)
 	}
 	if target != "" {
 		n, err := zfs.ParseSize(target)
