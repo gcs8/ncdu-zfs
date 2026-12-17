@@ -197,7 +197,7 @@ func (m *browser) unsubscribe() {
 }
 func (m *browser) syncLive() tea.Cmd {
 	l := &m.live
-	if m.panel != "Live" || !m.prefs.Advanced || !m.prefs.Live || m.metadata.Replay || m.help || m.setup != nil || m.modal != "" || m.active != nil || l.paused || l.blurred || m.width < 68 || m.height < 10 || m.ctx.Err() != nil {
+	if m.panel != "Live" || !m.prefs.Advanced || !m.prefs.Live || m.help || m.setup != nil || m.modal != "" || m.active != nil || l.paused || (l.blurred && !m.metadata.Replay) || m.width < 68 || m.height < 10 || m.ctx.Err() != nil {
 		m.unsubscribe()
 		return nil
 	}
@@ -211,6 +211,12 @@ func (m *browser) syncLive() tea.Cmd {
 		return nil
 	}
 	m.unsubscribe()
+	if m.metadata.Replay {
+		// ARC uses the inventory command. One reading cannot give interval hits.
+		if _, ok := m.collector.Runner.(*runner.Replay); !ok || l.feed == zfs.ARC {
+			return nil
+		}
+	}
 	if scope != l.scope {
 		// Only ARC and the host-wide start limit span pools.
 		clear(l.due[zfs.TXGs:])
@@ -221,6 +227,9 @@ func (m *browser) syncLive() tea.Cmd {
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
 	l.current = &subscription{ctx: ctx, cancel: cancel, feed: l.feed, meterScope: scope}
+	if m.metadata.Replay {
+		return m.readMeter(l.current) // One manifest lookup, no timer or retry.
+	}
 	return m.nextPoll(l.current)
 }
 
@@ -254,22 +263,35 @@ func (m *browser) nextPoll(s *subscription) tea.Cmd {
 		return timer
 	}
 	m.live.earliest = now.Add(time.Duration(max(1, min(m.prefs.Refresh, 60))) * time.Second)
+	return tea.Batch(timer, m.readMeter(s))
+}
+
+func (m *browser) readMeter(s *subscription) tea.Cmd {
 	s.busy = true
 	c, idle, bsd := m.collector, m.idle, m.inv.ARCFreeBSD
-	return tea.Batch(timer, func() tea.Msg {
-		select {
-		case <-idle:
-			defer func() { idle <- struct{}{} }()
-		default:
-			return reading{s: s, err: errSkipped}
+	replay := m.metadata.Replay
+	return func() tea.Msg {
+		if replay {
+			select {
+			case <-idle:
+			case <-s.ctx.Done():
+				return nil
+			}
+		} else {
+			select {
+			case <-idle:
+			default:
+				return reading{s: s, err: errSkipped}
+			}
 		}
+		defer func() { idle <- struct{}{} }()
 		if s.ctx.Err() != nil {
 			return nil
 		}
 		start := time.Now()
 		v, err := c.Meter(s.ctx, s.feed, s.pool, bsd)
 		return reading{s, v, err, time.Since(start)}
-	})
+	}
 }
 
 var errSkipped = errors.New("runner busy")
@@ -281,7 +303,9 @@ func (m *browser) receive(r reading) {
 	}
 	s.busy = false
 	now := time.Now()
-	if errors.Is(r.err, runner.ErrRecord) {
+	if m.metadata.Replay && r.err != nil {
+		s.problem = "Recorded sample unavailable"
+	} else if errors.Is(r.err, runner.ErrRecord) {
 		// Like inventory collection, a lost recording is fatal: stop this
 		// subscription and say why instead of polling without capture.
 		s.gap()

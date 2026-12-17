@@ -138,9 +138,15 @@ Here `s1` and `s2` each show just **56 KiB** of unique data. Together they would
 
 From the pool list, press `i` to see the selected pool's user properties above the root dataset's properties. `report --json` includes them in `pools[].user_properties` when set. Values are strings and can contain private information.
 
+![Synthetic replay: studio has a local pool property, org.example:purpose, set to Video editing. The root dataset's space and compression properties follow.](docs/images/pool-properties.png)
+
 ### Live meters (L)
 
 For a live view instead of a one-time report, open **F2** from a list. Turn on **Advanced views** and **Live meters** with Space, apply with Enter, then press **`L`**. Use Tab to switch feeds and `q` to stop. [Meter keys and polling limits](docs/REFERENCE.md#meters)
+
+Press `4` for I/O. In this one-second sample the pool wrote **55.94 MiB/s**. The [studio replay](docs/REFERENCE.md#try-the-screenshots) shows that interval without polling.
+
+![Synthetic replay: the I/O meter shows 806 write operations per second for studio, with a separate row for its file vdev.](docs/images/meter-io.png)
 
 ### Special vdevs
 

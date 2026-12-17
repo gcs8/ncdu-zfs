@@ -22,6 +22,15 @@ Press `M`, then Enter twice to read the recorded traversal. Try `r` to see the s
 
 For just the block table, run `./ncdu-zfs metadata --from testdata/special/metadata.blocks tank`. This omits the timing and inventory that come with the [full example](../testdata/special/README.md).
 
+For the file walk, pool property and recorded meters, build from this checkout. The v1.0.0 binary shows the meter selector but not the samples.
+
+```sh
+go build ./cmd/ncdu-zfs
+./ncdu-zfs --replay testdata/studio
+```
+
+From the pool list, press `i` for `org.example:purpose` or `f` then Enter for the [file walk](#files). Close the panel with Esc. Enable **Advanced views** and **Live meters** in F2, apply with Enter, then press `L`. Use `2` for transaction groups or `4` for I/O. Both samples come from the [same temporary pool](../testdata/studio/README.md).
+
 ## Browser
 
 Start with `./ncdu-zfs`, `./ncdu-zfs tank` or `./ncdu-zfs 'tank/Media Files'`. Use a terminal at least 68 columns by 10 rows. Widen it for extra fields or enlarge it if a command preview doesn't fit.
@@ -103,6 +112,10 @@ Enter, → or `l` descends. Use `..`, ←, `h` or Backspace to go up. `a` switch
 - Apparent size is file length. Allocated size reflects storage blocks. Sparse files, compression and directory overhead affect the ratio. It's not a ZFS compression ratio or a reclaim estimate.
 - Files can change during the scan. **INCOMPLETE** totals are browsable but not cached. A detected mount change, malformed listing, timeout or more than 2,000,000 entries aborts the scan.
 
+In this replay, `Footage/` uses the most disk space. Press `a` and `scratch.img` moves to the top: the sparse file is 128 MiB long but occupies only 2.01 MiB.
+
+![Synthetic file walk replay sorted by allocated size, with apparent sizes, approximate ratios and directory item counts.](images/files.png)
+
 ## Setup
 
 Press F2 from a list. Use ← → for sections and ↑ ↓ for fields. Space toggles or cycles a setting. `+` and `-` adjust values or move a visible dataset column. `d` restores the current section's defaults. **Enter applies for this session; `s` saves locally.** Esc or `q` discards edits.
@@ -147,11 +160,11 @@ After measuring reclaim with `t` then `r`, press Esc and `T` from the list to se
 
 ### Meters
 
-Press `A` from a list for the host-wide ARC reading from inventory. For interval samples, enable **Advanced views** and **Live meters** in F2, then press `L` from a list. Replay shows the feed selector but never polls.
+Press `A` from a list for the host-wide ARC reading from inventory. For interval samples, enable **Advanced views** and **Live meters** in F2, then press `L` from a list. Replay never polls. It can show the last recorded result for pool feeds `2` through `9`. Use `A` for ARC gauges if the recording includes them. One reading cannot give interval hit rates.
 
 ![ARC inventory with current size, target, maximum and demand hit rates](images/arc.png)
 
-Only the visible feed polls. Tab / Shift+Tab cycles feeds, `1` through `9` select directly, ← → selects devices and ↑ ↓ scrolls. `q`, Esc, Backspace or `L` stops and closes. `F2` goes to setup. Help, Ctrl+Z suspension, reported focus loss or an undersized terminal interrupts polling.
+In live mode, only the visible feed polls. Tab / Shift+Tab cycles feeds, `1` through `9` select directly, ← → selects devices and ↑ ↓ scrolls. `q`, Esc, Backspace or `L` stops and closes. `F2` goes to setup. Help, Ctrl+Z suspension, reported focus loss or an undersized terminal interrupts polling.
 
 ![The nine live feeds with ARC selected. Replay is frozen and does not poll.](images/meters.png)
 
@@ -166,6 +179,10 @@ Only the visible feed polls. Tab / Shift+Tab cycles feeds, `1` through `9` selec
 | `7` | Individual and aggregate request sizes | `-Hpvry` |
 | `8` | Wait-time histograms | `-Hpvwy` |
 | `9` | Cumulative trim counters, not throughput | `iostats` |
+
+One read of `txgs` can contain many completed transaction groups. Here TXG 35 had **12.27 MiB** dirty at sync and took **53.403 ms** to sync. The newest rows appear first.
+
+![Synthetic replay: the recorded TXGs meter shows dirty bytes and time spent in each phase, with trends above the table.](images/meter-txgs.png)
 
 Feeds 4 through 8 run `zpool iostat FLAGS POOL 1 1`, one interval per request. Linux reads `/proc/spl/kstat/zfs/arcstats`, `POOL/txgs` and `POOL/iostats` under the same ZFS directory. FreeBSD uses `sysctl -q` with `kstat.zfs.misc.arcstats`, `kstat.zfs.POOL.txgs` and `kstat.zfs.POOL.misc.iostats`. Dotted pool names are ambiguous for per-pool sysctls.
 
@@ -288,7 +305,9 @@ When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncd
 
 Use a new private directory. A recording contains command results, not keystrokes. Replay looks up exact argument lists, using the last result for a repeated query. Repeat the original scope and `--sudo` setting. Record `report --json` if you need pool user properties on replay. If a query wasn't captured, replay cannot fetch it live. `--replay` excludes `--record` and `--ssh`.
 
-Meter queries accumulate while recording. Replay never polls. Detailed streaming `zdb` inspections and history aren't available with either flag. A pool metadata traversal can be recorded as filtered statistics. Ordinary output can expose private names, paths and property values. See [local storage](../SECURITY.md#local-data).
+In a `--record` browser session, press `f` and confirm the scan to capture a file walk, including filenames. For meters, visit each pool feed you need and wait for a sample. Queries accumulate while recording. Replay reads the last matching result when you select a pool feed. It never polls or retries. Missing or failed samples show as unavailable.
+
+Detailed streaming `zdb` inspections and history aren't available with either flag. A pool metadata traversal can be recorded as filtered statistics. Ordinary output can expose private names, paths and property values. See [local storage](../SECURITY.md#local-data).
 
 ### Verify a release build
 

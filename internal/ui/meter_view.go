@@ -39,10 +39,14 @@ func (s *series) spark(width int, scale float64) string {
 
 func (m *browser) liveView() string {
 	l := &m.live
-	title := "Live  /  " + meterNames[l.feed] + "  /  " + known(m.selectedPool().Name)
-	if l.feed == zfs.ARC {
-		title = "Live  /  ARC  /  host-wide"
+	mode, scope := "Live", known(m.selectedPool().Name)
+	if m.metadata.Replay {
+		mode = "Recorded"
 	}
+	if l.feed == zfs.ARC {
+		scope = "host-wide"
+	}
+	title := mode + "  /  " + meterNames[l.feed] + "  /  " + scope
 	tabs := make([]string, 0, len(meterNames))
 	labels := meterNames
 	if m.width < 101 {
@@ -58,10 +62,25 @@ func (m *browser) liveView() string {
 	summary := fmt.Sprintf("Every %s", m.pollPeriod())
 	note := "Waiting for sample"
 	detail := "Esc stops polling · ? help · 1–9 sources"
+	closeHint := "Esc stop"
 	s := l.current
 	switch {
 	case m.metadata.Replay:
 		note = "Replay frozen · no live queries"
+		detail = "1–9 sources"
+		closeHint = "Esc close"
+		switch {
+		case l.feed == zfs.ARC && len(m.inv.ARC) > 0 && m.prefs.enabled("arc"):
+			summary = "Press Esc, then A for the recorded ARC reading"
+		case s == nil:
+			summary = "No recorded sample shown"
+		case s.busy:
+			summary = "Loading sample…"
+		case s.problem != "":
+			summary = s.problem
+		default:
+			summary = "Last recorded sample"
+		}
 	case s == nil:
 		note = "Polling paused"
 	default:
@@ -83,16 +102,19 @@ func (m *browser) liveView() string {
 		} else if s.at.IsZero() && !s.busy {
 			note = "Waiting for next allowed interval"
 		}
-		if len(s.sample.Devices) > 0 {
-			detail = "← → device  ·  one-second sample  ·  ↑ ↓ scroll"
-			if s.feed == zfs.Requests || s.feed == zfs.Waits {
-				detail = "← → device · counts/s · zero bins hidden · ↑ ↓ scroll"
-			}
+	}
+	if s != nil && len(s.sample.Devices) > 0 {
+		detail = "← → device  ·  one-second sample  ·  ↑ ↓ scroll"
+		if s.feed == zfs.Requests || s.feed == zfs.Waits {
+			detail = "← → device · counts/s · zero bins hidden · ↑ ↓ scroll"
+		}
+		if m.metadata.Replay {
+			detail = "1–9 sources  " + detail
 		}
 	}
 	start := min(m.detail.at, len(m.lines))
 	end := min(start+m.page(), len(m.lines))
-	return m.screen(title, summary, strings.Join(tabs, " "), m.lines[start:end], note, detail, "Tab source", "↑↓ scroll", "Esc stop", "Ctrl-Z suspend")
+	return m.screen(title, summary, strings.Join(tabs, " "), m.lines[start:end], note, detail, "Tab source", "↑↓ scroll", closeHint, "Ctrl-Z suspend")
 }
 
 func (m *browser) meterLines() []string {
