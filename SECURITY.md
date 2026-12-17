@@ -2,7 +2,7 @@
 
 ## Report a vulnerability
 
-Use [GitHub private vulnerability reporting](https://github.com/gcs8/ncdu-zfs/security/advisories/new) (**Security → Report a vulnerability**). Don't open a public issue or attach a real recording. Include `ncdu-zfs --version`, the OS and OpenZFS version, whether you used SSH or sudo, the steps to reproduce with synthetic names, and what happened.
+Use [GitHub private vulnerability reporting](https://github.com/gcs8/ncdu-zfs/security/advisories/new) (sign in to GitHub, then **Security → Report a vulnerability**). Don't open a public issue or attach a real recording. Include `ncdu-zfs --version`, the OS and OpenZFS version, whether you used SSH or sudo, the steps to reproduce with synthetic names, and what happened.
 
 ## What counts as a vulnerability
 
@@ -42,6 +42,8 @@ Storage below is **on the machine running ncdu-zfs**, including when you use `--
 | Inspection caches | `$XDG_CACHE_HOME/ncdu-zfs/<pool-guid>/`, normally `~/.cache/ncdu-zfs/<pool-guid>/`. Filtered block statistics, capture headers (including command arguments and cache paths) and inspection summaries can identify hosts, devices, pools and datasets. | App and pool directories must be user-owned `0700`; cache files must be user-owned regular files `0600`. |
 | Recordings | Only with `--record DIR`. `manifest.json`, a working `manifest.jsonl` journal and numbered `.stdout` and `.stderr` files. These may contain raw paths, user properties, arguments and diagnostics. | `MkdirAll` requests `0700` for new directories without tightening existing ones. Files use exclusive creation with `0600`. The umask applies to both. Use a fresh path under a private parent, outside any scan. |
 | SSH control socket | Temporary `nz-*` directory under the system temporary directory, with `/tmp` as a fallback. Removed on normal close. | Private directory created with `0700`. |
+
+When you run ncdu-zfs as root through `sudo` or `doas`, caches go under root's home regardless of `HOME` or `XDG_CACHE_HOME`. Use `ncdu-zfs --sudo` from your account to keep your own cache.
 
 Completed file scans and reclaim measurements are reused in memory during a session. `--record` separately captures command output, including file listings. Redirected text or JSON follows your shell's permissions, not the cache rules. Use `umask 077` for private exports.
 

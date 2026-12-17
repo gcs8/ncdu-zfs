@@ -57,8 +57,9 @@ Allowed forms (some have no current caller):
   report and exit after one interval. Keep the original `iostat -v P`
   one-shot. No script flags, arbitrary counts or interval loops.
 - `zdb` uses fixed templates: filtered `-P -Lbbbs POOL`,
-  plus [streaming evidence](#pool-evidence-boundary) and the
-  [dataset census](#dataset-census-boundary).
+  plus [streaming evidence](#pool-evidence-boundary), the
+  [dataset census](#dataset-census-boundary) and
+  [metadata placement](docs/INSPECTION.md#metadata-placement).
   Require leading `-U` with a
   clean absolute cache file path other than `/` and outside `/dev` and `/proc`.
   Require `test -f PATH` and `test -s PATH` before planning zdb, with the
@@ -856,7 +857,7 @@ context. This is a live, non-atomic walk, not a measure of reclaimable space.
 ## UI
 
 Bubble Tea. ncdu key habits: arrows/`jk`, Enter/`l` descend, `h`/Backspace
-up, `n`/`s`/`C` sort keys, `?` help, `q` quit.
+up, `n`/`s`/`S`/`C` sort keys, `?` help, `q` quit.
 
 Views:
 
@@ -881,7 +882,8 @@ Views:
    you refresh with `R`. Report numbers are unaffected.
 6. **Metadata** (`M`): open cached results for the pool or preview zdb.
    Enter twice confirms a read-only traversal. Esc cancels, `r` previews
-   another traversal and `?`/`h` toggles the calculations.
+   another traversal and `?`/`h` toggles the calculations. Press `p` for
+   metadata placement by dataset, Enter for detail and `a` for all rows.
    Only Esc or Ctrl-C cancels a running traversal. Remote zdb uses a
    dedicated SSH connection and an EOF watchdog. With `--sudo`, a
    controlling PTY is required instead, locally and over SSH.
@@ -902,6 +904,7 @@ ncdu-zfs [flags] [pool|dataset]          interactive
 ncdu-zfs report [--json] [pool|dataset]  non-interactive summary
 ncdu-zfs files [--json] DATASET          largest top-level entries
 ncdu-zfs snapshots [--json] [--exact] [--target SIZE] DATASET      reclaim curve report
+ncdu-zfs placement [--json] [--detail | --all] POOL
 ncdu-zfs metadata [--json] [--run | --from FILE] [--sudo] POOL
 flags: --ssh HOST  --sudo  --record DIR  --replay DIR  --timeout DUR  --scan-timeout DUR  --zdb-timeout DUR  --zdb-output-limit SIZE
 ```
@@ -914,7 +917,10 @@ internal/runner/     Runner, allowlist, local, ssh, record, replay
 internal/zfs/        parsers (pure functions over bytes) + collectors
 internal/model/      pools, datasets, snapshots, clone graph, names
 internal/analyze/    space, compression, reclaim, metadata, special sizing
+internal/block/      block pointers, objects and placement
 internal/scan/       file walker
+internal/sharing/    deduplication and block cloning
+internal/zdbcache/   private inspection cache
 internal/ui/         Bubble Tea views
 internal/report/     text and JSON reports
 testdata/            replay fixtures (synthetic or scrubbed; no private names)

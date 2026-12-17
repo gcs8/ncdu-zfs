@@ -12,10 +12,9 @@ The screenshots use synthetic pools from the bundled replays. To explore them wi
 
 Select `snaptest2`, press `t`, then `r`. Look at `s4`: **HELD** is 399.96 MiB, **RECLAIM** is 600.09 MiB. Try `T`, type `500MiB`, then Enter. It takes the oldest four snapshots to reach that target. This recording covers particular queries, not every possible action.
 
-For the special mirror example, **build from this checkout**. The placement replay needs a newer build than v1.0.0-rc.4.
+For the special mirror example, use the same v1.0.0 binary or local build:
 
 ```sh
-go build ./cmd/ncdu-zfs
 ./ncdu-zfs --replay testdata/special tank
 ```
 
@@ -49,7 +48,7 @@ On `..` and the bracketed space rows, inspection keys refer to the **open datase
 
 ### Reading the numbers
 
-- **Pools:** `ALLOC` is pool allocation. The gap from the root dataset's `USED` isn't a direct measure of parity or metadata. Cache devices and spares show counts and states, not additional capacity.
+- **Pools:** `ALLOC` is pool allocation. The gap from the root dataset's `USED` isn't a direct measure of parity or metadata. Cache devices and spares show counts and states, not additional capacity. A pool exported during property collection can drop out of the results. Refresh with `R` to check.
 - **Datasets:** `USED` includes the dataset's own space, snapshots, children and the amount charged to its refreservation. Don't add parent and child rows. `REFER` includes blocks accessible through this dataset, even if shared. A clone can reference much more than it uses.
 - **Compression:** `compressratio` includes descendants. Compare `refcompressratio` for the referenced data. Neither tells you how much deleting a file would free.
 - **Properties:** Look for `usedbysnapshots` before starting a file walk. The source column distinguishes local, inherited and default settings. Unknown numbers appear as `?`. A warning about unavailable text means some properties couldn't be read unambiguously.
@@ -57,6 +56,10 @@ On `..` and the bracketed space rows, inspection keys refer to the **open datase
 ![Properties for tank/snaptest2, with the USED breakdown, compression, snapshot and layout settings and their sources](images/properties.png)
 
 The `usedbysnapshots` row explains 600.09 MiB of the 650.17 MiB charged to `tank/snaptest2`. The `compression` row shows that it inherited `lz4` from `tank`.
+
+Press `o` on `snaptest` (not `snaptest2`) to see why a clone can block reclaim.
+
+![Ancestry shows tank/clone-s2 under tank/snaptest@s2](images/ancestry.png)
 
 ## Snapshots
 
@@ -138,9 +141,19 @@ The 142.19 MiB difference between pool ALLOC and root USED is not a parity measu
 
 Each class here has just one top-level vdev, so every difference from the class average is zero, even though utilization varies. The disk identifiers belong to the replay's virtual devices.
 
+After measuring reclaim with `t` then `r`, press Esc and `T` from the list to see the same HELD values on the timeline.
+
+![Snapshot timeline for snaptest2 with a hold on s5](images/timeline.png)
+
 ### Meters
 
+Press `A` from a list for the host-wide ARC reading from inventory. For interval samples, enable **Advanced views** and **Live meters** in F2, then press `L` from a list. Replay shows the feed selector but never polls.
+
+![ARC inventory with current size, target, maximum and demand hit rates](images/arc.png)
+
 Only the visible feed polls. Tab / Shift+Tab cycles feeds, `1` through `9` select directly, ← → selects devices and ↑ ↓ scrolls. `q`, Esc, Backspace or `L` stops and closes. `F2` goes to setup. Help, Ctrl+Z suspension, reported focus loss or an undersized terminal interrupts polling.
+
+![The nine live feeds with ARC selected. Replay is frozen and does not poll.](images/meters.png)
 
 | Key | Feed | Source |
 | --- | --- | --- |
@@ -217,7 +230,7 @@ The rankings here cover `tank/snaptest2`, but the 4.57 GiB allocated figure cove
 
 ### Top-level JSON keys
 
-An omitted key differs from a key with a `null` value. Durations ending in `_ns` are nanoseconds.
+An omitted key differs from a key with a `null` value. Durations ending in `_ns` are exact nanoseconds. The browser and text reports round metadata and placement times for display.
 
 | Command | Always present | Present when applicable |
 | --- | --- | --- |
@@ -262,18 +275,18 @@ When `sudo` or `doas` runs ncdu-zfs as root, all ncdu-zfs caches use `.cache/ncd
 
 - `special_vdev_ids` lists active top-level IDs. Empty means no traversal: `datasets` is empty, `bytes` is `null` and `warning` explains why. `special_create_txg` is the earliest active creation TXG, or `0` if unknown.
 - `datasets[]` has `name`, `bytes`, `estimated`, `partial`, `types` and optional `unavailable`. It sorts by descending `bytes.normal`, then name, with missing results last. An unavailable dataset has `types: null`, including datasets that appeared, disappeared or changed identity between listings.
-- `types[]` has `type` (`dnodes`, `directories`, `file_indirect`, `zvol_indirect`, `other`), `population`, `sampled`, `bytes`, `estimated` and optional `unavailable`. Counts are exact object counts. `sampled` includes the largest objects [read without extrapolation](INSPECTION.md#metadata-placement). Empty populations are omitted. A failed group has no usable sample (`sampled: 0`). For invalid pointer output, `unavailable` identifies the check and, when known, the expected object ID from the table. It never includes raw printer text.
+- `types[]` has `type` (`dnodes`, `directories`, `file_indirect`, `zvol_indirect`, `other`), `population`, `sampled`, `bytes`, `estimated` and optional `unavailable`. Counts are exact object counts. `sampled` includes the largest objects [read without extrapolation](INSPECTION.md#metadata-placement). Empty populations are omitted. A failed group has no usable sample (`sampled: 0`). For a stream overrun, `unavailable` includes the cap in bytes, for example `output limit (67108864 bytes)`. For invalid pointer output, `unavailable` identifies the check and, when known, the expected object ID from the table. It never includes raw printer text.
 - At every level, `bytes` is `null` when unavailable. Otherwise `total = special + normal + other_vdev` and `normal = normal_before + normal_since + normal_unknown`. `normal_since` includes the boundary. `normal_unknown` holds the normal bytes when the boundary is unknown. `other_vdev` includes unresolved and non-normal, non-special classes. `estimated` applies to the entire split; `false` means exact for the included groups. `partial` means the subtotal omits unavailable groups.
 - `traversal_metadata` and `traversal_finished_at` identify the latest cached pool-wide metadata byte count and timestamp, or `null`. `coverage_pct` is `100 * bytes.total / traversal_metadata`, or `null` without both values and a positive denominator. It inherits the live subtotal's estimate and completeness. `warning` can also indicate an unreadable traversal cache.
 
 ### Record and replay
 
 ```sh
-./ncdu-zfs --ssh user@storage --record ./inventory report tank
+./ncdu-zfs --ssh user@storage --record ./inventory report --json tank
 ./ncdu-zfs --replay ./inventory report --json tank
 ```
 
-Use a new private directory. A recording contains command results, not keystrokes. Replay looks up exact argument lists, using the last result for a repeated query. Repeat the original scope and `--sudo` setting. If a query wasn't captured, replay cannot fetch it live. `--replay` excludes `--record` and `--ssh`.
+Use a new private directory. A recording contains command results, not keystrokes. Replay looks up exact argument lists, using the last result for a repeated query. Repeat the original scope and `--sudo` setting. Record `report --json` if you need pool user properties on replay. If a query wasn't captured, replay cannot fetch it live. `--replay` excludes `--record` and `--ssh`.
 
 Meter queries accumulate while recording. Replay never polls. Detailed streaming `zdb` inspections and history aren't available with either flag. A pool metadata traversal can be recorded as filtered statistics. Ordinary output can expose private names, paths and property values. See [local storage](../SECURITY.md#local-data).
 
