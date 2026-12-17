@@ -197,7 +197,7 @@ func (m *browser) unsubscribe() {
 }
 func (m *browser) syncLive() tea.Cmd {
 	l := &m.live
-	if m.panel != "Live" || !m.prefs.Advanced || !m.prefs.Live || m.help || m.setup != nil || m.modal != "" || m.active != nil || l.paused || l.blurred || m.width < 68 || m.height < 10 || m.ctx.Err() != nil {
+	if m.panel != "Live" || !m.prefs.Advanced || !m.prefs.Live || m.help || m.setup != nil || m.modal != "" || m.active != nil || l.paused || (l.blurred && !m.metadata.Replay) || m.width < 68 || m.height < 10 || m.ctx.Err() != nil {
 		m.unsubscribe()
 		return nil
 	}
