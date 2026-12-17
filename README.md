@@ -23,9 +23,9 @@ Builds are available for **Linux amd64/arm64 and FreeBSD amd64 only**. There are
 
 ## Install
 
-Paste the line for your system on the machine that will run ncdu-zfs. **Run the same line again to update.** These lines install the latest stable release. To include release candidates, end the line with `| sh -s -- --pre` instead of `| sh`.
+Paste the line for your system on the machine that will run ncdu-zfs. **Run the same line again to update.** New installs default to the latest stable release. If you already have a release candidate, updates include release candidates until you install a stable version. The script keeps a newer version unless you specify `--version`.
 
-**TrueNAS CORE or FreeBSD, as root.** Works from `csh`. Installs to `/root/bin`, which root's PATH already includes:
+**TrueNAS CORE or FreeBSD, as root.** Works from `csh`. Installs to `/root/bin` on CORE and `/usr/local/bin` on other FreeBSD hosts:
 
 ```sh
 fetch -qo - https://raw.githubusercontent.com/gcs8/ncdu-zfs/main/install.sh | sh
@@ -58,7 +58,7 @@ The script picks the build for `uname -sm` and checks the archive against the re
 | root on TrueNAS | `/root/bin`. TrueNAS keeps it across upgrades, and it doesn't depend on a data pool being unlocked. CORE already has it in root's PATH. On SCALE, add `path+=(/root/bin)` to `/root/.zshrc`. |
 | root elsewhere | `/usr/local/bin` |
 
-Add `--dir DIR` to use another directory, or `--version 1.0.0` to install an exact release.
+For an exact version, end the line with `sh -s -- --version 1.0.0` instead of `sh` (keep `sudo` if needed). Use `--dir DIR` to choose another directory or `--pre` to include release candidates.
 
 ### Install by hand
 
@@ -102,7 +102,7 @@ This downloads [v1.0.0](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0) on
 )
 ```
 
-Check that the version matches the release. On failure, stop and retry in a new empty directory. Run `./ncdu-zfs` from this directory. No system installation is necessary. The binary archive includes this README; the [illustrated guides are on GitHub](https://github.com/gcs8/ncdu-zfs#readme).
+Check that the version matches the release. On failure, stop and retry in a new empty directory. Run `./ncdu-zfs` from this directory. No system installation is necessary. The binary archive includes this README but not the images or guides. [Open the illustrated README on GitHub](https://github.com/gcs8/ncdu-zfs/blob/main/README.md) to follow those links.
 
 ## Quick start
 
@@ -128,7 +128,7 @@ The bottom panel describes the selected pool. Open `tank` to see the datasets pi
 | `T` then `c` in Snapshots | Enter a target like `200MiB`. Once reached, preview the [commands](docs/REFERENCE.md#snapshots). Nothing is deleted. |
 | `f` | Preview a file walk on a mounted filesystem. Press Enter twice if REFER exceeds 50 GiB or is unknown. |
 | `R` · F2 · `?` | Refresh inventory from a list, open setup, show help. |
-| Esc · `q` | Cancel a read or close a panel. `q` quits from a list. |
+| Esc · `q` | Use Esc to cancel a read, including a running metadata traversal. `q` closes a panel or quits from a list. |
 
 ![Synthetic replay: select snaptest2, open snapshots with t, measure reclaim with r, set a 200 MiB target with T and preview the commands with c.](docs/images/reclaim.gif)
 

@@ -164,6 +164,28 @@ def capture(tmp):
             screen(None, '11 children')
             screen(name, marker, 'j', 'j', 'j', 'F2', 'Space', 'Enter', key)
 
+    with session('timeline', 14, 'tank') as screen:
+        screen(None, '11 children')
+        screen(None, '399.96 MiB', 'j', 'j', 'j', 't', 'r')
+        screen(None, '11 children', 'Escape')
+        screen('timeline.png', 'cached adjacent reclaim', 'F2', 'Space', 'Enter', 'T')
+    with session('ancestry', 14, 'tank') as screen:
+        screen(None, '11 children')
+        screen('ancestry.png', 'Clones by snapshot', 'j', 'j', 'o')
+    with session('arc', 16, 'tank') as screen:
+        screen(None, '11 children')
+        screen('arc.png', 'Demand hit rates', 'A')
+    with session('meters', 10, 'tank') as screen:
+        screen(None, '11 children')
+        screen('meters.png', 'Replay frozen', 'F2', 'Space', *(['Down'] * 5), 'Space', 'Enter', 'L')
+    with session('inspector', 24, 'tank') as screen:
+        screen(None, '11 children')
+        screen(None, '5 snapshots', 'j', 'j', 'j', 'F2', 'Space', 'Enter', 't')
+        screen('inspector.png', 'not snapshot settings', 'i')
+    with session('evidence', 22, 'tank') as screen:
+        screen(None, '11 children')
+        screen('evidence.png', 'Kernel features', 'F2', 'Space', 'Enter', 'E')
+
     # Show the completed traversal and the separate re-run preview together.
     special = Path('testdata/special')
     with session('special', 33, 'tank', replay=special) as screen:
@@ -213,7 +235,7 @@ def capture(tmp):
         resume()
         result = screen(None, 'Usable at 75%')
         archive = screen(None, 'live coverage', 'p')
-        detail = screen(None, 'file_indirect 300/512', 'Enter')
+        detail = screen('placement-detail.png', 'file_indirect 300/512', 'Enter')
         screen(None, 'live coverage', 'Escape')
         projects = screen(None, 'projects', 'a')
         demo('special.gif', [

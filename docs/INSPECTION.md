@@ -1,6 +1,6 @@
 # Inspecting ZFS on disk
 
-[Quick start](../README.md) · [All browser keys](REFERENCE.md#browser) · [Pool metadata](#pool-metadata) · [Block inspector](#block-inspector) · [Pool evidence](#pool-evidence)
+[Quick start](../README.md#quick-start) · [All browser keys](REFERENCE.md#browser) · [Pool metadata](#pool-metadata) · [Block inspector](#block-inspector) · [Pool evidence](#pool-evidence)
 
 Use `zdb` when the inventory can't answer a question about physical layout. For **how much space snapshots would free**, use [Snapshots](REFERENCE.md#snapshots) instead. Block counts, retained lists and the pool histogram can't answer that question.
 
@@ -25,7 +25,7 @@ On the storage host, run `zpool get cachefile tank` (substitute your pool). ncdu
 | FreeBSD | `/usr/sbin/zdb` in base | `/bin/test` | `/etc/zfs/zpool.cache` if unset |
 | TrueNAS CORE | Check `/usr/sbin/zdb` | `/bin/test` | Per `zpool get cachefile POOL` |
 
-Check the actual executable paths on the host. `test` may also be a shell builtin. On CORE, updates create new boot environments. Keep the binary on a persistent dataset or use SSH. Don't rely on changes to system files surviving an upgrade or rollback.
+Check the actual executable paths on the host. `test` may also be a shell builtin. On CORE, updates create new boot environments. Use [the installer](../README.md#install) as root for `/root/bin`, or connect over SSH. Don't rely on changes to system files surviving an upgrade or rollback.
 
 ### Passwordless sudo
 
@@ -95,7 +95,7 @@ After adding a special vdev, use `M` then `p` to see which live datasets still h
 
 By default, `placement` shows the largest contributors on normal vdevs and summarizes the rest. Partial datasets always appear as `!` rows, never in the rollup. Text views and the `Incomplete` list use paths relative to the pool, with `/` for the root dataset. JSON retains the pool name in each path. `--all` lists every dataset. `--detail` shows ASIZE per reference, including copies, with exact sampled/eligible counts. It skips types with zero bytes but preserves failures.
 
-The CLI and browser share the same placement limits. Without `--zdb-timeout`, each dataset table and each type gets three minutes. An explicit duration replaces that default, even if longer. All batches of a type share one deadline. The initial `-C` configuration check still has a 30-second ceiling and can fail first with a very short timeout. Live results name the limit in the `Incomplete` footer. A cached result doesn't record the old limit.
+The CLI and browser share the same placement limits. Without `--zdb-timeout`, each dataset table and each type gets three minutes. An explicit duration replaces that default, even if longer. All batches of a type share one deadline. The initial `-C` configuration check still has a 30-second ceiling and can fail first with a very short timeout. Live results name the limit in the `Incomplete` footer. Cached results retain output caps for stream overruns, but not the timeout used for a timed-out read.
 
 The output budget defaults to 2 GiB per dataset table and per type, except 8 GiB per zvol tree. `zdb` prints even the data leaves that placement discards. If `Incomplete` names an output cap, retry with `./ncdu-zfs --zdb-output-limit 16GiB placement tank`. A positive byte count or IEC size replaces both defaults. All batches of a type share one budget. The parser streams the output. Raising this limit does not change the timeout, line length, object count or `-C` limits.
 
@@ -104,6 +104,10 @@ Without a special class there is no dataset traversal. Otherwise ncdu-zfs joins 
 Live placement is unavailable in record or replay mode. In the browser, `p` can display a complete placement cache bundled with a [replay](REFERENCE.md#try-the-screenshots). Replay computes coverage only after you open the recorded traversal. It never reads your live cache.
 
 ![Placement replay: archive has 4.86 MiB of estimated metadata on normal vdevs from before the mirror was added. Projects has 1.27 MiB on special.](images/placement.png)
+
+Press Enter on `archive` to see which types were sampled. Here `file_indirect` is an estimate based on 300 of 512 eligible objects.
+
+![Placement detail for archive with sampled and eligible object counts by type](images/placement-detail.png)
 
 Each `zdb` invocation reopens the pool. Placement batches up to 3,000 IDs, allowing at most 32 KiB for the quoted ID arguments. On a file-backed OpenZFS 2.2.2 test pool, one 64-directory read took 1.54 seconds and one 3,000-directory read took 3.07 seconds. The latter replaced 47 calls within the default three-minute group limit. Times depend on pool layout, load and object sizes.
 
@@ -118,6 +122,8 @@ Read the pool subtotal first, then datasets in descending order of normal metada
 ## Block inspector
 
 Select a filesystem, zvol, snapshot or scanned file or folder and press `i`. Use Tab / Shift+Tab, → / ← or a numbered tab. Scroll with [movement keys](REFERENCE.md#browser). Esc, `q` or `i` cancels an active read or closes the inspector. Use at least 18 terminal rows to confirm a plan.
+
+![Info for tank/snaptest2@s1 shows current dataset properties, not snapshot settings](images/inspector.png)
 
 | Key | Tab | Interpretation |
 | --- | --- | --- |
@@ -143,6 +149,8 @@ The ranking is reported disk size by object type, including payloads. Large obje
 ## Pool evidence
 
 Press `E` on a pool, dataset or `V` topology. The first page uses kernel inventory for features and checkpoint allocation, without `zdb`. The keys below apply **inside `E`**. Where a flag is listed, the command starts with `zdb -U CACHE -P`. Use `r` for a new plan, Enter twice to run, and Esc, `q` or `E` to cancel or close.
+
+![Pool evidence for tank before a device read. Kernel features are visible but MOS reference counts are unknown.](images/evidence.png)
 
 | Key | Read | Scope |
 | --- | --- | --- |
