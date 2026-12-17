@@ -12,7 +12,7 @@ The screenshots use synthetic pools from the bundled replays. To explore them wi
 
 Select `snaptest2`, press `t`, then `r`. Look at `s4`: **HELD** is 399.96 MiB, **RECLAIM** is 600.09 MiB. Try `T`, type `500MiB`, then Enter. It takes the oldest four snapshots to reach that target. This recording covers particular queries, not every possible action.
 
-For the special mirror example, use the same v1.0.0 binary or local build:
+For the special mirror example:
 
 ```sh
 ./ncdu-zfs --replay testdata/special tank
@@ -22,10 +22,9 @@ Press `M`, then Enter twice to read the recorded traversal. Try `r` to see the s
 
 For just the block table, run `./ncdu-zfs metadata --from testdata/special/metadata.blocks tank`. This omits the timing and inventory that come with the [full example](../testdata/special/README.md).
 
-For the file walk, pool property and recorded meters, build from this checkout. The v1.0.0 binary shows the meter selector but not the samples.
+For the file walk, pool property and recorded meters:
 
 ```sh
-go build ./cmd/ncdu-zfs
 ./ncdu-zfs --replay testdata/studio
 ```
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.0.1](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.1) (2026-12-17)
+
+- With `--replay`, live meters (`L`) show the last recorded sample for pool feeds 2 through 9 instead of an empty view. Replay still never polls. Use `A` for a recorded ARC reading.
+- With `--replay`, the meter screen no longer shows live polling labels, and losing terminal focus no longer clears it.
+- New `testdata/studio` replay with a file walk, a pool user property and recorded I/O and TXG samples. Fixed broken links in the README and guides, updated install notes and added screenshots for the file walk, pool properties, meters, timeline, ancestry, ARC, inspector, pool evidence and placement detail.
+
 ## [1.0.0](https://github.com/gcs8/ncdu-zfs/releases/tag/v1.0.0) (2026-12-16)
 
 - First stable release. The code is the same as 1.0.0-rc.6; the README install lines now install stable releases by default.
