@@ -2,8 +2,9 @@
 
 Rendered with Go 1.26.12, tmux 3.4, Python 3.12.3, Pillow 10.2.0 and
 DejaVu Sans Mono. All frames use bundled synthetic replays. Demos pause
-specific reads in temporary copies, remove the spinner and capture age,
-sample elapsed time at one second and use fixed holds in milliseconds.
+specific reads in temporary copies and use fixed holds in milliseconds.
+We omit the spinner, capture age and replay scan timing, and sample
+elapsed traversal time at one second.
 Keep output filenames literal for the Go documentation checks.
 """
 
@@ -132,6 +133,7 @@ def capture(tmp):
                 raise RuntimeError('unexpected configuration warning')
             if marker in frame:
                 frame = re.sub(r'capture age \S+ · |[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] ', '', frame)
+                frame = re.sub(r'Scanned \d\d:\d\d:\d\d UTC · \S+ · ', '', frame)
                 if name:
                     render(name, frame.strip('\n') + '\n' if trim else frame)
                 return frame
@@ -178,6 +180,21 @@ def capture(tmp):
     with session('meters', 10, 'tank') as screen:
         screen(None, '11 children')
         screen('meters.png', 'Replay frozen', 'F2', 'Space', *(['Down'] * 5), 'Space', 'Enter', 'L')
+
+    studio = Path('testdata/studio')
+    with session('pool-properties', 23, replay=studio) as screen:
+        screen(None, 'Top-level vdevs')
+        screen('pool-properties.png', 'lz4', 'i')
+    with session('files', 13, replay=studio) as screen:
+        screen(None, 'Top-level vdevs')
+        screen(None, 'Enter to scan', 'f')
+        screen('files.png', 'scratch.img', 'Enter')
+    for name, rows, marker, key in (('meter-txgs.png', 21, 'Dirty at sync', '2'),
+                                    ('meter-io.png', 13, 'Pool write B/s', '4')):
+        with session(name, rows, replay=studio) as screen:
+            screen(None, 'Top-level vdevs')
+            screen(name, marker, 'F2', 'Space', *(['Down'] * 5), 'Space', 'Enter', 'L', key)
+
     with session('inspector', 24, 'tank') as screen:
         screen(None, '11 children')
         screen(None, '5 snapshots', 'j', 'j', 'j', 'F2', 'Space', 'Enter', 't')

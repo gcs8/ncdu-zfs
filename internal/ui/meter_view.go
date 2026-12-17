@@ -58,10 +58,22 @@ func (m *browser) liveView() string {
 	summary := fmt.Sprintf("Every %s", m.pollPeriod())
 	note := "Waiting for sample"
 	detail := "Esc stops polling · ? help · 1–9 sources"
+	closeHint := "Esc stop"
 	s := l.current
 	switch {
 	case m.metadata.Replay:
 		note = "Replay frozen · no live queries"
+		if s != nil {
+			title = "Recorded  /  " + meterNames[l.feed] + "  /  " + known(s.pool)
+			summary = "Last recorded sample"
+			if s.busy {
+				summary = "Loading sample…"
+			} else if s.problem != "" {
+				summary = s.problem
+			}
+			detail = "1–9 sources"
+			closeHint = "Esc close"
+		}
 	case s == nil:
 		note = "Polling paused"
 	default:
@@ -83,16 +95,16 @@ func (m *browser) liveView() string {
 		} else if s.at.IsZero() && !s.busy {
 			note = "Waiting for next allowed interval"
 		}
-		if len(s.sample.Devices) > 0 {
-			detail = "← → device  ·  one-second sample  ·  ↑ ↓ scroll"
-			if s.feed == zfs.Requests || s.feed == zfs.Waits {
-				detail = "← → device · counts/s · zero bins hidden · ↑ ↓ scroll"
-			}
+	}
+	if s != nil && len(s.sample.Devices) > 0 {
+		detail = "← → device  ·  one-second sample  ·  ↑ ↓ scroll"
+		if s.feed == zfs.Requests || s.feed == zfs.Waits {
+			detail = "← → device · counts/s · zero bins hidden · ↑ ↓ scroll"
 		}
 	}
 	start := min(m.detail.at, len(m.lines))
 	end := min(start+m.page(), len(m.lines))
-	return m.screen(title, summary, strings.Join(tabs, " "), m.lines[start:end], note, detail, "Tab source", "↑↓ scroll", "Esc stop", "Ctrl-Z suspend")
+	return m.screen(title, summary, strings.Join(tabs, " "), m.lines[start:end], note, detail, "Tab source", "↑↓ scroll", closeHint, "Ctrl-Z suspend")
 }
 
 func (m *browser) meterLines() []string {

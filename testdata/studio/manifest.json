@@ -1,0 +1,15 @@
+[
+  {"argv": ["zpool", "iostat", "-Hpvy", "studio", "1", "1"], "stdout": "io", "stderr": "empty"},
+  {"argv": ["cat", "/proc/spl/kstat/zfs/studio/txgs"], "stdout": "txgs", "stderr": "empty"},
+  {"argv": ["zpool", "list", "-vp"], "stdout": "vdevs", "stderr": "empty"},
+  {"argv": ["zpool", "list", "-Hp", "-o", "name,size,allocated,free,checkpoint,expandsize,fragmentation,capacity,dedupratio,health,guid"], "stdout": "pools", "stderr": "empty"},
+  {"argv": ["zfs", "version"], "stdout": "version", "stderr": "empty"},
+  {"argv": ["zfs", "list", "-H", "-o", "name", "-t", "filesystem,volume", "-d", "2"], "stdout": "names", "stderr": "empty"},
+  {"argv": ["zfs", "get", "-Hp", "-o", "name,property,source,value", "-t", "filesystem,volume", "type,used,usedbydataset,usedbysnapshots,usedbychildren,usedbyrefreservation,logicalused,logicalreferenced,compressratio,refcompressratio,reservation,quantastor:volname,quantastor:sharename,quantastor:name,available,referenced,origin,quota,refquota,refreservation,guid,objsetid,special_small_blocks,recordsize,volblocksize,volsize,org.truenas:description,org.freenas:description,mountpoint,mounted"], "stdout": "props", "stderr": "empty"},
+  {"argv": ["zpool", "get", "-Hp", "-o", "name,property,source,value", "all"], "stdout": "pool-props", "stderr": "empty"},
+  {"argv": ["zfs", "get", "-Hp", "-o", "name,property,source,value", "-d", "0", "all", "studio"], "stdout": "root-props", "stderr": "empty"},
+  {"argv": ["zfs", "list", "-Hp", "-o", "name,type,mounted,guid,referenced,recordsize,special_small_blocks,mountpoint", "studio"], "stdout": "filesystem", "stderr": "empty"},
+  {"argv": ["uname", "-s"], "stdout": "system", "stderr": "empty"},
+  {"argv": ["find", "/studio", "-xdev", "-path", "/studio/.zfs", "-prune", "-o", "-printf", "%D %i %n %y %s %b %C@ %p\\0"], "stdout": "walk", "stderr": "empty"},
+  {"argv": ["zfs", "list", "-Hp", "-o", "name,type,mounted,guid,referenced,recordsize,special_small_blocks,mountpoint", "/studio"], "stdout": "filesystem", "stderr": "empty"}
+]
